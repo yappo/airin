@@ -20,6 +20,17 @@ struct DecodeMeasurement: Encodable {
     let startUptime, endUptime: Double
     let gpuSeconds: Double?
     let confirmedTokens: Int
+    var draftGPUTime: DraftGPUTime?
+    var proposedDraftTokens: Int?
+}
+
+struct DraftGPUTime: Encodable {
+    var proposing = 0.0
+    var updatingHistory = 0.0
+
+    func since(_ earlier: Self) -> Self {
+        Self(proposing: proposing - earlier.proposing, updatingHistory: updatingHistory - earlier.updatingHistory)
+    }
 }
 
 struct VerificationMetrics: Encodable {

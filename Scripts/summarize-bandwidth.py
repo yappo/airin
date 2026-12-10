@@ -36,6 +36,9 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
     total = dict.fromkeys(channels, 0.0)
     seconds = gpu = 0.0
     tokens = missing = 0
+    proposal = history = 0.0
+    phase_rounds = rounds = 0
+    target_positions = proposal_rounds = 0
     previous_end = None
     for row in windows:
         start, end = row["startUptime"], row["endUptime"]
@@ -45,12 +48,25 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
             total[key] += interpolate(end, key) - interpolate(start, key)
         seconds += end - start
         tokens += row["confirmedTokens"]
+        rounds += 1
+        if (drafts := row.get("proposedDraftTokens")) is not None:
+            if type(drafts) is not int or 1 + drafts < row["confirmedTokens"]:
+                raise ValueError("Invalid draft count for the confirmed round")
+            target_positions += 1 + drafts
+            proposal_rounds += 1
         if row.get("gpuSeconds") is None:
             missing += 1
         else:
             if not math.isfinite(row["gpuSeconds"]) or row["gpuSeconds"] < 0:
                 raise ValueError("Invalid GPU command duration")
             gpu += row["gpuSeconds"]
+            if (phases := row.get("draftGPUTime")) is not None:
+                p, h = phases["proposing"], phases["updatingHistory"]
+                if not all(math.isfinite(x) and x >= 0 for x in (p, h)) or p + h > row["gpuSeconds"] + 1e-8:
+                    raise ValueError("Draft GPU time exceeds the measured round or is invalid")
+                proposal += p
+                history += h
+                phase_rounds += 1
         previous_end = end
     if not tokens:
         raise ValueError("No confirmed decode intervals in the requested window")
@@ -69,6 +85,18 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
         "gpu_dram_GB_per_second": gpu_bytes / 1e9 / seconds,
         "system_dram_GB_per_second": system_bytes / 1e9 / seconds,
     }
+    if proposal_rounds == rounds:
+        result["evaluated_target_positions"] = target_positions
+        result["confirmed_fraction_of_target_positions"] = tokens / target_positions
+    if phase_rounds == rounds:
+        target_ms = 1000 * max(0.0, gpu - proposal - history)
+        result["gpu_command_ms_per_confirmed_token_by_phase"] = {
+            "target_and_state_commit": target_ms / tokens,
+            "draft_proposal": 1000 * proposal / tokens,
+            "draft_history_update": 1000 * history / tokens,
+        }
+        if proposal_rounds == rounds:
+            result["target_gpu_ms_per_evaluated_position"] = target_ms / target_positions
     if states:
         ticks = sum(total[s] for s in states)
         if ticks <= 0:

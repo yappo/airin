@@ -25,6 +25,7 @@ final class NativeDraft {
   private var observedAnchor: Int?
   private var hasHidden = false
   private var count = 0
+  private(set) var gpuTime = DraftGPUTime()
 
   init(_ model: QwenDecoder) throws {
     self.model = model
@@ -55,6 +56,7 @@ final class NativeDraft {
         _ = memcpy(embeddings.pointer.advanced(by: i * 8192), b.baseAddress!, 8192)
       }
     }
+    let before = graph.commandGPUSeconds
     try graph.begin()
     let e = try graph.norm(
       embeddings, weight: "mtp.pre_fc_norm_embedding", groups: 1, width: 2048, shared: true,
@@ -84,6 +86,11 @@ final class NativeDraft {
       result = try graph.draftVocabulary(r, ids:idsBuffer, count:ids.count)
     }
     try graph.finish()
+    if graph.measuresDecodeGPU {
+      let seconds = graph.commandGPUSeconds - before
+      if predict { gpuTime.proposing += seconds }
+      else { gpuTime.updatingHistory += seconds }
+    }
     count += n
     if let result {
       return Array(UnsafeBufferPointer(start:result.pointer.assumingMemoryBound(to:Float.self),count:ids.count))

@@ -310,9 +310,11 @@ public final class CodingAgent {
                 let start = ProcessInfo.processInfo.systemUptime
                 let previousGPU = graph.commandGPUSeconds
                 let previousMissing = graph.missingGPUIntervals
+                let previousDraft = graph.measuresDecodeGPU ? verified?.draft.gpuTime : nil
                 let id = try sample(logits[...],using:&generator,verified:verified != nil,remember:verified?.draft)
                 if id == end || id == stopText { ended = true; break }
                 let count: Int
+                var proposed: Int?
                 if let verified {
                     let limit = min(decoder.remainingTokens, 128 - metrics.generatedTokens % 128, 128 - answer.count % 128)
                     let round = try verified.advance(anchor:id,limit:limit,generator:&generator) { scores,next in
@@ -321,6 +323,7 @@ public final class CodingAgent {
                     answer += round.tokens
                     logits = round.scores
                     count = round.tokens.count
+                    proposed = round.proposed
                     if round.proposed > 0 {
                         metrics.verification?.rounds += 1
                         metrics.verification?.proposedTokens += round.proposed
@@ -335,8 +338,10 @@ public final class CodingAgent {
                 metrics.decodeSeconds += finish - start
                 if graph.measuresDecodeGPU {
                     let gpuSeconds = graph.missingGPUIntervals == previousMissing ? graph.commandGPUSeconds - previousGPU : nil
+                    let draftTime = gpuSeconds == nil ? nil : previousDraft.flatMap { verified?.draft.gpuTime.since($0) }
                     metrics.decodeMeasurements?.append(DecodeMeasurement(startUptime:start, endUptime:finish,
-                                                                       gpuSeconds:gpuSeconds, confirmedTokens:count))
+                                                                       gpuSeconds:gpuSeconds, confirmedTokens:count,
+                                                                       draftGPUTime:draftTime, proposedDraftTokens:proposed))
                 }
                 metrics.generatedTokens += count
                 if metrics.generatedTokens.isMultiple(of:128) {
