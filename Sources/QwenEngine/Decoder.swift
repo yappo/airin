@@ -173,19 +173,20 @@ public final class QwenDecoder {
         }
     }
 
-    private func injectPLE(streams: Slice, pleInput: Slice, position: Int, record: Slice? = nil) throws {
-        let g=graph, name=Self.ple
-        let key = try g.norm(g.linear(name + ".key_proj",pleInput),weight:name + ".norm_key",groups:4,width:2048,shared:false)
-        let value = try g.linear(name + ".value_proj",pleInput)
-        let query = try g.norm(streams,weight:name + ".norm_query",groups:4,width:2048,shared:false)
-        let gated = try g.temporary(8192)
-        try g.dispatch("ple_gate",[query,key,value,gated],[],128)
-        let normalized = try g.norm(gated,weight:name + ".norm_conv",groups:4,width:2048,shared:false)
-        if let record { try g.dispatch("copy_floats",[normalized,record],[],8192) }
-        let conv = try g.temporary(8192)
-        try g.dispatch("convolution",[normalized,g.weight(name+".conv1d.weight"),pleHistory,conv],[8192,3,position,1],8192)
-        let sum = try g.element(3,gated,conv,count:8192)
-        _ = try g.element(3,streams,sum,count:8192,into:streams)
+    private func injectPLE(streams: Slice, pleInput: Slice, position: Int, tokens: Int = 1, record: Slice? = nil) throws {
+        let g = graph, name = Self.ple, count = tokens * 8192
+        let projectedKey = try g.linear(name + ".key_proj", pleInput, tokens:tokens)
+        let key = try g.norm(projectedKey, weight:name + ".norm_key", groups:4, width:2048, shared:false, tokens:tokens)
+        let value = try g.linear(name + ".value_proj", pleInput, tokens:tokens)
+        let query = try g.norm(streams, weight:name + ".norm_query", groups:4, width:2048, shared:false, tokens:tokens)
+        let gated = try g.temporary(count)
+        try g.dispatch("ple_gate", [query,key,value,gated], [], tokens*128)
+        let normalized = try g.norm(gated, weight:name + ".norm_conv", groups:4, width:2048, shared:false, tokens:tokens)
+        if let record { try g.dispatch("copy_floats", [normalized,record], [], count) }
+        let conv = try g.temporary(count)
+        try g.dispatch("convolution", [normalized,g.weight(name+".conv1d.weight"),pleHistory,conv], [8192,3,position,tokens], 8192)
+        let sum = try g.element(3,gated,conv,count:count)
+        _ = try g.element(3,streams,sum,count:count,into:streams)
     }
 
     // Exercise the same SSD row lookup and dilated convolution as decoding,
@@ -264,11 +265,8 @@ public final class QwenDecoder {
             graph.resetScratch()
             let name = Self.root + ".layers." + String(i)
             if i == 1 {
-                for t in 0..<tokens {
-                    graph.resetScratch()
-                    try injectPLE(streams:streams.advanced(t*8192*4), pleInput:pleInput.advanced(t*2048*4),
-                                  position:position+t, record:recording ? tape?.pleRaw.advanced(t*8192*4) : nil)
-                }
+                try injectPLE(streams:streams, pleInput:pleInput, position:position, tokens:tokens,
+                              record:recording ? tape?.pleRaw : nil)
                 graph.resetScratch()
             }
             let (x, gate) = try graph.mix(name+".attn_hyper_connection", streams:streams, tokens:tokens)

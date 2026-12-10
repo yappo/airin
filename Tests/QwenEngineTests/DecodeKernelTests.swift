@@ -34,17 +34,17 @@ func tiledProjectionMatchesSingleRowsForUnalignedWeights() throws {
                     }
                 }
                 let mode = ProjectionOutput.unrounded.rawValue
-                for tokens in [2,3,7] {
-                    let batched = try graph.allocate(rows*tokens), reference = try graph.allocate(rows*tokens)
+                for (tokens, outputRows) in [(2,rows), (3,rows), (5,rows), (5,5), (6,rows), (7,rows), (8,rows)] {
+                    let batched = try graph.allocate(outputRows*tokens), reference = try graph.allocate(outputRows*tokens)
                     try graph.begin()
                     try graph.dispatch("affine_prompt", [w,s,b,x,batched],
-                                       [rows,columns,bits,group,tokens,mode], ((rows+1)/2)*((tokens+3)/4)*32)
+                                       [outputRows,columns,bits,group,tokens,mode], ((outputRows+1)/2)*((tokens+3)/4)*32)
                     for t in 0..<tokens {
-                        try graph.dispatch("affine_mv_four", [w,s,b,x.advanced(t*columns*4),reference.advanced(t*rows*4),ids],
-                                           [rows,columns,bits,group,0,0,mode], rows*8)
+                        try graph.dispatch("affine_mv", [w,s,b,x.advanced(t*columns*4),reference.advanced(t*outputRows*4),ids],
+                                           [outputRows,columns,bits,group,0,0,mode], outputRows*32)
                     }
                     try graph.finish()
-                    #expect(memcmp(batched.pointer,reference.pointer,tokens*rows*4) == 0)
+                    #expect(memcmp(batched.pointer,reference.pointer,tokens*outputRows*4) == 0)
                 }
                 if bits == 4 || bits == 8 {
                     // Distinct packed weights and metadata offsets for gate and up.

@@ -204,7 +204,22 @@ template <uint bits>
 inline void prompt_positions(device const uchar *weights, device const uchar *scales, device const uchar *biases,
                              device const float *input, device float *out, constant uint *p,
                              uint lane, uint row, uint first) {
-    switch (p[4]) {
+    uint remaining = p[4] - first;
+    switch (min(4u, remaining)) {
+        case 1: {
+            uint rows = p[0], cols = p[1], group = p[3];
+            if (rows % 4 != 0) {
+                prompt_tile<bits,2>(weights, scales, biases, input, out, p, lane, row, first);
+                break;
+            }
+            // Two adjacent row pairs share the existing four-row matrix-vector kernel.
+            if (row % 4 != 0) break;
+            uint metaStride = cols / group * 2;
+            affine_four_rows<bits>(weights + (p[6] & ~3u) + ulong(row) * (cols * bits / 8),
+                                   scales + p[7] + row * metaStride, biases + p[8] + row * metaStride,
+                                   input + first * cols, out + first * rows + row, cols, group, p[5], lane, p[6] & 3u);
+            break;
+        }
         case 2: prompt_tile<bits,2>(weights, scales, biases, input, out, p, lane, row, first); break;
         case 3: prompt_tile<bits,3>(weights, scales, biases, input, out, p, lane, row, first); break;
         default: prompt_tile<bits,4>(weights, scales, biases, input, out, p, lane, row, first);
@@ -444,7 +459,7 @@ kernel void ple_gate(device const float *q, device const float *key, device cons
     }
     float g=activation(activation(simd_sum(contribution))/activation(sqrt(2048.f)));
     g=activation_sigmoid(sign(g)*activation(sqrt(max(abs(g),1e-6f))));
-    for(uint i=lane;i<2048;i+=32) out[h*2048+i]=activation(g*v[i]);
+    for(uint i=lane;i<2048;i+=32) out[h*2048+i]=activation(g*v[(h/4)*2048+i]);
 }
 
 kernel void split_query(device const float *x, device float *q, device float *g,

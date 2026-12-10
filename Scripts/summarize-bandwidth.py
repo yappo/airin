@@ -39,13 +39,15 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
     proposal = history = 0.0
     phase_rounds = rounds = 0
     target_positions = proposal_rounds = 0
+    by_width = {}
     previous_end = None
     for row in windows:
         start, end = row["startUptime"], row["endUptime"]
         if start >= end or (previous_end is not None and start < previous_end) or row["confirmedTokens"] < 1:
             raise ValueError("Invalid or overlapping decode intervals")
-        for key in channels:
-            total[key] += interpolate(end, key) - interpolate(start, key)
+        delta = {key: interpolate(end, key) - interpolate(start, key) for key in channels}
+        for key, value in delta.items():
+            total[key] += value
         seconds += end - start
         tokens += row["confirmedTokens"]
         rounds += 1
@@ -54,6 +56,18 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
                 raise ValueError("Invalid draft count for the confirmed round")
             target_positions += 1 + drafts
             proposal_rounds += 1
+            width = 1 + drafts
+            bucket = by_width.setdefault(width, dict(rounds=0, tokens=0, seconds=0.0,
+                                                      gpu_bytes=0.0, system_bytes=0.0, gpu_seconds=0.0,
+                                                      timed=0, target_seconds=0.0, target_timed=0))
+            bucket["rounds"] += 1
+            bucket["tokens"] += row["confirmedTokens"]
+            bucket["seconds"] += end - start
+            bucket["gpu_bytes"] += delta["GFX DCS RD"] + delta["GFX DCS WR"]
+            bucket["system_bytes"] += delta["DCS RD"] + delta["DCS WR"]
+            if row.get("gpuSeconds") is not None:
+                bucket["gpu_seconds"] += row["gpuSeconds"]
+                bucket["timed"] += 1
         if row.get("gpuSeconds") is None:
             missing += 1
         else:
@@ -67,6 +81,9 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
                 proposal += p
                 history += h
                 phase_rounds += 1
+                if drafts is not None:
+                    bucket["target_seconds"] += max(0.0, row["gpuSeconds"] - p - h)
+                    bucket["target_timed"] += 1
         previous_end = end
     if not tokens:
         raise ValueError("No confirmed decode intervals in the requested window")
@@ -88,6 +105,24 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
     if proposal_rounds == rounds:
         result["evaluated_target_positions"] = target_positions
         result["confirmed_fraction_of_target_positions"] = tokens / target_positions
+        result["by_evaluated_target_width"] = [
+            {
+                "width": width,
+                "rounds": b["rounds"],
+                "confirmed_tokens": b["tokens"],
+                "decode_seconds": b["seconds"],
+                "confirmed_tokens_per_round": b["tokens"] / b["rounds"],
+                "confirmed_tokens_per_second": b["tokens"] / b["seconds"],
+                "gpu_dram_GB_per_second": b["gpu_bytes"] / 1e9 / b["seconds"],
+                "system_dram_GB_per_second": b["system_bytes"] / 1e9 / b["seconds"],
+                "gpu_dram_GB_per_confirmed_token": b["gpu_bytes"] / 1e9 / b["tokens"],
+                "gpu_command_time_fraction": b["gpu_seconds"] / b["seconds"] if b["timed"] == b["rounds"] else None,
+                "target_gpu_ms_per_evaluated_position": (
+                    1000 * b["target_seconds"] / (width * b["rounds"]) if b["target_timed"] == b["rounds"] else None
+                ),
+            }
+            for width, b in sorted(by_width.items())
+        ]
     if phase_rounds == rounds:
         target_ms = 1000 * max(0.0, gpu - proposal - history)
         result["gpu_command_ms_per_confirmed_token_by_phase"] = {
