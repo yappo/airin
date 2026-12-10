@@ -73,6 +73,80 @@ kernel void affine_mv(device const uchar *weights, device const uchar *scales,
     if (!lane) output[row] = projection_output(sum,p[6]);
 }
 
+// The file may start a tensor between words. The caller passes a word-aligned
+// base plus the byte inset. Read only words intersecting the packed eight values.
+template<uint bits>
+inline float packed_dot(device const uchar *aligned, uint inset, float4 a, float4 b) {
+    uint low = 0, high = 0;
+    if constexpr (bits == 6) {
+        device const uchar *p = aligned + inset;
+        low = uint(p[0]) | (uint(p[1]) << 8) | (uint(p[2]) << 16);
+        high = uint(p[3]) | (uint(p[4]) << 8) | (uint(p[5]) << 16);
+    } else {
+        device const uint *p = reinterpret_cast<device const uint *>(aligned);
+        low = p[0];
+        if constexpr (bits == 8) high = p[1];
+        if (inset) {
+            uint shift = inset * 8;
+            low = (low >> shift) | (p[1] << (32 - shift));
+            if constexpr (bits == 8) high = (high >> shift) | (p[2] << (32 - shift));
+        }
+        if constexpr (bits == 4) high = low >> 16;
+    }
+    constexpr uint mask = (1u << bits) - 1;
+    float dot = 0;
+    for (uint j = 0; j < 4; ++j) dot = fma(float((low >> (bits * j)) & mask), a[j], dot);
+    for (uint j = 0; j < 4; ++j) dot = fma(float((high >> (bits * j)) & mask), b[j], dot);
+    return dot;
+}
+
+// Reuse each group of eight activations and its sum across four output rows.
+// The eight products, lane accumulation and SIMD reduction use the same order
+// as affine_row. File-backed weights may start at any byte in a safetensors shard.
+template<uint bits>
+inline void affine_four_rows(device const uchar *w, device const uchar *scales,
+                             device const uchar *biases, device const float *input,
+                             device float *out, uint cols, uint group, uint mode, uint lane, uint inset) {
+    uint weightStride = cols * bits / 8, scaleStride = cols / group * 2;
+    uint groupShift = ctz(group);
+    float sums[4] = {};
+    for (uint col = lane * 8; col < cols; col += 256) {
+        device const float4 *x = reinterpret_cast<device const float4 *>(input + col);
+        float4 a = x[0], b = x[1];
+        float total = 0;
+        for (uint j = 0; j < 4; ++j) total += a[j];
+        for (uint j = 0; j < 4; ++j) total += b[j];
+        for (uint r = 0; r < 4; ++r) {
+            device const uchar *packed = w + r * weightStride + col / 8 * bits;
+            float dot = packed_dot<bits>(packed, inset, a, b);
+            float scale = read_bf(scales + r * scaleStride, col >> groupShift);
+            float bias = read_bf(biases + r * scaleStride, col >> groupShift);
+            sums[r] += fma(dot, scale, total * bias);
+        }
+    }
+    for (uint r = 0; r < 4; ++r) {
+        float sum = simd_sum(sums[r]);
+        if (!lane) out[r] = projection_output(sum, mode);
+    }
+}
+
+kernel void affine_mv_four(device const uchar *weights, device const uchar *scales,
+                           device const uchar *biases, device const float *input,
+                           device float *output, device const uint *experts,
+                           constant uint *p, uint tid [[thread_position_in_grid]]) {
+    uint lane = tid % 32, row = (tid / 32) * 4, rows = p[0], cols = p[1];
+    uint bits = p[2], group = p[3], slot = row / rows;
+    uint plane = p[4] == 2 ? slot : (p[4] == 1 ? experts[slot] : 0);
+    uint actual = plane * rows + row % rows;
+    device const uchar *w = weights + (p[7] & ~3u) + ulong(actual) * (cols * bits / 8);
+    uint meta = actual * (cols / group) * 2;
+    device const uchar *s = scales + p[8] + meta, *b = biases + p[9] + meta;
+    device const float *x = input + (p[5] ? slot * cols : 0);
+    if (bits == 4) affine_four_rows<4>(w,s,b,x,output+row,cols,group,p[6],lane,p[7] & 3u);
+    else if (bits == 6) affine_four_rows<6>(w,s,b,x,output+row,cols,group,p[6],lane,p[7] & 3u);
+    else affine_four_rows<8>(w,s,b,x,output+row,cols,group,p[6],lane,p[7] & 3u);
+}
+
 kernel void dense_bf_mv(device const uchar *w, device const float *x, device float *out,
                         constant uint *p, uint tid [[thread_position_in_grid]]) {
     uint row = tid / 32, lane = tid % 32;
@@ -328,15 +402,23 @@ inline uint cache_position(uint slot, uint length, device const uint *blocks) {
     return length-length%4+slot-2048;
 }
 
+// Four adjacent query heads share one KV head. Each lane reads the key once
+// and accumulates each head's dot product in the original column order.
 kernel void score_keys(device const float *q, device const bfloat *keys, device float *scores,
                        device const uint *blocks, constant uint *p, uint tid [[thread_position_in_grid]]) {
-    uint entry=tid/32,lane=tid%32,h=entry/p[0];
-    uint t=cache_position(entry%p[0],p[1],blocks);
-    uint key=(t*2+h/8)*256;
-    float s=0;
-    for(uint col=lane;col<256;col+=32) s+=q[h*256+col]*float(keys[key+col]);
-    s=simd_sum(s);
-    if(!lane) scores[entry]=s/16.f;
+    uint entry = tid / 32, lane = tid % 32, slot = entry % p[0];
+    uint head = (entry / p[0]) * 4;
+    uint t = cache_position(slot, p[1], blocks);
+    uint key = (t * 2 + head / 8) * 256;
+    float sums[4] = {};
+    for (uint col = lane; col < 256; col += 32) {
+        float value = float(keys[key + col]);
+        for (uint h = 0; h < 4; ++h) sums[h] += q[(head + h) * 256 + col] * value;
+    }
+    for (uint h = 0; h < 4; ++h) {
+        float sum = simd_sum(sums[h]);
+        if (!lane) scores[(head + h) * p[0] + slot] = sum / 16.f;
+    }
 }
 kernel void softmax_rows(device float *scores, constant uint *p, uint tid [[thread_position_in_grid]]) {
     uint h=tid/32,lane=tid%32;
@@ -379,11 +461,19 @@ kernel void sparse_softmax_rows(device float *scores, device const uint *blocks,
 
 kernel void attend(device const float *scores, device const bfloat *values, device const float *gate,
                    device float *out, device const uint *blocks, constant uint *p, uint i [[thread_position_in_grid]]) {
-    uint head=i/256,col=i%256;
-    float s=0;
-    for(uint slot=0;slot<p[0];++slot) {
-        uint t=cache_position(slot,p[1],blocks);
-        s+=scores[head*p[0]+slot]*float(values[(t*2+head/8)*256+col]);
+    uint head = i / 256, col = i % 256, width = p[0], length = p[1];
+    scores += head * width;
+    values += (head / 8) * 256 + col;
+    float s = 0;
+    // The sparse index selects entire four-token blocks in chronological order.
+    // Resolve the address once per block and issue its four independent loads.
+    for (uint block = 0; block < width / 4; ++block) {
+        uint first = length <= 2048 ? block : blocks[block];
+        device const bfloat *v = values + first * 4 * 512;
+        for (uint j = 0; j < 4; ++j) s += scores[block * 4 + j] * float(v[j * 512]);
+    }
+    for (uint j = 0; j < width % 4; ++j) {
+        s += scores[width - width % 4 + j] * float(values[(length - length % 4 + j) * 512]);
     }
     out[i]=activation(activation(s)*activation_sigmoid(gate[i]));
 }

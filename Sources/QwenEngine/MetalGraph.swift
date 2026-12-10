@@ -40,6 +40,16 @@ final class MetalGraph {
     private var used = 0
     private var weights: [String: Slice] = [:]
     private var expertBuffers: [String: Slice] = [:]
+    private struct Matrix {
+        let rank: Int
+        let rows: Int
+        let columns: Int
+        let quantization: Quantization?
+        let weights: [String]
+        // Staged experts depend on this token's route. Only fixed mappings live here.
+        var mapped: [Slice]?
+    }
+    private var matrices: [String: Matrix] = [:]
     private var pipelines: [String: MTLComputePipelineState] = [:]
     private var command: MTLCommandBuffer?
     private var encoder: MTLComputeCommandEncoder?
@@ -163,39 +173,66 @@ final class MetalGraph {
             pipelines[name] = pipeline
         }
         encoder.setComputePipelineState(pipeline)
-        let byteOffsets = buffers.map { $0.fileBacked ? $0.offset % 16 : 0 }
-        for (index, b) in buffers.enumerated() { encoder.setBuffer(b.buffer, offset: b.offset - byteOffsets[index], index: index) }
-        let arguments = name == "affine_mv" || buffers.contains(where: \.fileBacked) ? params + byteOffsets : params
-        if !arguments.isEmpty {
-            let words = arguments.map(UInt32.init)
-            words.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: buffers.count) }
+        let requiresOffsets = name == "affine_mv" || name == "affine_mv_four"
+        withUnsafeTemporaryAllocation(of: UInt32.self, capacity: params.count + buffers.count) { words in
+            var appendOffsets = requiresOffsets
+            for (index, value) in params.enumerated() { words[index] = UInt32(value) }
+            for (index, slice) in buffers.enumerated() {
+                let inset = slice.fileBacked ? slice.offset % 16 : 0
+                appendOffsets = appendOffsets || slice.fileBacked
+                words[params.count + index] = UInt32(inset)
+                encoder.setBuffer(slice.buffer, offset: slice.offset - inset, index: index)
+            }
+            let count = params.count + (appendOffsets ? buffers.count : 0)
+            if count > 0 { encoder.setBytes(words.baseAddress!, length: count * 4, index: buffers.count) }
         }
         encoder.dispatchThreads(MTLSize(width: threads, height: 1, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: min(128, pipeline.maxTotalThreadsPerThreadgroup, threads), height: 1, depth: 1))
     }
-    func linear(_ name: String, _ input: Slice, route: ExpertRoute? = nil, perExpert: Bool = false,
-                output: ProjectionOutput = .activation) throws -> Slice {
-        let t = try checkpoint.tensor(name + ".weight")
-        let shape = t.spec.shape
-        guard shape.count == (route == nil ? 2 : 3) else { throw EngineError("Invalid matrix rank: \(name)") }
-        if let selected = route?.selected, selected.count != 8 {
-            throw EngineError("A routed projection requires eight selected experts")
-        }
-        let rows = shape[shape.count-2], slots = route == nil ? 1 : 8
-        let out = try temporary(rows * slots)
-        let w = try projectionWeight(name + ".weight",route:route)
-        if t.spec.dtype == "BF16", slots == 1 {
-            try dispatch("dense_bf_mv", [w,input,out], [shape.last!,output.rawValue], rows * 32)
+    private func matrix(_ name: String, mapped: Bool) throws -> Matrix {
+        if let cached = matrices[name], !mapped || cached.mapped != nil { return cached }
+        let weightName = name + ".weight"
+        let t = try checkpoint.tensor(weightName), shape = t.spec.shape
+        guard (2...3).contains(shape.count) else { throw EngineError("Invalid matrix rank: " + name) }
+        let rows = shape[shape.count - 2]
+        var matrix: Matrix
+        if t.spec.dtype == "BF16", shape.count == 2 {
+            matrix = Matrix(rank: 2, rows: rows, columns: shape.last!, quantization: nil, weights: [weightName])
         } else {
             let q = try checkpoint.quantization(name)
             let cols = shape.last! * 32 / q.bits
-            let s = try checkpoint.tensor(name + ".scales"), b = try checkpoint.tensor(name + ".biases")
+            let scaleName = name + ".scales", biasName = name + ".biases"
+            let s = try checkpoint.tensor(scaleName), b = try checkpoint.tensor(biasName)
             guard t.spec.dtype == "U32", s.spec.dtype == "BF16", b.spec.dtype == "BF16",
-                  s.spec.shape == b.spec.shape, Array(s.spec.shape.dropLast()) == Array(shape.dropLast()),
-                  s.spec.shape.last! * q.group == cols else { throw EngineError("Invalid packed matrix \(name)") }
+                  s.spec.shape == b.spec.shape, s.spec.shape.dropLast() == shape.dropLast(),
+                  s.spec.shape.last.map({ $0 * q.group }) == cols else { throw EngineError("Invalid packed matrix " + name) }
+            matrix = Matrix(rank: shape.count, rows: rows, columns: cols, quantization: q,
+                            weights: [weightName, scaleName, biasName])
+        }
+        if mapped { matrix.mapped = try matrix.weights.map(weight) }
+        matrices[name] = matrix
+        return matrix
+    }
+
+    func linear(_ name: String, _ input: Slice, route: ExpertRoute? = nil, perExpert: Bool = false,
+                output: ProjectionOutput = .activation) throws -> Slice {
+        let matrix = try matrix(name, mapped: route?.selected == nil)
+        guard matrix.rank == (route == nil ? 2 : 3) else { throw EngineError("Invalid matrix rank: " + name) }
+        if let selected = route?.selected, selected.count != 8 {
+            throw EngineError("A routed projection requires eight selected experts")
+        }
+        let rows = matrix.rows, cols = matrix.columns, slots = route == nil ? 1 : 8
+        let out = try temporary(rows * slots)
+        let weights: [Slice]
+        if route?.selected == nil, let mapped = matrix.mapped { weights = mapped }
+        else { weights = try matrix.weights.map { try projectionWeight($0, route: route) } }
+        if let q = matrix.quantization {
             let routing = route == nil ? 0 : (route?.selected == nil ? 1 : 2)
-            try dispatch("affine_mv", [w,projectionWeight(name + ".scales",route:route),projectionWeight(name + ".biases",route:route),input,out,route?.indices ?? input],
-                         [rows,cols,q.bits,q.group,routing,perExpert ? 1 : 0,output.rawValue], rows * slots * 32)
+            let tiled = rows >= 128 && rows.isMultiple(of: 4) && cols.isMultiple(of: 8)
+            try dispatch(tiled ? "affine_mv_four" : "affine_mv", [weights[0], weights[1], weights[2], input, out, route?.indices ?? input],
+                         [rows,cols,q.bits,q.group,routing,perExpert ? 1 : 0,output.rawValue], rows * slots * (tiled ? 8 : 32))
+        } else {
+            try dispatch("dense_bf_mv", [weights[0],input,out], [cols,output.rawValue], rows * 32)
         }
         return out
     }

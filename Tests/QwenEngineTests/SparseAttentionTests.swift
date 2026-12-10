@@ -3,7 +3,7 @@ import Metal
 import Testing
 @testable import QwenEngine
 
-private func withSmallGraph(_ run: (MetalGraph) throws -> Void) throws {
+func withSmallGraph(_ run: (MetalGraph) throws -> Void) throws {
     let fm = FileManager.default, root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try fm.createDirectory(at:root,withIntermediateDirectories:false)
     defer { try? fm.removeItem(at:root) }
