@@ -1,0 +1,314 @@
+{
+  "measured_on": "2026-12-10/11, M4 MacBook Air, 10 GPU cores, 32 GB",
+  "study": "One resident target; alternating kernel configurations for each width; 48 actual code-task token IDs per sample after 1168 input tokens. Every full-vocabulary FP32 score was hashed. Includes no draft generation.",
+  "checkpoint": "Qwen4-35B-A3B-oQ4e-mtp",
+  "identical_score_sha256": "32932c77f79c1fdbd2b69cadaf50e2c1d01d47bcbb6aa04f7b0d4f9c4d6e01ae",
+  "shader_configurations": {
+    "default": "original on-disk weights",
+    "sorted": "sort expert indices only",
+    "pair": "two positions share on-disk expert weights",
+    "short": "dense projection specialized to actual width 2 or 3",
+    "both": "paired experts and short dense projection"
+  },
+  "samples": {
+    "2": {
+      "default": [
+        {
+          "gpu_ms_per_input_position": 29.53167100713472,
+          "end_to_end_ms_per_input_position": 37.3554973963716,
+          "GPU_DRAM_GB_per_input_position": 1.8332020079657079
+        },
+        {
+          "gpu_ms_per_input_position": 29.56332031256655,
+          "end_to_end_ms_per_input_position": 30.69270486109114,
+          "GPU_DRAM_GB_per_input_position": 1.8287360917915487
+        },
+        {
+          "gpu_ms_per_input_position": 30.007449652354506,
+          "end_to_end_ms_per_input_position": 31.082288194738794,
+          "GPU_DRAM_GB_per_input_position": 1.8575050406562996
+        }
+      ],
+      "pair": [
+        {
+          "gpu_ms_per_input_position": 28.846112848138244,
+          "end_to_end_ms_per_input_position": 31.884751735560712,
+          "GPU_DRAM_GB_per_input_position": 1.7752927998735304
+        },
+        {
+          "gpu_ms_per_input_position": 28.794094616993487,
+          "end_to_end_ms_per_input_position": 29.945248264387676,
+          "GPU_DRAM_GB_per_input_position": 1.7698045738286317
+        },
+        {
+          "gpu_ms_per_input_position": 29.194258681551826,
+          "end_to_end_ms_per_input_position": 30.27493836816575,
+          "GPU_DRAM_GB_per_input_position": 1.7954005372969244
+        }
+      ],
+      "short": [
+        {
+          "gpu_ms_per_input_position": 26.145365449944318,
+          "end_to_end_ms_per_input_position": 28.164144097293804,
+          "GPU_DRAM_GB_per_input_position": 1.835178078725544
+        },
+        {
+          "gpu_ms_per_input_position": 26.15498263912741,
+          "end_to_end_ms_per_input_position": 27.315733507445355,
+          "GPU_DRAM_GB_per_input_position": 1.8300814255493636
+        },
+        {
+          "gpu_ms_per_input_position": 27.078463542541915,
+          "end_to_end_ms_per_input_position": 28.14786545119811,
+          "GPU_DRAM_GB_per_input_position": 1.8574098600423206
+        }
+      ],
+      "both": [
+        {
+          "gpu_ms_per_input_position": 25.361841144331265,
+          "end_to_end_ms_per_input_position": 26.587873263755075,
+          "GPU_DRAM_GB_per_input_position": 1.7661133455581377
+        },
+        {
+          "gpu_ms_per_input_position": 25.289391493060975,
+          "end_to_end_ms_per_input_position": 26.579974826745456,
+          "GPU_DRAM_GB_per_input_position": 1.7669696926441738
+        },
+        {
+          "gpu_ms_per_input_position": 26.04160069373999,
+          "end_to_end_ms_per_input_position": 27.099481771074352,
+          "GPU_DRAM_GB_per_input_position": 1.7848362696771278
+        }
+      ]
+    },
+    "3": {
+      "both": [
+        {
+          "gpu_ms_per_input_position": 19.984319445332705,
+          "end_to_end_ms_per_input_position": 21.98659895839228,
+          "GPU_DRAM_GB_per_input_position": 1.3021144211442246
+        },
+        {
+          "gpu_ms_per_input_position": 19.838956596383166,
+          "end_to_end_ms_per_input_position": 20.75562586772624,
+          "GPU_DRAM_GB_per_input_position": 1.2910096191441292
+        },
+        {
+          "gpu_ms_per_input_position": 19.82951909788729,
+          "end_to_end_ms_per_input_position": 20.726038194576784,
+          "GPU_DRAM_GB_per_input_position": 1.2913483511195623
+        }
+      ],
+      "short": [
+        {
+          "gpu_ms_per_input_position": 20.79392274087392,
+          "end_to_end_ms_per_input_position": 21.70121267348198,
+          "GPU_DRAM_GB_per_input_position": 1.3986181951762087
+        },
+        {
+          "gpu_ms_per_input_position": 20.808948785997927,
+          "end_to_end_ms_per_input_position": 21.71803819449754,
+          "GPU_DRAM_GB_per_input_position": 1.3915996701809508
+        },
+        {
+          "gpu_ms_per_input_position": 20.810861979043693,
+          "end_to_end_ms_per_input_position": 21.753520833347768,
+          "GPU_DRAM_GB_per_input_position": 1.3914679859790082
+        }
+      ],
+      "pair": [
+        {
+          "gpu_ms_per_input_position": 21.38750433975171,
+          "end_to_end_ms_per_input_position": 22.34212673586929,
+          "GPU_DRAM_GB_per_input_position": 1.2993399561545338
+        },
+        {
+          "gpu_ms_per_input_position": 21.471638889731064,
+          "end_to_end_ms_per_input_position": 22.381190972131055,
+          "GPU_DRAM_GB_per_input_position": 1.2923244782692083
+        },
+        {
+          "gpu_ms_per_input_position": 21.50840711692581,
+          "end_to_end_ms_per_input_position": 22.43553819486503,
+          "GPU_DRAM_GB_per_input_position": 1.2937842868626321
+        }
+      ],
+      "default": [
+        {
+          "gpu_ms_per_input_position": 22.396992188078002,
+          "end_to_end_ms_per_input_position": 23.436276909706066,
+          "GPU_DRAM_GB_per_input_position": 1.3985751924001188
+        },
+        {
+          "gpu_ms_per_input_position": 22.431904514329897,
+          "end_to_end_ms_per_input_position": 23.366976562707958,
+          "GPU_DRAM_GB_per_input_position": 1.3981166800870966
+        },
+        {
+          "gpu_ms_per_input_position": 22.462989582588005,
+          "end_to_end_ms_per_input_position": 23.367317708107294,
+          "GPU_DRAM_GB_per_input_position": 1.4050130234997
+        }
+      ]
+    },
+    "4": {
+      "default": [
+        {
+          "gpu_ms_per_input_position": 19.225279515012517,
+          "end_to_end_ms_per_input_position": 20.05446701393036,
+          "GPU_DRAM_GB_per_input_position": 1.1834077614142398
+        },
+        {
+          "gpu_ms_per_input_position": 19.211771700914444,
+          "end_to_end_ms_per_input_position": 20.024890625184828,
+          "GPU_DRAM_GB_per_input_position": 1.1800601216469826
+        },
+        {
+          "gpu_ms_per_input_position": 19.319366318692726,
+          "end_to_end_ms_per_input_position": 20.105411458644085,
+          "GPU_DRAM_GB_per_input_position": 1.1812620088235797
+        }
+      ],
+      "sorted": [
+        {
+          "gpu_ms_per_input_position": 19.056491317921125,
+          "end_to_end_ms_per_input_position": 19.98466493084076,
+          "GPU_DRAM_GB_per_input_position": 1.0523664528558936
+        },
+        {
+          "gpu_ms_per_input_position": 19.095836804505478,
+          "end_to_end_ms_per_input_position": 19.91448871497899,
+          "GPU_DRAM_GB_per_input_position": 1.054427905795557
+        },
+        {
+          "gpu_ms_per_input_position": 19.17185416641587,
+          "end_to_end_ms_per_input_position": 19.974611111441238,
+          "GPU_DRAM_GB_per_input_position": 1.0546989087872864
+        }
+      ],
+      "pair": [
+        {
+          "gpu_ms_per_input_position": 17.96690972272093,
+          "end_to_end_ms_per_input_position": 18.820213542009395,
+          "GPU_DRAM_GB_per_input_position": 1.0499909944731673
+        },
+        {
+          "gpu_ms_per_input_position": 18.032094618926447,
+          "end_to_end_ms_per_input_position": 18.848252603978228,
+          "GPU_DRAM_GB_per_input_position": 1.0499415076335479
+        },
+        {
+          "gpu_ms_per_input_position": 18.26735156222033,
+          "end_to_end_ms_per_input_position": 19.070021701433387,
+          "GPU_DRAM_GB_per_input_position": 1.052141498482448
+        }
+      ]
+    },
+    "8": {
+      "pair": [
+        {
+          "gpu_ms_per_input_position": 16.34120920183098,
+          "end_to_end_ms_per_input_position": 16.998422743199626,
+          "GPU_DRAM_GB_per_input_position": 0.8685220311384945
+        },
+        {
+          "gpu_ms_per_input_position": 17.038608506481978,
+          "end_to_end_ms_per_input_position": 17.674342013682082,
+          "GPU_DRAM_GB_per_input_position": 0.8698178851668658
+        },
+        {
+          "gpu_ms_per_input_position": 17.018184896490613,
+          "end_to_end_ms_per_input_position": 17.66131684053107,
+          "GPU_DRAM_GB_per_input_position": 0.8623043609579163
+        }
+      ],
+      "sorted": [
+        {
+          "gpu_ms_per_input_position": 17.80226215305447,
+          "end_to_end_ms_per_input_position": 18.435679687172524,
+          "GPU_DRAM_GB_per_input_position": 0.8733062843109702
+        },
+        {
+          "gpu_ms_per_input_position": 18.418544270389248,
+          "end_to_end_ms_per_input_position": 19.061771701672114,
+          "GPU_DRAM_GB_per_input_position": 0.866832555326788
+        },
+        {
+          "gpu_ms_per_input_position": 18.591940104064026,
+          "end_to_end_ms_per_input_position": 19.235897569766774,
+          "GPU_DRAM_GB_per_input_position": 0.8698527483286164
+        }
+      ],
+      "default": [
+        {
+          "gpu_ms_per_input_position": 18.01068749955448,
+          "end_to_end_ms_per_input_position": 18.65909722194677,
+          "GPU_DRAM_GB_per_input_position": 1.0690998913776293
+        },
+        {
+          "gpu_ms_per_input_position": 18.437153645815368,
+          "end_to_end_ms_per_input_position": 19.08111892347127,
+          "GPU_DRAM_GB_per_input_position": 1.0621106236631197
+        },
+        {
+          "gpu_ms_per_input_position": 18.655658854792517,
+          "end_to_end_ms_per_input_position": 19.29720225719696,
+          "GPU_DRAM_GB_per_input_position": 1.0728476825229365
+        }
+      ]
+    },
+    "16": {
+      "default": [
+        {
+          "gpu_ms_per_input_position": 18.00611371557655,
+          "end_to_end_ms_per_input_position": 18.617598090107396,
+          "GPU_DRAM_GB_per_input_position": 1.0127009658853652
+        },
+        {
+          "gpu_ms_per_input_position": 18.253453992656432,
+          "end_to_end_ms_per_input_position": 18.818940972172033,
+          "GPU_DRAM_GB_per_input_position": 1.0133684358568307
+        },
+        {
+          "gpu_ms_per_input_position": 18.223196180770174,
+          "end_to_end_ms_per_input_position": 18.793023437562322,
+          "GPU_DRAM_GB_per_input_position": 1.00699936571838
+        }
+      ],
+      "sorted": [
+        {
+          "gpu_ms_per_input_position": 18.168578993936535,
+          "end_to_end_ms_per_input_position": 18.7299635411667,
+          "GPU_DRAM_GB_per_input_position": 0.7407624773197118
+        },
+        {
+          "gpu_ms_per_input_position": 18.41008072976062,
+          "end_to_end_ms_per_input_position": 18.972071180542116,
+          "GPU_DRAM_GB_per_input_position": 0.7460312806577848
+        },
+        {
+          "gpu_ms_per_input_position": 18.86076736082032,
+          "end_to_end_ms_per_input_position": 19.434059896108618,
+          "GPU_DRAM_GB_per_input_position": 0.7382829904785703
+        }
+      ],
+      "pair": [
+        {
+          "gpu_ms_per_input_position": 16.182274305416893,
+          "end_to_end_ms_per_input_position": 16.742678819961537,
+          "GPU_DRAM_GB_per_input_position": 0.7317885591968816
+        },
+        {
+          "gpu_ms_per_input_position": 16.349260416973266,
+          "end_to_end_ms_per_input_position": 16.916440972030006,
+          "GPU_DRAM_GB_per_input_position": 0.7414353175732219
+        },
+        {
+          "gpu_ms_per_input_position": 16.735203993448522,
+          "end_to_end_ms_per_input_position": 17.30546354216737,
+          "GPU_DRAM_GB_per_input_position": 0.7323215074327069
+        }
+      ]
+    }
+  }
+}

@@ -33,18 +33,19 @@ func tiledProjectionMatchesSingleRowsForUnalignedWeights() throws {
                         ptr[1] = UInt8(bf >> 8)
                     }
                 }
-                // Seven input rows exercise a full four-token tile and its tail.
-                let tokens = 7, mode = ProjectionOutput.unrounded.rawValue
-                let batched = try graph.allocate(rows*tokens), reference = try graph.allocate(rows*tokens)
-                try graph.begin()
-                try graph.dispatch("affine_prompt", [w,s,b,x,batched],
-                                   [rows,columns,bits,group,tokens,mode], ((rows+1)/2)*2*32)
-                for t in 0..<tokens {
-                    try graph.dispatch("affine_mv_four", [w,s,b,x.advanced(t*columns*4),reference.advanced(t*rows*4),ids],
-                                       [rows,columns,bits,group,0,0,mode], rows*8)
+                let mode = ProjectionOutput.unrounded.rawValue
+                for tokens in [2,3,7] {
+                    let batched = try graph.allocate(rows*tokens), reference = try graph.allocate(rows*tokens)
+                    try graph.begin()
+                    try graph.dispatch("affine_prompt", [w,s,b,x,batched],
+                                       [rows,columns,bits,group,tokens,mode], ((rows+1)/2)*((tokens+3)/4)*32)
+                    for t in 0..<tokens {
+                        try graph.dispatch("affine_mv_four", [w,s,b,x.advanced(t*columns*4),reference.advanced(t*rows*4),ids],
+                                           [rows,columns,bits,group,0,0,mode], rows*8)
+                    }
+                    try graph.finish()
+                    #expect(memcmp(batched.pointer,reference.pointer,tokens*rows*4) == 0)
                 }
-                try graph.finish()
-                #expect(memcmp(batched.pointer,reference.pointer,tokens*rows*4) == 0)
                 if bits == 4 || bits == 8 {
                     // Distinct packed weights and metadata offsets for gate and up.
                     // Each prompt token selects eight experts in a different order.
@@ -65,6 +66,25 @@ func tiledProjectionMatchesSingleRowsForUnalignedWeights() throws {
                                        [rows,columns,bits,group,1],size*16)
                     try graph.finish()
                     #expect(memcmp(product.pointer,fused.pointer,size*4) == 0)
+                    if bits == 4 && group == 64 {
+                        let slotsTotal = positions * slots
+                        let routedInputs = try graph.allocate(slotsTotal * columns)
+                        for i in 0..<(slotsTotal * columns) {
+                            routedInputs.pointer.assumingMemoryBound(to:Float.self)[i] = Float(i * 13 % 199 - 99) / 7
+                        }
+                        let ordered = try graph.allocate(slotsTotal * 4)
+                        let down = try graph.allocate(size), pairedDown = try graph.allocate(size)
+                        let downArgs = [rows,columns,bits,group,1,1,ProjectionOutput.unrounded.rawValue]
+                        try graph.begin()
+                        try graph.dispatch("order_experts", [route,ordered], [slotsTotal], slotsTotal)
+                        try graph.dispatch("canonical_pair_gate", [w,s,b,next,b,s,x,ordered,product],
+                                           [rows,columns,bits,group,1], size*16)
+                        try graph.dispatch("affine_mv_four", [w,s,b,routedInputs,down,route], downArgs, size*8)
+                        try graph.dispatch("canonical_pair_down", [w,s,b,routedInputs,pairedDown,ordered], downArgs, size*8)
+                        try graph.finish()
+                        #expect(memcmp(fused.pointer,product.pointer,size*4) == 0)
+                        #expect(memcmp(down.pointer,pairedDown.pointer,size*4) == 0)
+                    }
                 }
                 for (routing, perExpert) in [(0,0),(1,0),(1,1),(2,1)] {
                     let outputs = rows * (routing == 0 ? 1 : planes)

@@ -26,6 +26,7 @@ public enum ExpertWeightMode: String, Sendable {
 struct ExpertRoute {
     let indices: Slice
     let selected: [Int]?
+    var ordered: Slice? = nil
 }
 
 final class MetalGraph {
@@ -104,8 +105,14 @@ final class MetalGraph {
     }
     func resetScratch() { used = 0 }
 
-    func expertRoute(_ indices: Slice, layer: Int) throws -> ExpertRoute {
+    func expertRoute(_ indices: Slice, layer: Int, tokens: Int = 1) throws -> ExpertRoute {
         guard expertWeightMode == .selected || (expertWeightMode == .hybrid && layer % 4 == 3) else {
+            if tokens > 1 {
+                let slots = tokens * 8
+                let ordered = try temporary(slots * 4)
+                try dispatch("order_experts", [indices,ordered], [slots], slots)
+                return ExpertRoute(indices:indices,selected:nil,ordered:ordered)
+            }
             return ExpertRoute(indices:indices,selected:nil)
         }
         // Finish the router and previous projections before the CPU reads its
@@ -184,6 +191,7 @@ final class MetalGraph {
         }
         encoder.setComputePipelineState(pipeline)
         let requiresOffsets = name == "affine_mv" || name == "affine_mv_four" || name == "affine_prompt"
+            || name == "canonical_pair_down" || name == "canonical_pair_gate"
         withUnsafeTemporaryAllocation(of: UInt32.self, capacity: params.count + buffers.count) { words in
             var appendOffsets = requiresOffsets
             for (index, value) in params.enumerated() { words[index] = UInt32(value) }
@@ -245,7 +253,9 @@ final class MetalGraph {
             // gate/up slots of a prompt position share that token's input.
             let inputLayout = perExpert ? 1 : (tokens > 1 ? 2 : 0)
             let tiled = rows >= 128 && rows.isMultiple(of: 4) && cols.isMultiple(of: 8)
-            try dispatch(tiled ? "affine_mv_four" : "affine_mv", [weights[0], weights[1], weights[2], input, out, route?.indices ?? input],
+            let paired = tiled && perExpert && q.bits == 4 && q.group == 64 ? route?.ordered : nil
+            let kernel = paired != nil ? "canonical_pair_down" : (tiled ? "affine_mv_four" : "affine_mv")
+            try dispatch(kernel, [weights[0], weights[1], weights[2], input, out, paired ?? route?.indices ?? input],
                          [rows,cols,q.bits,q.group,routing,inputLayout,output.rawValue], rows * tokens * slots * (tiled ? 8 : 32))
         } else {
             try dispatch("dense_bf_mv", [weights[0],input,out], [cols,output.rawValue,rows], rows * tokens * 32)
@@ -265,7 +275,9 @@ final class MetalGraph {
            q.bits == up.quantization?.bits, q.group == up.quantization?.group,
            let g = gate.mapped, let u = up.mapped {
             let out = try temporary(count)
-            try dispatch("gated_experts", [g[0],g[1],g[2],u[0],u[1],u[2],input,route?.indices ?? input,out],
+            let paired = q.bits == 4 && q.group == 64 ? route?.ordered : nil
+            try dispatch(paired == nil ? "gated_experts" : "canonical_pair_gate",
+                         [g[0],g[1],g[2],u[0],u[1],u[2],input,paired ?? route?.indices ?? input,out],
                          [gate.rows,gate.columns,q.bits,q.group,route == nil ? 0 : 1], count*16)
             return out
         }

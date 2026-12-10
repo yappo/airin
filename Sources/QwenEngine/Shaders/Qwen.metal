@@ -157,7 +157,7 @@ kernel void affine_mv_four(device const uchar *weights, device const uchar *scal
 // A SIMD group computes a tile of two output rows by four prompt positions.
 // Keep each activation octet in registers across rows, and share each
 // unpacked weight across all four positions. The scalar dot order is unchanged.
-template <uint bits>
+template <uint bits, uint positions>
 inline void prompt_tile(device const uchar *weights, device const uchar *scales, device const uchar *biases,
                         device const float *input, device float *out, constant uint *p, uint lane, uint row,
                         uint first) {
@@ -165,10 +165,11 @@ inline void prompt_tile(device const uchar *weights, device const uchar *scales,
     uint weightStride = cols * bits / 8, metaStride = cols / group * 2;
     device const uchar *w = weights + (p[6] & ~3u) + ulong(row) * weightStride;
     device const uchar *s = scales + p[7] + row * metaStride, *b = biases + p[8] + row * metaStride;
-    float4 sums[2] = {};
+    vec<float, positions> sums[2] = {};
     for (uint col = lane * 8; col < cols; col += 256) {
-        float4 lo[4], hi[4], totals = 0;
-        for (uint t = 0; t < 4; ++t) {
+        float4 lo[positions], hi[positions];
+        vec<float, positions> totals = 0;
+        for (uint t = 0; t < positions; ++t) {
             device const float4 *x =
                 reinterpret_cast<device const float4 *>(input + min(first + t, tokens - 1) * cols + col);
             lo[t] = x[0];
@@ -180,23 +181,33 @@ inline void prompt_tile(device const uchar *weights, device const uchar *scales,
         }
         for (uint r = 0; r < 2 && row + r < rows; ++r) {
             uint2 words = packed_words<bits>(w + r * weightStride + col / 8 * bits, inset);
-            float4 dot = 0;
+            vec<float, positions> dot = 0;
             for (uint j = 0; j < 8; ++j) {
                 float q = float(((j < 4 ? words.x : words.y) >> (bits * (j % 4))) & ((1u << bits) - 1));
-                for (uint t = 0; t < 4; ++t)
+                for (uint t = 0; t < positions; ++t)
                     dot[t] = fma(q, j < 4 ? lo[t][j % 4] : hi[t][j % 4], dot[t]);
             }
             uint g = col >> ctz(group);
             sums[r] +=
-                fma(dot, float4(read_bf(s + r * metaStride, g)), totals * read_bf(b + r * metaStride, g));
+                fma(dot, vec<float, positions>(read_bf(s + r * metaStride, g)), totals * read_bf(b + r * metaStride, g));
         }
     }
     for (uint r = 0; r < 2 && row + r < rows; ++r) {
-        for (uint t = 0; t < 4; ++t) {
+        for (uint t = 0; t < positions; ++t) {
             float v = simd_sum(sums[r][t]);
             if (!lane && first + t < tokens)
                 out[(first + t) * rows + row + r] = projection_output(v, p[5]);
         }
+    }
+}
+template <uint bits>
+inline void prompt_positions(device const uchar *weights, device const uchar *scales, device const uchar *biases,
+                             device const float *input, device float *out, constant uint *p,
+                             uint lane, uint row, uint first) {
+    switch (p[4]) {
+        case 2: prompt_tile<bits,2>(weights, scales, biases, input, out, p, lane, row, first); break;
+        case 3: prompt_tile<bits,3>(weights, scales, biases, input, out, p, lane, row, first); break;
+        default: prompt_tile<bits,4>(weights, scales, biases, input, out, p, lane, row, first);
     }
 }
 kernel void affine_prompt(device const uchar *weights, device const uchar *scales, device const uchar *biases,
@@ -205,11 +216,11 @@ kernel void affine_prompt(device const uchar *weights, device const uchar *scale
     uint rowTiles = (p[0] + 1) / 2, row = (tid / 32 % rowTiles) * 2, first = (tid / 32 / rowTiles) * 4,
          lane = tid % 32;
     if (p[2] == 4)
-        prompt_tile<4>(weights, scales, biases, input, out, p, lane, row, first);
+        prompt_positions<4>(weights, scales, biases, input, out, p, lane, row, first);
     else if (p[2] == 6)
-        prompt_tile<6>(weights, scales, biases, input, out, p, lane, row, first);
+        prompt_positions<6>(weights, scales, biases, input, out, p, lane, row, first);
     else
-        prompt_tile<8>(weights, scales, biases, input, out, p, lane, row, first);
+        prompt_positions<8>(weights, scales, biases, input, out, p, lane, row, first);
 }
 
 // Gate and up use the same input and expert route. Compute two rows from
@@ -610,4 +621,107 @@ kernel void attend(device const float *scores, device const bfloat *values, devi
         s += scores[width - width % 4 + j] * float(values[(length - length % 4 + j) * 512]);
     }
     out[i]=activation(activation(s)*activation_sigmoid(gate[i]));
+}
+
+// Sort the at most 128 routed slots on-device. Each entry records its original
+// output slot, the start and length of its expert run, and its expert ID.
+kernel void order_experts(device const uint *ids, device uint4 *sorted, constant uint *p,
+                          uint slot [[thread_position_in_grid]]) {
+    uint first = 0, count = 0, before = 0, id = ids[slot];
+    for (uint j=0; j<p[0]; ++j) {
+        uint other = ids[j];
+        first += other < id;
+        count += other == id;
+        before += other == id && j < slot;
+    }
+    sorted[first+before] = uint4(slot,first,count,id);
+}
+// Each SIMD group computes four rows for two inputs that selected the same expert.
+// The gate uses two rows each of gate and up. The down projection uses four rows
+// of one matrix. Each input retains its scalar dot products and reduction order.
+template <bool gate>
+inline void expert_pair_rows(device const uchar *weight, device const uchar *scale, device const uchar *bias,
+                             device const uchar *up, device const uchar *upScale, device const uchar *upBias,
+                             device const float *input, device float *output, constant uint *p,
+                             uint firstRow, uint2 slots, uint row, uint lane) {
+    uint rows = p[0], cols = p[1], metaStride = cols / 64 * 2, weightStride = cols / 2;
+    uint weightOffset = gate ? p[5] : p[7];
+    uint scaleOffset = gate ? p[6] : p[8];
+    uint biasOffset = gate ? p[7] : p[9];
+    weight += (weightOffset & ~3u) + ulong(firstRow) * weightStride;
+    scale += scaleOffset + firstRow * metaStride;
+    bias += biasOffset + firstRow * metaStride;
+    if (gate) {
+        up += (p[8] & ~3u) + ulong(firstRow) * weightStride;
+        upScale += p[9] + firstRow * metaStride;
+        upBias += p[10] + firstRow * metaStride;
+    }
+    uint2 inputs = gate ? slots / 8u : slots;
+    float2 sums[4] = {};
+    for (uint col = lane * 8; col < cols; col += 256) {
+        float2 x[8], inputSum = 0;
+        for (uint j = 0; j < 8; ++j) {
+            x[j] = float2(input[inputs.x * cols + col + j], input[inputs.y * cols + col + j]);
+            inputSum += x[j];
+        }
+        for (uint r = 0; r < 4; ++r) {
+            bool useUp = gate && r >= 2;
+            uint matrixRow = useUp ? r - 2 : r;
+            uint byte = matrixRow * weightStride + col / 2;
+            uint inset = (useUp ? p[8] : weightOffset) & 3u;
+            uint packed = packed_words<4>((useUp ? up : weight) + byte, inset).x;
+            float2 dot = 0;
+            for (uint j = 0; j < 8; ++j) {
+                dot = fma(float2(float(packed & 15u)), x[j], dot);
+                packed >>= 4;
+            }
+            uint meta = matrixRow * metaStride;
+            float factor = read_bf((useUp ? upScale : scale) + meta, col / 64);
+            float offset = read_bf((useUp ? upBias : bias) + meta, col / 64);
+            sums[r] += fma(dot, float2(factor), inputSum * offset);
+        }
+    }
+    for (uint r = 0; r < 4; ++r) sums[r] = simd_sum(sums[r]);
+    if (!lane) {
+        for (uint h = 0; h < 2; ++h) {
+            uint dest = slots[h] * rows + row;
+            if (gate) {
+                for (uint r = 0; r < 2; ++r)
+                    output[dest + r] = activation(activation(siluf(activation(sums[r][h]))) * activation(sums[r + 2][h]));
+            } else {
+                for (uint r = 0; r < 4; ++r) output[dest + r] = projection_output(sums[r][h], p[6]);
+            }
+        }
+    }
+}
+
+kernel void canonical_pair_gate(device const uchar *w, device const uchar *s, device const uchar *b,
+                                device const uchar *up, device const uchar *us, device const uchar *ub,
+                                device const float *input, device const uint4 *order, device float *out,
+                                constant uint *p, uint tid [[thread_position_in_grid]]) {
+    uint tile = tid / 32, rows = p[0], rank = tile / (rows / 2), row = tile % (rows / 2) * 2, lane = tid % 32;
+    uint4 entry = order[rank];
+    uint index = rank - entry.y, firstRow = entry.w * rows + row;
+    if (index & 1u) return; // The previous slot processes this pair.
+    if (index + 1 < entry.z) {
+        expert_pair_rows<true>(w, s, b, up, us, ub, input, out, p, firstRow, uint2(entry.x, order[rank + 1].x), row, lane);
+    } else {
+        gated_rows<4>(w, s, b, up, us, ub, input + (entry.x / 8) * p[1], out + entry.x * rows + row, p, firstRow, lane);
+    }
+}
+
+kernel void canonical_pair_down(device const uchar *w, device const uchar *s, device const uchar *b,
+                                device const float *input, device float *out, device const uint4 *order,
+                                constant uint *p, uint tid [[thread_position_in_grid]]) {
+    uint tile = tid / 32, rows = p[0], rank = tile / (rows / 4), row = tile % (rows / 4) * 4, lane = tid % 32;
+    uint4 entry = order[rank];
+    uint index = rank - entry.y, firstRow = entry.w * rows + row, cols = p[1];
+    if (index & 1u) return;
+    if (index + 1 < entry.z) {
+        expert_pair_rows<false>(w, s, b, w, s, b, input, out, p, firstRow, uint2(entry.x, order[rank + 1].x), row, lane);
+    } else {
+        uint meta = firstRow * (cols / 64 * 2);
+        affine_four_rows<4>(w + (p[7] & ~3u) + ulong(firstRow) * (cols / 2), s + p[8] + meta, b + p[9] + meta,
+                            input + entry.x * cols, out + entry.x * rows + row, cols, 64, p[6], lane, p[7] & 3u);
+    }
 }
