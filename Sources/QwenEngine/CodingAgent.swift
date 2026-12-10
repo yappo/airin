@@ -209,8 +209,8 @@ public final class CodingAgent {
         decoder = try QwenDecoder(directory:modelDirectory, contextLength:contextLength, expertWeightMode:expertWeightMode)
     }
 
-    private func sample(_ logits: ArraySlice<Float>, using generator: inout SamplingGenerator,
-                        verified: Bool, remember: NativeDraft? = nil) throws -> Int {
+    func sample(_ logits: ArraySlice<Float>, using generator: inout SamplingGenerator,
+                verified: Bool, remember: NativeDraft? = nil) throws -> Int {
         var top = [(Int, Float)]()
         for (i, score) in logits.enumerated() where score.isFinite && (top.count < 20 || score > top.last!.1) {
             let j = top.firstIndex { $0.1 < score } ?? top.endIndex
