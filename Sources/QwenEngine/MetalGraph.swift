@@ -75,6 +75,11 @@ final class MetalGraph {
         library = try device.makeLibrary(source: source, options: options)
     }
 
+    // Successful command buffers are submitted serially by this graph.
+    let measuresDecodeGPU = ProcessInfo.processInfo.environment["QWEN_MEASURE_GPU"] == "1"
+    private(set) var commandGPUSeconds: Double = 0
+    private(set) var missingGPUIntervals = 0
+
     func begin() throws {
         guard command == nil, let cmd = queue.makeCommandBuffer(), let enc = cmd.makeComputeCommandEncoder() else {
             throw EngineError("Cannot begin GPU work")
@@ -91,6 +96,11 @@ final class MetalGraph {
         self.command = nil; self.encoder = nil
         if let error = command.error { throw error }
         guard command.status == .completed else { throw EngineError("Incomplete GPU work") }
+        if measuresDecodeGPU {
+            let start = command.gpuStartTime, end = command.gpuEndTime
+            if start > 0 && end >= start { commandGPUSeconds += end - start }
+            else { missingGPUIntervals += 1 }
+        }
     }
     func resetScratch() { used = 0 }
 

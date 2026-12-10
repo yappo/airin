@@ -1,0 +1,142 @@
+{
+  "date": "2026-12-10",
+  "chip": "MacBook Air M4, 10-core GPU, 32 GB",
+  "units": "decimal GB, 1 GB = 1e9 bytes",
+  "engine_base": "83ef6ec",
+  "target": "Qwen4-35B-A3B-oQ4e-mtp",
+  "input_tokens_at_start": 1168,
+  "context_capacity": 32768,
+  "task": "tasks",
+  "seed": "14297437102453526376",
+  "full_GPU_expert_mode": "mapped",
+  "sampling_method": "AMC Stats cumulative byte counters, approximately 50 ms cadence, linearly interpolated to per-round monotonic boundaries",
+  "counters_scope": "GPU client and total system DRAM read/write, inclusive of other activity",
+  "gpu_command_time_fraction": "sum of serial GPU command buffer durations divided by measured wall time",
+  "live": {
+    "scalar": {
+      "confirmed_tokens": 128,
+      "decode_seconds": 6.32086,
+      "confirmed_tokens_per_second": 20.25042,
+      "gpu_command_time_fraction": 0.87941,
+      "gpu_intervals_missing": 0,
+      "dram_GB_per_second": {
+        "GFX DCS RD": 61.6918,
+        "GFX DCS WR": 2.1406,
+        "DCS RD": 63.6313,
+        "DCS WR": 2.4299
+      },
+      "gpu_dram_GB_per_confirmed_token": 3.15215
+    },
+    "stitched": {
+      "confirmed_tokens": 128,
+      "decode_seconds": 5.99739,
+      "confirmed_tokens_per_second": 21.34263,
+      "gpu_command_time_fraction": 0.86347,
+      "gpu_intervals_missing": 0,
+      "dram_GB_per_second": {
+        "GFX DCS RD": 51.8935,
+        "GFX DCS WR": 2.4692,
+        "DCS RD": 53.9315,
+        "DCS WR": 2.8147
+      },
+      "gpu_dram_GB_per_confirmed_token": 2.54714
+    }
+  },
+  "environment": {
+    "live-scalar": {
+      "xcode_instances_min": 1,
+      "safari_instances_max": 0,
+      "pressure_levels_observed": [
+        1
+      ],
+      "thermal_states_observed": [
+        0
+      ],
+      "swap_growth_bytes": 0
+    },
+    "live-stitched": {
+      "xcode_instances_min": 1,
+      "safari_instances_max": 0,
+      "pressure_levels_observed": [
+        1
+      ],
+      "thermal_states_observed": [
+        0
+      ],
+      "swap_growth_bytes": 0
+    }
+  },
+  "streaming_control": {
+    "read_data": {
+      "seconds": 1.29529,
+      "payload_bytes": 137438953472,
+      "payload_GB_per_second": 106.107,
+      "dram_GB_per_second": {
+        "GFX DCS RD": 105.7095,
+        "GFX DCS WR": 0.9855,
+        "DCS RD": 107.8674,
+        "DCS WR": 1.1769
+      },
+      "gpu_command_time_fraction": 0.98767
+    },
+    "copy_data": {
+      "seconds": 2.83325,
+      "payload_bytes": 274877906944,
+      "payload_GB_per_second": 97.019,
+      "dram_GB_per_second": {
+        "GFX DCS RD": 49.1536,
+        "GFX DCS WR": 48.6169,
+        "DCS RD": 51.1989,
+        "DCS WR": 48.8226
+      },
+      "gpu_command_time_fraction": 0.99515
+    }
+  },
+  "complete_task": {
+    "passed_external_grading": true,
+    "elapsed_seconds": 196.66,
+    "input_tokens": 1716,
+    "maximum_context_tokens": 4796,
+    "source_sha256": "ef9870c7605c641cd99eb4722e5f2951ca4f1fe2fab5ded98d926686acaaf033",
+    "confirmed_decode": {
+      "confirmed_tokens": 3080,
+      "decode_seconds": 151.26239495788468,
+      "confirmed_tokens_per_second": 20.361967697639262,
+      "gpu_command_time_fraction": 0.9162583204941408,
+      "gpu_intervals_missing": 0,
+      "dram_GB_per_second": {
+        "GFX DCS RD": 62.09403484034259,
+        "GFX DCS WR": 2.0556085058597797,
+        "DCS RD": 63.99174751251864,
+        "DCS WR": 2.573929330536733
+      },
+      "gpu_dram_GB_per_confirmed_token": 3.1504638598184096
+    },
+    "last_1416_tokens": {
+      "confirmed_tokens": 1416,
+      "decode_seconds": 69.36660525013576,
+      "confirmed_tokens_per_second": 20.413280928105223,
+      "gpu_command_time_fraction": 0.9259308402347647,
+      "gpu_intervals_missing": 0,
+      "dram_GB_per_second": {
+        "GFX DCS RD": 62.30483178783932,
+        "GFX DCS WR": 2.0663439619345363,
+        "DCS RD": 64.24880420315294,
+        "DCS WR": 2.578376780029826
+      },
+      "gpu_dram_GB_per_confirmed_token": 3.153396848673499
+    },
+    "metal_allocated_bytes_max": 21296300032,
+    "OS_memory_free_percent_min": 20,
+    "OS_pressure_levels": [
+      1
+    ],
+    "thermal_states": [
+      0
+    ],
+    "swap_growth_bytes": 0,
+    "swapout_pages": 0,
+    "xcode_min": 1,
+    "safari_max": 0
+  }
+}

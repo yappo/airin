@@ -238,6 +238,8 @@ public final class CodingAgent {
         } else { initialSeed = UInt64.random(in:UInt64.min...UInt64.max) }
         let ws = try CodingWorkspace(root:directory, stop:stop, resume:resume)
         var metrics = RunMetrics(contextTokens:decoder.contextLength)
+        let graph = decoder.graph
+        if graph.measuresDecodeGPU { metrics.decodeMeasurements = [] }
         metrics.sample(decoder)
         defer {
             metrics.sample(decoder)
@@ -295,11 +297,19 @@ public final class CodingAgent {
                 try stop.check()
                 if stop.hasInstructions { continue replyLoop }
                 let start = ProcessInfo.processInfo.systemUptime
+                let previousGPU = graph.commandGPUSeconds
+                let previousMissing = graph.missingGPUIntervals
                 let id = try sample(logits,using:&generator)
                 if id == end || id == stopText { ended = true; break }
                 answer.append(id)
                 logits = try decoder.step(id)
-                metrics.decodeSeconds += ProcessInfo.processInfo.systemUptime - start
+                let finish = ProcessInfo.processInfo.systemUptime
+                metrics.decodeSeconds += finish - start
+                if graph.measuresDecodeGPU {
+                    let gpuSeconds = graph.missingGPUIntervals == previousMissing ? graph.commandGPUSeconds - previousGPU : nil
+                    metrics.decodeMeasurements?.append(DecodeMeasurement(startUptime:start, endUptime:finish,
+                                                                       gpuSeconds:gpuSeconds, confirmedTokens:1))
+                }
                 metrics.generatedTokens += 1
                 if metrics.generatedTokens.isMultiple(of:128) {
                     metrics.decodeSecondsAt128TokenIntervals.append(metrics.decodeSeconds)

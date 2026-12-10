@@ -16,6 +16,12 @@ public func systemSwapUsedBytes() -> UInt64? {
     return value.xsu_used
 }
 
+struct DecodeMeasurement: Encodable {
+    let startUptime, endUptime: Double
+    let gpuSeconds: Double?
+    let confirmedTokens: Int
+}
+
 struct RunMetrics: Encodable {
     let contextTokens: Int
     let swapBeforeBytes = systemSwapUsedBytes()
@@ -24,6 +30,7 @@ struct RunMetrics: Encodable {
     var generatedTokens = 0
     var prefillSeconds = 0.0
     var decodeSeconds = 0.0
+    var decodeMeasurements: [DecodeMeasurement]?
     var prefillTokensPerSecond: Double?
     var decodeTokensPerSecond: Double?
     var longestReplyTokens = 0

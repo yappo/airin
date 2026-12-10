@@ -2,6 +2,42 @@
 
 対象はメモリ32 GBのM4 MacBook Air、同梱のQwen4-35B-A3B-oQ4e-mtp、自前のSwift＋Metalエンジン。比較の起点は初版のコミット `a26814b`。
 
+## このMacでのDRAM帯域とGPU時間
+
+M4 Airの公称メモリ帯域は120 GB/s。Xcodeを開き、Safariを終了した状態で、GPUが256 MiBの配列を繰り返し読み出すと、メモリコントローラが数えたGPUの読み出しは105.71 GB/sだった。次に、同じMacで全40層をGPUに載せ、日本語のタスク管理CLI課題の先頭128出力を実際に生成した。入力1,168トークン、確保枠32,768、同じ乱数で両方式の出力IDはすべて一致した。[Appleの仕様](https://support.apple.com/ja-jp/122209)・[実測値と条件](Benchmarks/m4-bandwidth.json)
+
+| 生成方式 | 確定 tok/s | GPU読み出し GB/s | GPU書き込み GB/s | 確定1トークンあたりのGPU転送量 | 生成時間に占めるGPUコマンド時間 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 通常の逐次生成 | 20.25 | 61.69 | 2.14 | 3.15 GB | 87.9% |
+| 履歴と同梱MTPの可変長先読み | 21.34 | 51.89 | 2.47 | 2.55 GB | 86.3% |
+
+製品の逐次版で同じ新規実装・ビルド・動作確認を最後まで通し、外部採点に合格した。所要196.66秒、全3,080出力は20.36 tok/s、末尾1,416出力は20.41 tok/s。生成中のGPU読み書きは64.15 GB/s、GPUコマンド時間は91.6%、確定1トークンあたり3.15 GBだった。これは1課題の計測である。
+
+この先読み版と同じ2.55 GBを毎トークン転送して50 tok/sを出すには、約127 GB/sが必要になる。公称120 GB/sをすべて使えると仮定しても許される転送量は2.40 GB/トークン。GPU読み書きが約106 GB/sなら約2.12 GB/トークンとなる。数値はこの短い生成区間の平均で、文脈、選ばれる専門家、先読み候補の採用率で変わる。
+
+帯域はmacOSのメモリコントローラの累積バイトカウンタを約50 msごとに標本化し、生成区間の両端を線形補間して算出した。他のアプリや画面合成が同時に使ったGPU帯域も含む。GPU時間は、このエンジンが逐次投入した各コマンドバッファの開始から終了までの合計。GPUコアごとの稼働率や演算器の占有率はこの値からは求められない。[AppleのGPUタイムスタンプ](https://developer.apple.com/documentation/metal/mtlcommandbuffer/gpustarttime)
+
+### 実装課題で帯域を測る
+
+リポジトリのルートで次を実行する。帯域カウンタはmacOSの非公開IOReportを使う計測用の別プロセスで取得する。必要なカウンタが取れない環境では理由を表示して終了する。アプリ側の `QWEN_MEASURE_GPU=1` は生成区間の時刻とGPU時間を作業フォルダの `.qwen-agent/metrics-*.json` に記録する。
+
+```sh
+swift build -c release --product qwen-agent
+clang -O2 -fobjc-arc -framework Foundation -lIOReport Scripts/monitor-bandwidth.m -o .build/monitor-bandwidth
+run=$(mktemp -d)
+.build/monitor-bandwidth 48000 50 > "$run/amc.jsonl" &
+monitor_pid=$!
+QWEN_MEASURE_GPU=1 QWEN_EXPERT_WEIGHTS=mapped QWEN_AGENT_SEED=14297437102453526376 \
+  python3 Scripts/evaluate.py .models/Qwen4-35B-A3B-oQ4e-mtp --cli .build/release/qwen-agent \
+  --output "$run/trial" --task tasks --trials 1 --context-tokens 32768
+sleep 1
+kill "$monitor_pid"
+wait "$monitor_pid" 2>/dev/null || true
+python3 Scripts/summarize-bandwidth.py "$run/amc.jsonl" "$run"/trial/*/*/.qwen-agent/metrics-*.json
+```
+
+同じ起動期間の複数課題なら、各作業フォルダのmetricsファイルをまとめて渡せる。30分の常駐試験では、最初の生成開始から15分以降を `--after 900` で集計できる。
+
 ## oQ4e-mtpの実生成50 tok/sを調べた結果
 
 2026年12月10日、MacBook Air M4（10コアGPU、32 GB）で全40層と専門家の重みをGPUに載せた。自前エンジンの通常生成は19.27 tok/s、先読み4方式のうち最速は21.54 tok/sだった。同じ推論エンジンを保持したデスクトップアプリでは1回目22.78、2回目19.19 tok/s。50 tok/sから遠いため約8.2分で連続試験を打ち切った。研究用の実装はローカルブランチ `experiment/exact-decoding-m4`（`83ef6ec`）に保存した。[試行別の実測値とスコアのハッシュ](Benchmarks/m4-exact-decoding.json)
