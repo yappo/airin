@@ -1,0 +1,1686 @@
+{
+  "base_commit": "3ca35c6",
+  "machine": "Apple M4 MacBook Air, 10-core GPU, 32 GiB unified memory; Xcode open, Safari closed; 120 decimal GB/s rated shared bandwidth.",
+  "model": "Qwen4-35B-A3B-oQ4e-mtp, all 40 target layers and routed experts on Metal; 32768-token capacity.",
+  "transcript_sha256": "8d77c884d27a0c9602ba76a09b50313515977d1a4a34dbf45c94c146cbc3f9af",
+  "seed": "14297437102453526376",
+  "method": "Read real coding prefix, generate held-out IDs independently with verified sampler. Timing excludes prefill and tool wall time. AMC GPU and whole-machine counters are interpolated over measured generation intervals. Late = complete rounds starting after half of cumulative decode time. GPU command time measures elapsed serial command time. This device advertises only the Metal timestamp set at stage boundaries. Shader occupancy was not measured.",
+  "plain_replay": {
+    "full_decode": {
+      "confirmed_tokens": 512,
+      "decode_seconds": 18.387316541717155,
+      "confirmed_tokens_per_second": 27.845281220800985,
+      "gpu_command_time_fraction": 0.8950474663362404,
+      "gpu_command_ms_per_confirmed_token": 32.14359586598903,
+      "gpu_intervals_missing": 0,
+      "dram_GB_per_second": {
+        "GFX DCS RD": 54.82332713424187,
+        "GFX DCS WR": 2.878184213309323,
+        "DCS RD": 57.858215384115425,
+        "DCS WR": 3.2726235694851193
+      },
+      "gpu_dram_GB_per_confirmed_token": 2.07221866031818,
+      "gpu_dram_GB_per_second": 57.70151134755119,
+      "system_dram_GB_per_second": 61.13083895360054,
+      "evaluated_target_positions": 713,
+      "target_batches_by_width": {
+        "1": 12,
+        "2": 49,
+        "3": 168,
+        "4": 6,
+        "5": 15
+      },
+      "gpu_dram_fraction_of_rated_bandwidth": 0.4808459278962599,
+      "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 103.610933015909,
+      "target_budget": {
+        "wall_ms_per_confirmed_token": 20.0,
+        "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+        "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8634244417992417,
+        "minimum_fraction_of_gpu_command_time_to_remove": 0.37779207766975764,
+        "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 46.77467321085358
+      },
+      "sampled_bandwidth_during_decode": {
+        "intervals_overlapping_decode": 315,
+        "decode_seconds_covered": 18.387316541717155,
+        "longest_counter_interval_seconds": 0.06243006250588223,
+        "gpu": {
+          "p50_GB_s": 57.4865436168937,
+          "p95_GB_s": 64.50853356641748,
+          "fraction_of_decode_time_at_or_above_rated_percent": {
+            "80": 0.0,
+            "90": 0.0,
+            "100": 0.0
+          }
+        },
+        "system": {
+          "p50_GB_s": 60.930641234585984,
+          "p95_GB_s": 69.08522580211921,
+          "fraction_of_decode_time_at_or_above_rated_percent": {
+            "80": 0.0,
+            "90": 0.0,
+            "100": 0.0
+          }
+        },
+        "by_dominant_gpu_state": {
+          "P15": {
+            "intervals": 301,
+            "decode_seconds": 17.63223704166012,
+            "fraction_of_decode_time": 0.9589347636266602,
+            "gpu_GB_s": 57.928359583298366,
+            "system_GB_s": 61.37847880014952
+          },
+          "mixed": {
+            "intervals": 14,
+            "decode_seconds": 0.7550795000570361,
+            "fraction_of_decode_time": 0.04106523637333981,
+            "gpu_GB_s": 52.4042653425014,
+            "system_GB_s": 55.348077701334134
+          }
+        },
+        "dominant_state_minimum_residency": 0.9
+      }
+    },
+    "after_half_decode_time": {
+      "confirmed_tokens": 261,
+      "decode_seconds": 9.171681874955539,
+      "confirmed_tokens_per_second": 28.457157973685742,
+      "gpu_command_time_fraction": 0.9021573355877973,
+      "gpu_command_ms_per_confirmed_token": 31.70229916922905,
+      "gpu_intervals_missing": 0,
+      "dram_GB_per_second": {
+        "GFX DCS RD": 54.83422517798006,
+        "GFX DCS WR": 2.9445883990116997,
+        "DCS RD": 58.08541839989468,
+        "DCS WR": 3.3777317432065197
+      },
+      "gpu_dram_GB_per_confirmed_token": 2.0303789166303843,
+      "gpu_dram_GB_per_second": 57.77881357699176,
+      "system_dram_GB_per_second": 61.46315014310119,
+      "evaluated_target_positions": 362,
+      "target_batches_by_width": {
+        "1": 6,
+        "2": 19,
+        "3": 83,
+        "4": 6,
+        "5": 9
+      },
+      "gpu_dram_fraction_of_rated_bandwidth": 0.481490113141598,
+      "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 101.51894583151922,
+      "target_budget": {
+        "wall_ms_per_confirmed_token": 20.0,
+        "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+        "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8459912152626601,
+        "minimum_fraction_of_gpu_command_time_to_remove": 0.3691309298029577,
+        "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 47.181377042630345
+      },
+      "sampled_bandwidth_during_decode": {
+        "intervals_overlapping_decode": 158,
+        "decode_seconds_covered": 9.171681874955539,
+        "longest_counter_interval_seconds": 0.06243006250588223,
+        "gpu": {
+          "p50_GB_s": 57.34024477938459,
+          "p95_GB_s": 64.53231879245014,
+          "fraction_of_decode_time_at_or_above_rated_percent": {
+            "80": 0.0,
+            "90": 0.0,
+            "100": 0.0
+          }
+        },
+        "system": {
+          "p50_GB_s": 60.94092646154932,
+          "p95_GB_s": 70.27823358200648,
+          "fraction_of_decode_time_at_or_above_rated_percent": {
+            "80": 0.0,
+            "90": 0.0,
+            "100": 0.0
+          }
+        },
+        "by_dominant_gpu_state": {
+          "P15": {
+            "intervals": 154,
+            "decode_seconds": 8.992643708275864,
+            "fraction_of_decode_time": 0.98047924370681,
+            "gpu_GB_s": 57.89656293621899,
+            "system_GB_s": 61.59506414214493
+          },
+          "mixed": {
+            "intervals": 4,
+            "decode_seconds": 0.17903816667967476,
+            "fraction_of_decode_time": 0.019520756293189976,
+            "gpu_GB_s": 51.86455487984264,
+            "system_GB_s": 54.83743666794295
+          }
+        },
+        "dominant_state_minimum_residency": 0.9
+      }
+    },
+    "raw_recordings": [
+      ".runs/metal-83ef6ec/test-full-3ca35c6.log",
+      ".runs/metal-83ef6ec/test-full-3ca35c6.counters",
+      ".runs/metal-83ef6ec/test-full-3ca35c6.system"
+    ],
+    "host": {
+      "samples": 126,
+      "minimum_memory_free_indicator_percent": 18,
+      "peak_pressure_level": 1,
+      "peak_thermal_state": 1,
+      "swapouts_pages": 0,
+      "xcode_present_all": true,
+      "safari_absent_all": true
+    },
+    "model": {
+      "inputTokens": 3587,
+      "generatedTokens": 512,
+      "metalAllocatedBytes": 21960966144,
+      "contextTokens": 32768,
+      "peakContextTokens": 4099,
+      "prefillSeconds": 64.44145937502617,
+      "prefillTokensPerSecond": 55.662923136562554
+    }
+  },
+  "profiler_method": "In a separate launch, every fifth round (starting at zero), split encoders where target forward stage or matrix shape changes. Bracket each command with paired CPU/GPU clock samples. Accumulate calibrated start/end durations per actual evaluated position and width. Stage totals exclude MTP and branch state commit. Instrumentation affects timing; profiled and unprofiled rounds in this run can have different widths.",
+  "profiled_replay": {
+    "full_decode": {
+      "confirmed_tokens": 512,
+      "decode_seconds": 20.697781625174684,
+      "confirmed_tokens_per_second": 24.736950523106064,
+      "gpu_command_time_fraction": 0.8237511862328205,
+      "gpu_command_ms_per_confirmed_token": 33.30043391821391,
+      "gpu_intervals_missing": 0,
+      "dram_GB_per_second": {
+        "GFX DCS RD": 48.77016053094476,
+        "GFX DCS WR": 2.583992476680741,
+        "DCS RD": 51.82299808027189,
+        "DCS WR": 3.0329913665122636
+      },
+      "gpu_dram_GB_per_confirmed_token": 2.0760098525344537,
+      "gpu_dram_GB_per_second": 51.3541530076255,
+      "system_dram_GB_per_second": 54.85598944678416,
+      "evaluated_target_positions": 713,
+      "target_batches_by_width": {
+        "1": 12,
+        "2": 49,
+        "3": 168,
+        "4": 6,
+        "5": 15
+      },
+      "gpu_dram_fraction_of_rated_bandwidth": 0.4279512750635458,
+      "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 103.80049262672269,
+      "target_budget": {
+        "wall_ms_per_confirmed_token": 20.0,
+        "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+        "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.865004105222689,
+        "minimum_fraction_of_gpu_command_time_to_remove": 0.39940722546979013,
+        "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 45.023113298995604
+      },
+      "sampled_bandwidth_during_decode": {
+        "intervals_overlapping_decode": 354,
+        "decode_seconds_covered": 20.697781625174684,
+        "longest_counter_interval_seconds": 0.06397700001252815,
+        "gpu": {
+          "p50_GB_s": 51.71601303898677,
+          "p95_GB_s": 62.69978322624398,
+          "fraction_of_decode_time_at_or_above_rated_percent": {
+            "80": 0.0,
+            "90": 0.0,
+            "100": 0.0
+          }
+        },
+        "system": {
+          "p50_GB_s": 55.19183059978984,
+          "p95_GB_s": 66.34734544688274,
+          "fraction_of_decode_time_at_or_above_rated_percent": {
+            "80": 0.0,
+            "90": 0.0,
+            "100": 0.0
+          }
+        },
+        "by_dominant_gpu_state": {
+          "mixed": {
+            "intervals": 178,
+            "decode_seconds": 10.403508000104921,
+            "fraction_of_decode_time": 0.5026387942682295,
+            "gpu_GB_s": 46.15581777120869,
+            "system_GB_s": 49.65504767872199
+          },
+          "P15": {
+            "intervals": 176,
+            "decode_seconds": 10.294273625069764,
+            "fraction_of_decode_time": 0.4973612057317704,
+            "gpu_GB_s": 56.607648707175144,
+            "system_GB_s": 60.11211933635158
+          }
+        },
+        "dominant_state_minimum_residency": 0.9
+      }
+    },
+    "after_half_decode_time": {
+      "confirmed_tokens": 259,
+      "decode_seconds": 10.297311583388364,
+      "confirmed_tokens_per_second": 25.152196075898015,
+      "gpu_command_time_fraction": 0.826013151315304,
+      "gpu_command_ms_per_confirmed_token": 32.840597648919704,
+      "gpu_intervals_missing": 0,
+      "dram_GB_per_second": {
+        "GFX DCS RD": 48.4637355814763,
+        "GFX DCS WR": 2.5443266296385194,
+        "DCS RD": 51.509529929135944,
+        "DCS WR": 2.9776666977553514
+      },
+      "gpu_dram_GB_per_confirmed_token": 2.027976485917787,
+      "gpu_dram_GB_per_second": 51.00806221111481,
+      "system_dram_GB_per_second": 54.487196626891304,
+      "evaluated_target_positions": 359,
+      "target_batches_by_width": {
+        "1": 6,
+        "2": 19,
+        "3": 82,
+        "4": 6,
+        "5": 9
+      },
+      "gpu_dram_fraction_of_rated_bandwidth": 0.4250671850926234,
+      "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 101.39882429588936,
+      "target_budget": {
+        "wall_ms_per_confirmed_token": 20.0,
+        "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+        "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8449902024657449,
+        "minimum_fraction_of_gpu_command_time_to_remove": 0.3909976848226482,
+        "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 45.3649769564559
+      },
+      "sampled_bandwidth_during_decode": {
+        "intervals_overlapping_decode": 177,
+        "decode_seconds_covered": 10.297311583388364,
+        "longest_counter_interval_seconds": 0.06397700001252815,
+        "gpu": {
+          "p50_GB_s": 51.13054072818633,
+          "p95_GB_s": 63.45519341839886,
+          "fraction_of_decode_time_at_or_above_rated_percent": {
+            "80": 0.0,
+            "90": 0.0,
+            "100": 0.0
+          }
+        },
+        "system": {
+          "p50_GB_s": 54.46620640183756,
+          "p95_GB_s": 67.22005974960796,
+          "fraction_of_decode_time_at_or_above_rated_percent": {
+            "80": 0.0,
+            "90": 0.0,
+            "100": 0.0
+          }
+        },
+        "by_dominant_gpu_state": {
+          "mixed": {
+            "intervals": 94,
+            "decode_seconds": 5.4607918125984725,
+            "fraction_of_decode_time": 0.5303123799233024,
+            "gpu_GB_s": 45.539853911467006,
+            "system_GB_s": 49.07572038193692
+          },
+          "P15": {
+            "intervals": 83,
+            "decode_seconds": 4.8365197707898915,
+            "fraction_of_decode_time": 0.4696876200766976,
+            "gpu_GB_s": 57.18207752118211,
+            "system_GB_s": 60.59715721280472
+          }
+        },
+        "dominant_state_minimum_residency": 0.9
+      }
+    },
+    "raw_recordings": [
+      ".runs/metal-83ef6ec/test-calibrated-3ca35c6.log",
+      ".runs/metal-83ef6ec/test-calibrated-3ca35c6.counters",
+      ".runs/metal-83ef6ec/test-calibrated-3ca35c6.system"
+    ],
+    "host": {
+      "samples": 140,
+      "minimum_memory_free_indicator_percent": 18,
+      "peak_pressure_level": 1,
+      "peak_thermal_state": 1,
+      "swapouts_pages": 0,
+      "xcode_present_all": true,
+      "safari_absent_all": true
+    },
+    "model": {
+      "inputTokens": 3587,
+      "generatedTokens": 512,
+      "metalAllocatedBytes": 21960998912,
+      "contextTokens": 32768,
+      "peakContextTokens": 4099,
+      "prefillSeconds": 63.93412833334878,
+      "prefillTokensPerSecond": 56.10462038830956
+    },
+    "target_stage_profile": {
+      "profiled_rounds": 42,
+      "profiled_confirmed_tokens": 98,
+      "profiled_evaluated_positions": 141,
+      "by_batch_width": [
+        {
+          "width": 1,
+          "batches": 1,
+          "ms_per_evaluated_position": {
+            "affine_mv_four 8192x2048x8x64": 7.585754,
+            "gated_experts": 5.71637,
+            "affine_mv_four 2048x4096x8x64": 4.638041,
+            "affine_mv_four 248320x2048x6x64": 3.978333,
+            "affine_mv_four 4096x2048x8x64": 3.082294,
+            "norm": 2.753003,
+            "affine_mv_four 2048x512x4x64": 2.740794,
+            "affine_mv_four 8192x256x8x64": 2.520912,
+            "stream_projection_8192": 2.366708,
+            "attend": 1.557626,
+            "affine_mv 4x8192x8x64": 1.177373,
+            "dense_bf_mv": 1.024623,
+            "sparse_softmax_rows": 0.858125,
+            "delta_step": 0.769543,
+            "affine_mv_four 2048x512x8x128": 0.729208,
+            "affine_mv 32x2048x8x64": 0.471124,
+            "score_keys": 0.46729,
+            "affine_mv_four 512x2048x8x64": 0.39171,
+            "inject_streams": 0.315547,
+            "select_experts": 0.271459,
+            "affine_mv 1x2048x8x64": 0.271124,
+            "mix_streams": 0.249499,
+            "index_select": 0.213,
+            "affine_mv_four 640x2048x8x64": 0.206541,
+            "convolution": 0.189913,
+            "combine_experts": 0.106837,
+            "prepare_delta": 0.090543,
+            "elementwise": 0.074543,
+            "index_scores": 0.068042,
+            "affine_mv_four 2048x2048x8x64": 0.054708,
+            "rope": 0.051084,
+            "rope_cache": 0.027706,
+            "split_query": 0.02621,
+            "index_pool": 0.024832,
+            "store_values": 0.021918,
+            "ple_gate": 0.013083
+          }
+        },
+        {
+          "width": 2,
+          "batches": 12,
+          "ms_per_evaluated_position": {
+            "affine_prompt 8192x2048x8x64": 3.8396826666666666,
+            "grouped_expert_gate 512x2048x4x64": 3.5185279583333333,
+            "affine_prompt 2048x4096x8x64": 2.3554770416666666,
+            "affine_prompt 248320x2048x6x64": 2.1222152916666666,
+            "grouped_expert_down 2048x512x4x64": 1.9874145416666666,
+            "affine_prompt 256x8192x8x64": 1.5574427083333333,
+            "affine_prompt 4096x2048x8x64": 1.5009948333333334,
+            "attend": 1.466637,
+            "norm": 1.4460547916666666,
+            "affine_prompt 8192x256x8x64": 1.354917375,
+            "sparse_softmax_rows": 0.85922575,
+            "affine_prompt 512x2048x8x128": 0.6996217916666667,
+            "dense_bf_mv": 0.4820674583333333,
+            "score_keys": 0.4530487916666667,
+            "delta_step": 0.403057375,
+            "affine_prompt 2048x512x8x128": 0.341061125,
+            "affine_prompt 32x2048x8x64": 0.32905520833333335,
+            "stream_projection_8192": 0.30519995833333335,
+            "index_select": 0.21279841666666666,
+            "affine_prompt 512x2048x8x64": 0.16997054166666667,
+            "affine_prompt 1x2048x8x64": 0.151234625,
+            "mix_streams": 0.13996866666666666,
+            "select_experts": 0.130032625,
+            "inject_streams": 0.129033,
+            "convolution": 0.10300929166666667,
+            "affine_prompt 640x2048x8x64": 0.09515633333333333,
+            "elementwise": 0.08808475,
+            "combine_experts": 0.06982620833333333,
+            "copy_floats": 0.06807983333333334,
+            "index_scores": 0.06473558333333333,
+            "order_experts": 0.05350191666666667,
+            "rope": 0.04309333333333333,
+            "prepare_delta": 0.041823208333333334,
+            "affine_prompt 2048x2048x8x64": 0.027097166666666665,
+            "split_query": 0.026847125,
+            "rope_cache": 0.023517291666666666,
+            "index_pool": 0.022592291666666667,
+            "store_values": 0.02019275,
+            "ple_gate": 0.010951375
+          }
+        },
+        {
+          "width": 3,
+          "batches": 32,
+          "ms_per_evaluated_position": {
+            "grouped_expert_gate 512x2048x4x64": 3.19266525,
+            "affine_prompt 8192x2048x8x64": 2.6313243229166665,
+            "grouped_expert_down 2048x512x4x64": 1.7979273958333333,
+            "affine_prompt 2048x4096x8x64": 1.6374373958333333,
+            "affine_prompt 248320x2048x6x64": 1.52940796875,
+            "attend": 1.44635603125,
+            "affine_prompt 8192x256x8x64": 1.1244026354166667,
+            "affine_prompt 256x8192x8x64": 1.104987375,
+            "affine_prompt 4096x2048x8x64": 1.0339235833333333,
+            "norm": 1.0230310520833332,
+            "sparse_softmax_rows": 0.85823428125,
+            "affine_prompt 512x2048x8x128": 0.5146074375,
+            "score_keys": 0.4449431354166667,
+            "dense_bf_mv": 0.32561378125,
+            "delta_step": 0.30750736458333333,
+            "affine_prompt 2048x512x8x128": 0.2909357604166667,
+            "affine_prompt 32x2048x8x64": 0.24119366666666667,
+            "index_select": 0.21235788541666667,
+            "stream_projection_8192": 0.20184686458333334,
+            "affine_prompt 512x2048x8x64": 0.12400947916666667,
+            "mix_streams": 0.10988079166666667,
+            "affine_prompt 1x2048x8x64": 0.10930963541666666,
+            "inject_streams": 0.10002555208333333,
+            "select_experts": 0.08580213541666666,
+            "convolution": 0.082969375,
+            "affine_prompt 640x2048x8x64": 0.07802817708333333,
+            "index_scores": 0.06426542708333334,
+            "elementwise": 0.06046639583333333,
+            "combine_experts": 0.05722116666666666,
+            "copy_floats": 0.05056355208333333,
+            "rope": 0.044421395833333335,
+            "order_experts": 0.04285641666666667,
+            "split_query": 0.03162134375,
+            "prepare_delta": 0.028452427083333332,
+            "rope_cache": 0.02748128125,
+            "index_pool": 0.0231355,
+            "store_values": 0.020422333333333334,
+            "affine_prompt 2048x2048x8x64": 0.019197885416666668,
+            "ple_gate": 0.007257395833333334
+          }
+        },
+        {
+          "width": 5,
+          "batches": 4,
+          "ms_per_evaluated_position": {
+            "affine_prompt 8192x2048x8x64": 3.1702561,
+            "grouped_expert_gate 512x2048x4x64": 2.91370615,
+            "affine_prompt 248320x2048x6x64": 2.00627715,
+            "affine_prompt 2048x4096x8x64": 1.68802305,
+            "grouped_expert_down 2048x512x4x64": 1.6541916,
+            "attend": 1.41127795,
+            "affine_prompt 4096x2048x8x64": 1.16167085,
+            "affine_prompt 8192x256x8x64": 1.1311938,
+            "sparse_softmax_rows": 0.85906915,
+            "affine_prompt 256x8192x8x64": 0.79296895,
+            "norm": 0.6701509,
+            "affine_prompt 512x2048x8x128": 0.48572255,
+            "score_keys": 0.4471909,
+            "dense_bf_mv": 0.26348535,
+            "affine_prompt 2048x512x8x128": 0.2612146,
+            "delta_step": 0.2401919,
+            "index_select": 0.21598125,
+            "affine_prompt 32x2048x8x64": 0.15323565,
+            "stream_projection_8192": 0.1213775,
+            "affine_prompt 512x2048x8x64": 0.11843315,
+            "mix_streams": 0.08674605,
+            "inject_streams": 0.07378685,
+            "affine_prompt 1x2048x8x64": 0.06856405,
+            "affine_prompt 640x2048x8x64": 0.06667905,
+            "index_scores": 0.06651375,
+            "convolution": 0.06472915,
+            "select_experts": 0.05374415,
+            "rope": 0.047423,
+            "copy_floats": 0.0470625,
+            "combine_experts": 0.044529,
+            "elementwise": 0.04000035,
+            "order_experts": 0.0375836,
+            "split_query": 0.03522315,
+            "rope_cache": 0.02923755,
+            "index_pool": 0.0234059,
+            "store_values": 0.0203393,
+            "affine_prompt 2048x2048x8x64": 0.02031875,
+            "prepare_delta": 0.01767945,
+            "ple_gate": 0.00473125
+          }
+        }
+      ],
+      "profiled_windows": {
+        "confirmed_tokens": 98,
+        "decode_seconds": 4.974123958294513,
+        "confirmed_tokens_per_second": 19.701961756819877,
+        "gpu_command_time_fraction": 0.7908463864429948,
+        "gpu_command_ms_per_confirmed_token": 40.14048936874226,
+        "gpu_intervals_missing": 0,
+        "dram_GB_per_second": {
+          "GFX DCS RD": 42.51695388561865,
+          "GFX DCS WR": 2.435294957869253,
+          "DCS RD": 46.085223434458314,
+          "DCS WR": 2.956804515833976
+        },
+        "gpu_dram_GB_per_confirmed_token": 2.2816128362409183,
+        "gpu_dram_GB_per_second": 44.9522488434879,
+        "system_dram_GB_per_second": 49.042027950292294,
+        "evaluated_target_positions": 141,
+        "target_batches_by_width": {
+          "1": 1,
+          "2": 12,
+          "3": 32,
+          "5": 4
+        },
+        "gpu_dram_fraction_of_rated_bandwidth": 0.3746020736957325,
+        "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 114.08064181204591,
+        "target_budget": {
+          "wall_ms_per_confirmed_token": 20.0,
+          "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+          "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.9506720151003826,
+          "minimum_fraction_of_gpu_command_time_to_remove": 0.5017499708019462,
+          "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 38.128994467455215
+        },
+        "sampled_bandwidth_during_decode": {
+          "intervals_overlapping_decode": 124,
+          "decode_seconds_covered": 4.974123958294513,
+          "longest_counter_interval_seconds": 0.06397700001252815,
+          "gpu": {
+            "p50_GB_s": 46.258742518199355,
+            "p95_GB_s": 55.6775132560021,
+            "fraction_of_decode_time_at_or_above_rated_percent": {
+              "80": 0.0,
+              "90": 0.0,
+              "100": 0.0
+            }
+          },
+          "system": {
+            "p50_GB_s": 50.43171561607673,
+            "p95_GB_s": 60.61219776238183,
+            "fraction_of_decode_time_at_or_above_rated_percent": {
+              "80": 0.0,
+              "90": 0.0,
+              "100": 0.0
+            }
+          },
+          "by_dominant_gpu_state": {
+            "mixed": {
+              "intervals": 67,
+              "decode_seconds": 2.602497624960961,
+              "fraction_of_decode_time": 0.5232072314203613,
+              "gpu_GB_s": 39.25224794659434,
+              "system_GB_s": 43.46326059044109
+            },
+            "P15": {
+              "intervals": 57,
+              "decode_seconds": 2.371626333333552,
+              "fraction_of_decode_time": 0.47679276857963865,
+              "gpu_GB_s": 51.20712912877645,
+              "system_GB_s": 55.16387294760964
+            }
+          },
+          "dominant_state_minimum_residency": 0.9
+        }
+      },
+      "unprofiled_windows": {
+        "confirmed_tokens": 414,
+        "decode_seconds": 15.723657666880172,
+        "confirmed_tokens_per_second": 26.329751561052927,
+        "gpu_command_time_fraction": 0.8341605042455251,
+        "gpu_command_ms_per_confirmed_token": 31.681290357460824,
+        "gpu_intervals_missing": 0,
+        "dram_GB_per_second": {
+          "GFX DCS RD": 50.74834052249978,
+          "GFX DCS WR": 2.631032415257954,
+          "DCS RD": 53.638122966458695,
+          "DCS WR": 3.0570928095285486
+        },
+        "gpu_dram_GB_per_confirmed_token": 2.0273405472126336,
+        "gpu_dram_GB_per_second": 53.37937293775773,
+        "system_dram_GB_per_second": 56.69521577598724,
+        "evaluated_target_positions": 572,
+        "target_batches_by_width": {
+          "1": 11,
+          "2": 37,
+          "3": 136,
+          "4": 6,
+          "5": 11
+        },
+        "gpu_dram_fraction_of_rated_bandwidth": 0.44482810781464777,
+        "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 101.36702736063168,
+        "target_budget": {
+          "wall_ms_per_confirmed_token": 20.0,
+          "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+          "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8447252280052641,
+          "minimum_fraction_of_gpu_command_time_to_remove": 0.36871258164236753,
+          "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 47.12342293851852
+        },
+        "sampled_bandwidth_during_decode": {
+          "intervals_overlapping_decode": 313,
+          "decode_seconds_covered": 15.723657666880172,
+          "longest_counter_interval_seconds": 0.06220616667997092,
+          "gpu": {
+            "p50_GB_s": 53.77849298376637,
+            "p95_GB_s": 63.386408058252115,
+            "fraction_of_decode_time_at_or_above_rated_percent": {
+              "80": 0.0,
+              "90": 0.0,
+              "100": 0.0
+            }
+          },
+          "system": {
+            "p50_GB_s": 57.42316373841862,
+            "p95_GB_s": 67.3531612146896,
+            "fraction_of_decode_time_at_or_above_rated_percent": {
+              "80": 0.0,
+              "90": 0.0,
+              "100": 0.0
+            }
+          },
+          "by_dominant_gpu_state": {
+            "P15": {
+              "intervals": 153,
+              "decode_seconds": 7.922647291736212,
+              "fraction_of_decode_time": 0.5038679586890417,
+              "gpu_GB_s": 58.224281882196514,
+              "system_GB_s": 61.59336556721734
+            },
+            "mixed": {
+              "intervals": 160,
+              "decode_seconds": 7.80101037514396,
+              "fraction_of_decode_time": 0.49613204131095834,
+              "gpu_GB_s": 48.458919960324735,
+              "system_GB_s": 51.72069179616332
+            }
+          },
+          "dominant_state_minimum_residency": 0.9
+        }
+      }
+    }
+  },
+  "compact_routes": {
+    "method": "Compact GPU-selected slot groups, write indirect dispatch counts, preserve arithmetic. Both launches check 512 IDs. Counterbalanced by 128 output IDs. At corresponding positions the faster mode also had higher P15 residence in all four blocks. Separate fixtures include GPU sorting in every iteration; medians exclude warm-up pass. Variant 0=distributed groups, 1=compacted static grid, 2=indirect grid.",
+    "real": {
+      "means": [
+        {
+          "mode": 0,
+          "confirmed": 512,
+          "positions": 713,
+          "rounds": 207,
+          "tok_s": 22.493146756851804,
+          "GPU_GB_s": 47.413241991024364,
+          "system_GB_s": 51.57212276987237,
+          "GPU_GB_per_token": 2.107897241037716,
+          "target_GPU_ms_per_position": 25.135448632313157,
+          "command_fraction": 0.8509606310830087,
+          "P15": 0.2229017715652537
+        },
+        {
+          "mode": 1,
+          "confirmed": 512,
+          "positions": 713,
+          "rounds": 207,
+          "tok_s": 23.54776214643258,
+          "GPU_GB_s": 49.440009700156,
+          "system_GB_s": 52.45427082080709,
+          "GPU_GB_per_token": 2.0995629815144037,
+          "target_GPU_ms_per_position": 24.50195196299222,
+          "command_fraction": 0.8687104390407816,
+          "P15": 0.3019009513317188
+        }
+      ],
+      "runs": [
+        {
+          "tag": "0110",
+          "blocks": [
+            {
+              "end_id": 128,
+              "mode": 0,
+              "seconds": 5.109799916594056,
+              "confirmed": 128,
+              "rounds": 61,
+              "positions": 175,
+              "target_GPU_ms_per_position": 23.276979047472455,
+              "GPU_read_write_GB_s": 54.961112613520584,
+              "system_GB_s": 58.22436857450004,
+              "command_fraction": 0.8606760923506113,
+              "P15": 0.7064226438944284
+            },
+            {
+              "end_id": 256,
+              "mode": 1,
+              "seconds": 5.251965166651644,
+              "confirmed": 128,
+              "rounds": 51,
+              "positions": 185,
+              "target_GPU_ms_per_position": 22.294452702595123,
+              "GPU_read_write_GB_s": 53.391816385296075,
+              "system_GB_s": 56.12777970776963,
+              "command_fraction": 0.8497151510565181,
+              "P15": 0.6995740692891417
+            },
+            {
+              "end_id": 384,
+              "mode": 1,
+              "seconds": 4.885867124859942,
+              "confirmed": 128,
+              "rounds": 50,
+              "positions": 179,
+              "target_GPU_ms_per_position": 22.120059355989348,
+              "GPU_read_write_GB_s": 54.66489392299847,
+              "system_GB_s": 57.62942088964864,
+              "command_fraction": 0.8809481029636866,
+              "P15": 0.5915237943277573
+            },
+            {
+              "end_id": 512,
+              "mode": 0,
+              "seconds": 4.930362125014653,
+              "confirmed": 128,
+              "rounds": 45,
+              "positions": 174,
+              "target_GPU_ms_per_position": 22.724475334739665,
+              "GPU_read_write_GB_s": 52.55217378215193,
+              "system_GB_s": 55.67462704647813,
+              "command_fraction": 0.8602299589116253,
+              "P15": 0.29696007384122247
+            }
+          ],
+          "min_memory_free_percent": 18,
+          "swapouts": 0,
+          "peak_thermal_state": 1,
+          "host": {
+            "samples": 88,
+            "minimum_memory_free_indicator_percent": 18,
+            "peak_pressure_level": 1,
+            "peak_thermal_state": 1,
+            "swapouts_pages": 0,
+            "xcode_present_all": true,
+            "safari_absent_all": true
+          }
+        },
+        {
+          "tag": "1001",
+          "blocks": [
+            {
+              "end_id": 128,
+              "mode": 1,
+              "seconds": 6.034400000120513,
+              "confirmed": 128,
+              "rounds": 61,
+              "positions": 175,
+              "target_GPU_ms_per_position": 28.004294523104495,
+              "GPU_read_write_GB_s": 45.5153938673993,
+              "system_GB_s": 48.950280238445615,
+              "command_fraction": 0.8784569370922524,
+              "P15": 0.0
+            },
+            {
+              "end_id": 256,
+              "mode": 0,
+              "seconds": 6.75557374994969,
+              "confirmed": 128,
+              "rounds": 51,
+              "positions": 185,
+              "target_GPU_ms_per_position": 28.047068468515285,
+              "GPU_read_write_GB_s": 41.026272599812565,
+              "system_GB_s": 47.46132093106816,
+              "command_fraction": 0.8311089170326056,
+              "P15": 0.0
+            },
+            {
+              "end_id": 384,
+              "mode": 0,
+              "seconds": 5.9667529582220595,
+              "confirmed": 128,
+              "rounds": 50,
+              "positions": 179,
+              "target_GPU_ms_per_position": 26.286799813472463,
+              "GPU_read_write_GB_s": 43.934421814013795,
+              "system_GB_s": 47.139619538643004,
+              "command_fraction": 0.8574573827629267,
+              "P15": 0.0
+            },
+            {
+              "end_id": 512,
+              "mode": 1,
+              "seconds": 5.570810500124935,
+              "confirmed": 128,
+              "rounds": 45,
+              "positions": 174,
+              "target_GPU_ms_per_position": 25.776872605563078,
+              "GPU_read_write_GB_s": 45.38312438174223,
+              "system_GB_s": 48.24774548124791,
+              "command_fraction": 0.8653279371831643,
+              "P15": 0.0
+            }
+          ],
+          "min_memory_free_percent": 18,
+          "swapouts": 0,
+          "peak_thermal_state": 1,
+          "host": {
+            "samples": 109,
+            "minimum_memory_free_indicator_percent": 18,
+            "peak_pressure_level": 1,
+            "peak_thermal_state": 1,
+            "swapouts_pages": 0,
+            "xcode_present_all": true,
+            "safari_absent_all": true
+          }
+        }
+      ]
+    },
+    "width_three_fixture": [
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": 0,
+        "median_GPU_ms": 0.16158170569724462,
+        "GPU_dram_GB_s": 75.20732915044024,
+        "system_dram_GB_s": 79.3274644914612,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 49152,
+        "groups": 20
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": 1,
+        "median_GPU_ms": 0.16481542968449503,
+        "GPU_dram_GB_s": 74.35355238102211,
+        "system_dram_GB_s": 78.17945362350117,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 49152,
+        "groups": 20
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": 2,
+        "median_GPU_ms": 0.16286181630675856,
+        "GPU_dram_GB_s": 74.54824218876135,
+        "system_dram_GB_s": 78.31497790084263,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 49152,
+        "groups": 20
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": 0,
+        "median_GPU_ms": 0.2750423177531047,
+        "GPU_dram_GB_s": 86.05039556929516,
+        "system_dram_GB_s": 87.83086724618906,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 12288,
+        "groups": 20
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": 1,
+        "median_GPU_ms": 0.2772423503074606,
+        "GPU_dram_GB_s": 85.71747321972342,
+        "system_dram_GB_s": 87.87000324597341,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 12288,
+        "groups": 20
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": 2,
+        "median_GPU_ms": 0.27680908203819854,
+        "GPU_dram_GB_s": 86.05333166696938,
+        "system_dram_GB_s": 87.77985442164965,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 12288,
+        "groups": 20
+      }
+    ]
+  },
+  "tensor_ops": {
+    "method": "Microbenchmarks on actual model inputs, including scales, affine biases and final BF16 rounding. Independent output comparison after each measured window. Fused variant 0 = shipping; 832 = groups of 8, 32 partials; 6404/6408 = groups of 64, 4/8 partials. Integer variant packs two adjacent unsigned activation digit columns and corrects the bias using a row sum. Width-three integer results include activation packing and partial reduction. Off-line weight preparation excluded. GPU and system bandwidth are read+write, decimal GB/s.",
+    "full_eight": [
+      {
+        "projection": "delta-QKV",
+        "mode": 0,
+        "median_GPU_ms": 0.38367659510640806,
+        "GPU_dram_GB_s": 83.21770411673391,
+        "system_dram_GB_s": 83.8835093134954,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 65536,
+        "checked_raw_dot_products": 0,
+        "max_raw_error_divided_by_abs_term_sum": 0
+      },
+      {
+        "projection": "delta-QKV",
+        "mode": 832,
+        "median_GPU_ms": 0.750975694245426,
+        "GPU_dram_GB_s": 72.8740067421364,
+        "system_dram_GB_s": 72.90579492889766,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 65536,
+        "checked_raw_dot_products": 0,
+        "max_raw_error_divided_by_abs_term_sum": 0
+      },
+      {
+        "projection": "delta-QKV",
+        "mode": 6404,
+        "median_GPU_ms": 0.2583722330200544,
+        "GPU_dram_GB_s": 73.58037181161632,
+        "system_dram_GB_s": 73.65503625237312,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 11,
+        "compared": 65536,
+        "checked_raw_dot_products": 0,
+        "max_raw_error_divided_by_abs_term_sum": 0
+      },
+      {
+        "projection": "delta-QKV",
+        "mode": 6408,
+        "median_GPU_ms": 0.26535644542491355,
+        "GPU_dram_GB_s": 80.1951426311525,
+        "system_dram_GB_s": 80.7619650462554,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 9,
+        "compared": 65536,
+        "checked_raw_dot_products": 0,
+        "max_raw_error_divided_by_abs_term_sum": 0
+      },
+      {
+        "projection": "delta-output",
+        "mode": 0,
+        "median_GPU_ms": 0.2100779621514448,
+        "GPU_dram_GB_s": 66.54822194081922,
+        "system_dram_GB_s": 67.9663526745898,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384,
+        "checked_raw_dot_products": 0,
+        "max_raw_error_divided_by_abs_term_sum": 0
+      },
+      {
+        "projection": "delta-output",
+        "mode": 832,
+        "median_GPU_ms": 0.3578776043771844,
+        "GPU_dram_GB_s": 60.55224447808466,
+        "system_dram_GB_s": 61.995743026073995,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384,
+        "checked_raw_dot_products": 0,
+        "max_raw_error_divided_by_abs_term_sum": 0
+      },
+      {
+        "projection": "delta-output",
+        "mode": 6404,
+        "median_GPU_ms": 0.11082080061441957,
+        "GPU_dram_GB_s": 62.573602725646715,
+        "system_dram_GB_s": 63.97316105125598,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 5,
+        "compared": 16384,
+        "checked_raw_dot_products": 0,
+        "max_raw_error_divided_by_abs_term_sum": 0
+      },
+      {
+        "projection": "delta-output",
+        "mode": 6408,
+        "median_GPU_ms": 0.1180874023702927,
+        "GPU_dram_GB_s": 62.851765762818005,
+        "system_dram_GB_s": 64.34753442242166,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 3,
+        "compared": 16384,
+        "checked_raw_dot_products": 0,
+        "max_raw_error_divided_by_abs_term_sum": 0
+      }
+    ],
+    "integer_width_three": [
+      {
+        "projection": "delta-QKV",
+        "positions": 3,
+        "variant": 0,
+        "median_GPU_ms": 0.1795540365492343,
+        "GPU_dram_GB_s": 91.7254923797318,
+        "system_dram_GB_s": 93.55986812126964,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 24576
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 3,
+        "variant": 4,
+        "median_GPU_ms": 0.2512389323783282,
+        "GPU_dram_GB_s": 81.55013804981111,
+        "system_dram_GB_s": 83.57344767161122,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 151,
+        "compared": 24576
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 3,
+        "variant": 8,
+        "median_GPU_ms": 0.258423394067601,
+        "GPU_dram_GB_s": 81.44783274998117,
+        "system_dram_GB_s": 82.48958831563951,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 150,
+        "compared": 24576
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 3,
+        "variant": 16,
+        "median_GPU_ms": 0.26943815115979913,
+        "GPU_dram_GB_s": 89.45703727622433,
+        "system_dram_GB_s": 91.02858842236567,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 151,
+        "compared": 24576
+      },
+      {
+        "projection": "delta-output",
+        "positions": 3,
+        "variant": 0,
+        "median_GPU_ms": 0.10321093744399452,
+        "GPU_dram_GB_s": 34.51750969915913,
+        "system_dram_GB_s": 37.86816696794307,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 6144
+      },
+      {
+        "projection": "delta-output",
+        "positions": 3,
+        "variant": 4,
+        "median_GPU_ms": 0.11431445303363337,
+        "GPU_dram_GB_s": 33.39789780719249,
+        "system_dram_GB_s": 36.272579499410774,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 193,
+        "compared": 6144
+      },
+      {
+        "projection": "delta-output",
+        "positions": 3,
+        "variant": 8,
+        "median_GPU_ms": 0.11483919267144908,
+        "GPU_dram_GB_s": 35.89931297436561,
+        "system_dram_GB_s": 38.83711600882896,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 193,
+        "compared": 6144
+      },
+      {
+        "projection": "delta-output",
+        "positions": 3,
+        "variant": 16,
+        "median_GPU_ms": 0.11315625003286793,
+        "GPU_dram_GB_s": 35.373366294993275,
+        "system_dram_GB_s": 38.63931450752446,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 193,
+        "compared": 6144
+      }
+    ]
+  },
+  "proposals": {
+    "method": "Full Q6 vocabulary scores for 512 target and MTP positions at each of two coding prefixes. Target draws independently reproduced all 1024 recorded output IDs. First-proposal comparisons use the fixed start positions where native MTP proposed at least one token. External corpus ranking uses only three separate open-source Swift repositories, with no evaluation projects or model completions. Live crossover alternates the baseline and up to 64 additional candidates based on the preceding token; all output remains subject to full target verification.",
+    "corpus": [
+      {
+        "project": "argument-parser",
+        "commit": "56a2bc5f22e05cce8d3dfddda6112bd7aca01141",
+        "swift_sources": 57,
+        "tokens": 121828
+      },
+      {
+        "project": "swiftpm",
+        "commit": "cc06d241b2f8e1c415a22295b559844db53679c1",
+        "swift_sources": 608,
+        "tokens": 1539413
+      },
+      {
+        "project": "swift-format",
+        "commit": "bad6948820441bebeb00349c323a6b8fa70ac298",
+        "swift_sources": 131,
+        "tokens": 242474
+      }
+    ],
+    "full_head": {
+      "early": {
+        "rounds": 171,
+        "nativeFirstProposalCorrect": 123,
+        "fullFirstMatches": 140,
+        "correctedByFull": 17,
+        "lostWithFull": 0,
+        "targetSamplesReproduced": 512
+      },
+      "late": {
+        "rounds": 188,
+        "nativeFirstProposalCorrect": 124,
+        "fullFirstMatches": 135,
+        "correctedByFull": 12,
+        "lostWithFull": 1,
+        "targetSamplesReproduced": 512
+      }
+    },
+    "offline_shortlists": [
+      {
+        "(0, 0)": {
+          "rounds": 171,
+          "matched": 123,
+          "won": 0,
+          "lost": 0,
+          "total_rows": 240912
+        },
+        "(0, 64)": {
+          "rounds": 171,
+          "matched": 137,
+          "won": 14,
+          "lost": 0,
+          "total_rows": 244531
+        }
+      },
+      {
+        "(0, 0)": {
+          "rounds": 188,
+          "matched": 124,
+          "won": 0,
+          "lost": 0,
+          "total_rows": 349855
+        },
+        "(0, 64)": {
+          "rounds": 188,
+          "matched": 125,
+          "won": 1,
+          "lost": 0,
+          "total_rows": 351769
+        }
+      }
+    ],
+    "early_live": {
+      "means": [
+        {
+          "mode": 0,
+          "confirmed": 512,
+          "positions": 690,
+          "rounds": 184,
+          "tok_s": 29.5033387362011,
+          "GPU_GB_s": 58.57062032579211,
+          "system_GB_s": 61.66056484774905,
+          "GPU_GB_per_token": 1.9852200745648139,
+          "target_GPU_ms_per_position": 19.94320199279911,
+          "command_fraction": 0.8533134742967695,
+          "P15": 0.918506054632899
+        },
+        {
+          "mode": 1,
+          "confirmed": 512,
+          "positions": 664,
+          "rounds": 166,
+          "tok_s": 31.152330958271882,
+          "GPU_GB_s": 58.596810789867,
+          "system_GB_s": 62.337005395765246,
+          "GPU_GB_per_token": 1.8809767676247604,
+          "target_GPU_ms_per_position": 19.568765876211256,
+          "command_fraction": 0.8533656258070449,
+          "P15": 0.9221182260895512
+        }
+      ],
+      "runs": [
+        {
+          "tag": "0110",
+          "blocks": [
+            {
+              "end_id": 128,
+              "mode": 0,
+              "seconds": 4.466785458382219,
+              "confirmed": 128,
+              "rounds": 56,
+              "positions": 173,
+              "target_GPU_ms_per_position": 20.876961945612628,
+              "GPU_read_write_GB_s": 60.14791705637394,
+              "system_GB_s": 63.0377458021583,
+              "command_fraction": 0.85986735556685,
+              "P15": 0.9251774221250602
+            },
+            {
+              "end_id": 256,
+              "mode": 1,
+              "seconds": 3.7462651249661576,
+              "confirmed": 128,
+              "rounds": 34,
+              "positions": 156,
+              "target_GPU_ms_per_position": 19.000348290809107,
+              "GPU_read_write_GB_s": 58.641856798913494,
+              "system_GB_s": 61.979013537297845,
+              "command_fraction": 0.8606788629974311,
+              "P15": 0.9312716995062528
+            },
+            {
+              "end_id": 384,
+              "mode": 1,
+              "seconds": 4.206183166737901,
+              "confirmed": 128,
+              "rounds": 37,
+              "positions": 165,
+              "target_GPU_ms_per_position": 18.928469444632135,
+              "GPU_read_write_GB_s": 55.0842295934371,
+              "system_GB_s": 58.182448938932225,
+              "command_fraction": 0.8135170172016987,
+              "P15": 0.8923377534228512
+            },
+            {
+              "end_id": 512,
+              "mode": 0,
+              "seconds": 4.5385707499226555,
+              "confirmed": 128,
+              "rounds": 47,
+              "positions": 180,
+              "target_GPU_ms_per_position": 19.794714353014975,
+              "GPU_read_write_GB_s": 57.61178982225786,
+              "system_GB_s": 60.839889231318644,
+              "command_fraction": 0.8402945924217684,
+              "P15": 0.9045052808827595
+            }
+          ],
+          "min_memory_free_percent": 18,
+          "swapouts": 0,
+          "peak_thermal_state": 0,
+          "host": {
+            "samples": 49,
+            "minimum_memory_free_indicator_percent": 18,
+            "peak_pressure_level": 1,
+            "peak_thermal_state": 0,
+            "swapouts_pages": 0,
+            "xcode_present_all": true,
+            "safari_absent_all": true
+          }
+        },
+        {
+          "tag": "1001",
+          "blocks": [
+            {
+              "end_id": 128,
+              "mode": 1,
+              "seconds": 4.397958041692618,
+              "confirmed": 128,
+              "rounds": 55,
+              "positions": 172,
+              "target_GPU_ms_per_position": 20.763668846907528,
+              "GPU_read_write_GB_s": 60.72406407477979,
+              "system_GB_s": 65.46938113290707,
+              "command_fraction": 0.8639889537043528,
+              "P15": 0.9281441560579092
+            },
+            {
+              "end_id": 256,
+              "mode": 0,
+              "seconds": 4.317409499926725,
+              "confirmed": 128,
+              "rounds": 42,
+              "positions": 173,
+              "target_GPU_ms_per_position": 19.561676060036632,
+              "GPU_read_write_GB_s": 57.7841514288788,
+              "system_GB_s": 61.30102944055333,
+              "command_fraction": 0.846509936452883,
+              "P15": 0.9137400520741447
+            },
+            {
+              "end_id": 384,
+              "mode": 0,
+              "seconds": 4.031202416459564,
+              "confirmed": 128,
+              "rounds": 39,
+              "positions": 164,
+              "target_GPU_ms_per_position": 19.523636686044927,
+              "GPU_read_write_GB_s": 58.7447079036876,
+              "system_GB_s": 61.44360329636369,
+              "command_fraction": 0.8679954445198639,
+              "P15": 0.931981120885887
+            },
+            {
+              "end_id": 512,
+              "mode": 1,
+              "seconds": 4.08496091683628,
+              "confirmed": 128,
+              "rounds": 40,
+              "positions": 171,
+              "target_GPU_ms_per_position": 19.50326145266466,
+              "GPU_read_write_GB_s": 59.88207031212476,
+              "system_GB_s": 63.5707750420925,
+              "command_fraction": 0.8762525696100937,
+              "P15": 0.9379002614001342
+            }
+          ],
+          "min_memory_free_percent": 17,
+          "swapouts": 0,
+          "peak_thermal_state": 0,
+          "host": {
+            "samples": 49,
+            "minimum_memory_free_indicator_percent": 17,
+            "peak_pressure_level": 1,
+            "peak_thermal_state": 0,
+            "swapouts_pages": 0,
+            "xcode_present_all": true,
+            "safari_absent_all": true
+          }
+        }
+      ]
+    },
+    "late_live": {
+      "means": [
+        {
+          "mode": 0,
+          "confirmed": 512,
+          "positions": 713,
+          "rounds": 207,
+          "tok_s": 24.39470145771438,
+          "GPU_GB_s": 50.5529864633748,
+          "system_GB_s": 53.52639907423698,
+          "GPU_GB_per_token": 2.0722937130836803,
+          "target_GPU_ms_per_position": 23.87702927824605,
+          "command_fraction": 0.8766470287899684,
+          "P15": 0.3614693190927534
+        },
+        {
+          "mode": 1,
+          "confirmed": 512,
+          "positions": 712,
+          "rounds": 207,
+          "tok_s": 24.68836345724139,
+          "GPU_GB_s": 50.985911705001136,
+          "system_GB_s": 53.66187675776336,
+          "GPU_GB_per_token": 2.065179889031744,
+          "target_GPU_ms_per_position": 23.601835147540474,
+          "command_fraction": 0.8752993192740903,
+          "P15": 0.4418860048333025
+        }
+      ],
+      "runs": [
+        {
+          "tag": "0110",
+          "blocks": [
+            {
+              "end_id": 128,
+              "mode": 0,
+              "seconds": 5.240496374870418,
+              "confirmed": 128,
+              "rounds": 61,
+              "positions": 175,
+              "target_GPU_ms_per_position": 22.352441905532032,
+              "GPU_read_write_GB_s": 52.26147212597625,
+              "system_GB_s": 55.82895749505804,
+              "command_fraction": 0.8054661457369207,
+              "P15": 0.8745177453417966
+            },
+            {
+              "end_id": 256,
+              "mode": 1,
+              "seconds": 5.188754958217032,
+              "confirmed": 128,
+              "rounds": 51,
+              "positions": 185,
+              "target_GPU_ms_per_position": 21.57069301795894,
+              "GPU_read_write_GB_s": 52.68536567405337,
+              "system_GB_s": 55.38862887464004,
+              "command_fraction": 0.8318034531052504,
+              "P15": 0.8972966934802047
+            },
+            {
+              "end_id": 384,
+              "mode": 1,
+              "seconds": 4.981608416681411,
+              "confirmed": 128,
+              "rounds": 50,
+              "positions": 179,
+              "target_GPU_ms_per_position": 21.265855679475813,
+              "GPU_read_write_GB_s": 52.12578492644515,
+              "system_GB_s": 54.620852851083946,
+              "command_fraction": 0.8309304251573708,
+              "P15": 0.8483539492157937
+            },
+            {
+              "end_id": 512,
+              "mode": 0,
+              "seconds": 4.681847874919185,
+              "confirmed": 128,
+              "rounds": 45,
+              "positions": 174,
+              "target_GPU_ms_per_position": 21.79695953144665,
+              "GPU_read_write_GB_s": 53.89759177275989,
+              "system_GB_s": 56.63008598171525,
+              "command_fraction": 0.8686454723661192,
+              "P15": 0.6415565886164571
+            }
+          ],
+          "min_memory_free_percent": 19,
+          "swapouts": 0,
+          "peak_thermal_state": 1,
+          "host": {
+            "samples": 89,
+            "minimum_memory_free_indicator_percent": 19,
+            "peak_pressure_level": 1,
+            "peak_thermal_state": 1,
+            "swapouts_pages": 0,
+            "xcode_present_all": true,
+            "safari_absent_all": true
+          }
+        },
+        {
+          "tag": "1001",
+          "blocks": [
+            {
+              "end_id": 128,
+              "mode": 1,
+              "seconds": 5.245736875105649,
+              "confirmed": 128,
+              "rounds": 61,
+              "positions": 174,
+              "target_GPU_ms_per_position": 25.236981561281663,
+              "GPU_read_write_GB_s": 51.79831407467177,
+              "system_GB_s": 54.538482331910025,
+              "command_fraction": 0.9046263400399994,
+              "P15": 0.053765520249166594
+            },
+            {
+              "end_id": 256,
+              "mode": 0,
+              "seconds": 5.625277833285509,
+              "confirmed": 128,
+              "rounds": 51,
+              "positions": 185,
+              "target_GPU_ms_per_position": 25.621291891690596,
+              "GPU_read_write_GB_s": 48.692156945292425,
+              "system_GB_s": 51.66133193739908,
+              "command_fraction": 0.9122799030738943,
+              "P15": 0.0
+            },
+            {
+              "end_id": 384,
+              "mode": 0,
+              "seconds": 5.440542124939384,
+              "confirmed": 128,
+              "rounds": 50,
+              "positions": 179,
+              "target_GPU_ms_per_position": 25.5867853826081,
+              "GPU_read_write_GB_s": 47.95314203295705,
+              "system_GB_s": 50.56602898296271,
+              "command_fraction": 0.9152535512411364,
+              "P15": 0.0
+            },
+            {
+              "end_id": 512,
+              "mode": 1,
+              "seconds": 5.322414916736307,
+              "confirmed": 128,
+              "rounds": 45,
+              "positions": 174,
+              "target_GPU_ms_per_position": 26.52934171515651,
+              "GPU_read_write_GB_s": 47.46155263049597,
+              "system_GB_s": 50.21694067931023,
+              "command_fraction": 0.930326223025345,
+              "P15": 0.0
+            }
+          ],
+          "min_memory_free_percent": 19,
+          "swapouts": 0,
+          "peak_thermal_state": 1,
+          "host": {
+            "samples": 97,
+            "minimum_memory_free_indicator_percent": 19,
+            "peak_pressure_level": 1,
+            "peak_thermal_state": 1,
+            "swapouts_pages": 0,
+            "xcode_present_all": true,
+            "safari_absent_all": true
+          }
+        }
+      ]
+    },
+    "causal_hidden_retrieval": {
+      "features": "2,048 FP32 normalized final mixed activations per key from target and bundled MTP; cosine among past occurrences of same anchor with a known following token. Each query uses only earlier target states and may use native MTP applied to current anchor. No future values are used to choose a proposal or its length.",
+      "feature_positions": 4207,
+      "train_rounds": 182,
+      "held_out_final_rounds": 207,
+      "grid_size": 432,
+      "selected_on_early_only": [
+        "previous_target",
+        0,
+        0.9,
+        false,
+        1
+      ],
+      "early": {
+        "changed": 0,
+        "old_confirmed_at_those_anchors": 0,
+        "offered": 0,
+        "wrong_first": 0,
+        "gained": 0,
+        "lost": 0,
+        "net": 0
+      },
+      "late": {
+        "changed": 2,
+        "old_confirmed_at_those_anchors": 3,
+        "offered": 14,
+        "wrong_first": 1,
+        "gained": 0,
+        "lost": 0,
+        "net": 0
+      },
+      "fixed_mtp_above_0_9": {
+        "early": {
+          "changed": 2,
+          "old_confirmed_at_those_anchors": 10,
+          "offered": 12,
+          "wrong_first": 1,
+          "gained": 0,
+          "lost": 7,
+          "net": -7
+        },
+        "late": {
+          "changed": 5,
+          "old_confirmed_at_those_anchors": 14,
+          "offered": 28,
+          "wrong_first": 2,
+          "gained": 0,
+          "lost": 1,
+          "net": -1
+        }
+      },
+      "early_oracle_chooses_best_of_all_searched_neighbors_and_baseline": 4,
+      "late_oracle_chooses_best_of_all_searched_neighbors_and_baseline": 15
+    }
+  },
+  "expert_weight_layout": {
+    "method": "Reorder every Q4 code and each BF16 scale and affine bias for one 256-expert layer into aligned 576-byte tiles. Each tile contains four rows and 256 input columns. Gate and up share the same tile; down contains four successive rows. Check every reordered coefficient and word, then independently compare every projection output bit against the recorded coding input. Each window includes sorting the actual router selections; six alternating passes, first excluded. Variant zero is the shipping layout, one is the interleaved layout. Same logical weight bytes. Preprocessing is excluded.",
+    "fixtures": [
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": 0,
+        "median_GPU_ms": 0.15147998044540145,
+        "GPU_dram_GB_s": 82.97360515122226,
+        "system_dram_GB_s": 84.99188906871137,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 49152
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": 1,
+        "median_GPU_ms": 0.1250312500360451,
+        "GPU_dram_GB_s": 90.62789883601683,
+        "system_dram_GB_s": 92.30738725105671,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 49152
+      },
+      {
+        "projection": "routed-down",
+        "positions": 8,
+        "variant": 0,
+        "median_GPU_ms": 0.49566406244139216,
+        "GPU_dram_GB_s": 69.15621226577763,
+        "system_dram_GB_s": 73.06141812746743,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 131072
+      },
+      {
+        "projection": "routed-down",
+        "positions": 8,
+        "variant": 1,
+        "median_GPU_ms": 0.3570877278207263,
+        "GPU_dram_GB_s": 89.70723124819385,
+        "system_dram_GB_s": 92.52640387618986,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 131072
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": 0,
+        "median_GPU_ms": 0.31825764972381876,
+        "GPU_dram_GB_s": 76.43336154254834,
+        "system_dram_GB_s": 78.35484487383272,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 12288
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": 1,
+        "median_GPU_ms": 0.24441145831133326,
+        "GPU_dram_GB_s": 95.06793064639824,
+        "system_dram_GB_s": 97.25372549631928,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 12288
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 8,
+        "variant": 0,
+        "median_GPU_ms": 1.0391534831342142,
+        "GPU_dram_GB_s": 64.6611237400595,
+        "system_dram_GB_s": 66.66853859895377,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 8,
+        "variant": 1,
+        "median_GPU_ms": 0.7525530598968544,
+        "GPU_dram_GB_s": 86.44497631665139,
+        "system_dram_GB_s": 88.43796694454622,
+        "measured_windows": 5,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      }
+    ]
+  }
+}

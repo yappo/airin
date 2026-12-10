@@ -38,6 +38,7 @@ public final class QwenDecoder {
     public var recommendedWorkingSetBytes: UInt64 { graph.device.recommendedMaxWorkingSetSize }
     private var layers: [State]
     private var tape: BranchTape?
+    var targetStageProfiler: MetalStageProfiler?
     private var recording = false
     private var invalid = false
     private var memoryGuard: ContextMemoryGuard?
@@ -259,6 +260,9 @@ public final class QwenDecoder {
     }
 
     private func forward(tokens: Int, logits: Bool, capture: ((Int,[Float]) throws -> Void)?, allScores: Bool = false) throws -> [Float] {
+        targetStageProfiler?.beginBatch(width: tokens)
+        graph.activeStageProfiler = targetStageProfiler
+        defer { graph.activeStageProfiler = nil }
         try graph.begin()
         invalid = true
         for (i,state) in layers.enumerated() {

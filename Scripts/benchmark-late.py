@@ -17,10 +17,14 @@ def main():
     parser.add_argument("transcript", type=Path, help="JSONL turns containing input, output and terminal token IDs")
     parser.add_argument("--seed", type=int, required=True, help="Original verified sampler seed")
     parser.add_argument("--count", type=int, default=512)
+    parser.add_argument("--profile-every", type=int, default=0, metavar="N",
+                        help="Sample GPU stage timestamps every N decode rounds (0 disables profiling)")
     parser.add_argument("--output", type=Path, default=Path(".runs/late-replay"))
     args = parser.parse_args()
     if not 0 <= args.seed < 2**64 or args.count <= 0:
         parser.error("Expected a UInt64 seed and a positive output count")
+    if args.profile_every < 0:
+        parser.error("The profiling interval cannot be negative")
     if not args.transcript.is_file() or not (args.model / "config.json").is_file():
         parser.error("Cannot find the transcript or local model")
     out = (args.output / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")).resolve()
@@ -32,7 +36,7 @@ def main():
     counters = out / "gpu-counters.jsonl"
     env = dict(os.environ, QWEN_MEASURE_GPU="1", QWEN_REPLAY_TRANSCRIPT=str(args.transcript.resolve()),
                QWEN_PREFILL_PARITY_MODEL=str(args.model.resolve()), QWEN_REPLAY_SEED=str(args.seed),
-               QWEN_REPLAY_COUNT=str(args.count), QWEN_REPLAY_METRICS=str(metrics))
+               QWEN_REPLAY_COUNT=str(args.count), QWEN_REPLAY_PROFILE_EVERY=str(args.profile_every), QWEN_REPLAY_METRICS=str(metrics))
     log_path = out / "test.log"
     with log_path.open("w") as log, record_m4_counters(monitor, counters, 1800):
         trial = subprocess.run(["swift", "test", "-c", "release", "--no-parallel", "--filter",

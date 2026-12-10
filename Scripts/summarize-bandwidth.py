@@ -1,6 +1,7 @@
 """Join AMC counter samples to the engine's confirmed decode intervals on the same Mac boot."""
 import argparse
 from bisect import bisect_right
+from collections import Counter, defaultdict
 import json
 import math
 from pathlib import Path
@@ -264,6 +265,41 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
     return result
 
 
+def target_stage_profile(samples, windows, **options):
+    profiled = [w for w in windows if w.get("targetBatchProfiles") is not None]
+    if not profiled:
+        return None
+    counts = Counter()
+    nanoseconds = defaultdict(Counter)
+    for window in profiled:
+        batches = window["targetBatchProfiles"]
+        if not batches or [batch["width"] for batch in batches] != window["targetBatchWidths"]:
+            raise ValueError("Stage timestamps do not match the evaluated target batches")
+        for batch in batches:
+            width = batch["width"]
+            timings = batch["stageNanoseconds"]
+            if type(width) is not int or width < 1 or not timings or any(
+                type(ns) is not int or ns < 0 for ns in timings.values()
+            ):
+                raise ValueError("Invalid target stage timing")
+            counts[width] += 1
+            nanoseconds[width].update(timings)
+    plain = [w for w in windows if w.get("targetBatchProfiles") is None]
+    return {
+        "profiled_rounds": len(profiled),
+        "profiled_confirmed_tokens": sum(w["confirmedTokens"] for w in profiled),
+        "profiled_evaluated_positions": sum(width * count for width, count in counts.items()),
+        "by_batch_width": [
+            {"width": width, "batches": count, "ms_per_evaluated_position": {
+                name: ns / (1e6 * width * count) for name, ns in nanoseconds[width].most_common()
+            }}
+            for width, count in sorted(counts.items())
+        ],
+        "profiled_windows": summarize(samples, profiled, **options),
+        "unprofiled_windows": summarize(samples, plain, **options) if plain else None,
+    }
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("counters", type=Path)
@@ -292,6 +328,9 @@ if __name__ == "__main__":
                     late.append(window)
                 elapsed += window["endUptime"] - window["startUptime"]
             report = {"full_decode": report, "after_half_decode_time": summarize(rows, late, **options) if late else None}
+        stages = target_stage_profile(rows, selected, **options)
+        if stages is not None:
+            report["target_stage_profile"] = stages
         print(json.dumps(report, indent=2))
     except (KeyError, ValueError) as e:
         parser.exit(1, f"Cannot summarize bandwidth: {e}\n")

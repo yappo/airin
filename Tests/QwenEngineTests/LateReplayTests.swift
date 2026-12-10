@@ -52,8 +52,14 @@ func verifiedGenerationMatchesHeldOutContinuation() throws {
     metrics.inputTokens = prefix.count
     metrics.sample(decoder)
 
+    let profileInterval = try #require(Int(env["QWEN_REPLAY_PROFILE_EVERY"] ?? "0"))
+    try #require(profileInterval >= 0)
+    let profiler = profileInterval > 0 ? try MetalStageProfiler(device: graph.device) : nil
     var confirmed = [Int](), windows = [DecodeMeasurement]()
     while confirmed.count < limit {
+        profiler?.resetRound()
+        let profiling = profileInterval > 0 && windows.count.isMultiple(of: profileInterval)
+        decoder.targetStageProfiler = profiling ? profiler : nil
         let before = ProcessInfo.processInfo.systemUptime
         let gpu = graph.commandGPUSeconds, missing = graph.missingGPUIntervals, draft = verifier.draft.gpuTime
         let id = try agent.sample(scores[...], using: &generator, verified: true, remember: verifier.draft)
@@ -64,10 +70,15 @@ func verifiedGenerationMatchesHeldOutContinuation() throws {
         }
         let end = ProcessInfo.processInfo.systemUptime
         try #require(missing == graph.missingGPUIntervals)
+        let profiles = decoder.targetStageProfiler?.batches
+        if let profiles {
+            try #require(profiles.map(\.width) == round.targetBatchWidths)
+            try #require(profiles.allSatisfy { !$0.stageNanoseconds.isEmpty && $0.stageNanoseconds.values.contains { $0 > 0 } })
+        }
         windows.append(DecodeMeasurement(startUptime: before, endUptime: end,
                                          gpuSeconds: graph.commandGPUSeconds - gpu, confirmedTokens: round.tokens.count,
                                          draftGPUTime: verifier.draft.gpuTime.since(draft), proposedDraftTokens: round.proposed,
-                                         targetBatchWidths: round.targetBatchWidths))
+                                         targetBatchWidths: round.targetBatchWidths, targetBatchProfiles: profiles))
         scores = round.scores
         confirmed += round.tokens
         metrics.decodeSeconds += end - before

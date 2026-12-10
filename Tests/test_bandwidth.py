@@ -9,6 +9,23 @@ spec.loader.exec_module(bandwidth)
 
 
 class SampledBandwidthTests(unittest.TestCase):
+    def test_stage_times_follow_each_actual_batch_width(self):
+        samples = [{"uptime": t, **{k: t for k in bandwidth.COUNTERS}} for t in (0, 1, 2)]
+        first = {"startUptime": 0, "endUptime": 1, "confirmedTokens": 4, "proposedDraftTokens": 4,
+                 "targetBatchWidths": [3, 2], "targetBatchProfiles": [
+                     {"width": 3, "stageNanoseconds": {"gate": 6_000_000}},
+                     {"width": 2, "stageNanoseconds": {"gate": 2_000_000}}]}
+        second = {"startUptime": 1, "endUptime": 2, "confirmedTokens": 2,
+                  "proposedDraftTokens": 2, "targetBatchWidths": [3]}
+        profile = bandwidth.target_stage_profile(samples, [first, second])
+        self.assertEqual(profile["profiled_evaluated_positions"], 5)
+        self.assertEqual([b["ms_per_evaluated_position"]["gate"] for b in profile["by_batch_width"]], [1, 2])
+        self.assertEqual(profile["unprofiled_windows"]["confirmed_tokens"], 2)
+        self.assertIsNone(bandwidth.target_stage_profile(samples, [first])["unprofiled_windows"])
+        self.assertIsNone(bandwidth.target_stage_profile(samples, [second]))
+        with self.assertRaises(ValueError):
+            bandwidth.target_stage_profile(samples, [dict(first, targetBatchWidths=[5])])
+
     def test_rejected_suffix_only_counts_batches_actually_evaluated(self):
         samples = [{"uptime": t, **{key: t for key in bandwidth.COUNTERS}} for t in (0, 1, 2)]
         windows = [{"startUptime": 0, "endUptime": 1, "confirmedTokens": 2,

@@ -52,6 +52,7 @@ final class MetalGraph {
     }
     private var matrices: [String: Matrix] = [:]
     private var pipelines: [String: MTLComputePipelineState] = [:]
+    var activeStageProfiler: MetalStageProfiler?
     private var command: MTLCommandBuffer?
     private var encoder: MTLComputeCommandEncoder?
 
@@ -97,6 +98,7 @@ final class MetalGraph {
         self.command = nil; self.encoder = nil
         if let error = command.error { throw error }
         guard command.status == .completed else { throw EngineError("Incomplete GPU work") }
+        try activeStageProfiler?.resolveCompletedCommand()
         if measuresDecodeGPU {
             let start = command.gpuStartTime, end = command.gpuEndTime
             if start > 0 && end >= start { commandGPUSeconds += end - start }
@@ -181,6 +183,9 @@ final class MetalGraph {
         return slice
     }
     func dispatch(_ name: String, _ buffers: [Slice], _ params: [Int], _ threads: Int) throws {
+        if let activeStageProfiler, let command {
+            try activeStageProfiler.selectStage(name, parameters: params, command: command, encoder: &encoder)
+        }
         guard let encoder, threads > 0 else { throw EngineError("Invalid dispatch: \(name)") }
         let pipeline: MTLComputePipelineState
         if let cached = pipelines[name] { pipeline = cached }

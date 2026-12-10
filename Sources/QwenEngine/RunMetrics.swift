@@ -23,6 +23,7 @@ struct DecodeMeasurement: Encodable {
     var draftGPUTime: DraftGPUTime?
     var proposedDraftTokens: Int?
     var targetBatchWidths: [Int]?
+    var targetBatchProfiles: [TargetBatchProfile]?
 }
 
 struct DraftGPUTime: Encodable {
