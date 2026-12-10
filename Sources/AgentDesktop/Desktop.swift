@@ -20,6 +20,10 @@ private actor ModelWorker {
             expertWeightMode = mode
         }
         try stop.checkCancellation()
+        let process = ProcessInfo.processInfo
+        let activity = process.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
+                                             reason: "依頼されたコードの生成と動作確認")
+        defer { process.endActivity(activity) }
         do {
             _ = try engine?.implement(request, workspace:workspace, resume:resume, generation:generation, stop:stop) { updates.yield($0) }
         } catch {
