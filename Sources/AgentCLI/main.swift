@@ -91,19 +91,17 @@ func main() throws {
             ids = try JSONDecoder().decode([Int].self,from:Data(args[2].utf8))
         } else { ids = try tokenizer.chatPrompt(args[2],effort:"off") }
         guard !ids.isEmpty else { throw EngineError("Empty input") }
-        var logits = [Float]()
-        var trace = Data()
-        for (i,id) in ids.enumerated() {
-            let last = i == ids.count-1
-            if tracing && last {
-                logits = try decoder.step(id) { _, row in row.withUnsafeBytes { trace.append(contentsOf:$0) } }
-            } else { logits = try decoder.step(id,logits:last) }
-        }
         if tracing {
+            if ids.count > 1 { _ = try decoder.prefill(ids.dropLast(), logits:false) }
+            var trace = Data()
+            let logits = try decoder.step(ids[ids.count-1]) { _, row in
+                row.withUnsafeBytes { trace.append(contentsOf:$0) }
+            }
             try trace.write(to:URL(fileURLWithPath:args[3]+".layers.f32"),options:.atomic)
             try logits.withUnsafeBytes { try Data($0).write(to:URL(fileURLWithPath:args[3]+".logits.f32"),options:.atomic) }
             return
         }
+        var logits = try decoder.prefill(ids[...])
         if args[0] == "logits" {
             for i in logits.indices.sorted(by:{logits[$0] > logits[$1]}).prefix(10) { print("\(i)\t\(logits[i])") }
         } else {

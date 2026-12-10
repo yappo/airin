@@ -275,17 +275,18 @@ public final class CodingAgent {
             guard pending.count + 128 < decoder.remainingTokens else { throw EngineError("The request and retained work history exceed the context window") }
             event(AgentEvent(operation:"progress",message:"入力を処理中 0 / \(pending.count) トークン",success:true))
             var logits = [Float]()
-            for (offset,id) in pending.enumerated() {
+            for offset in stride(from: 0, to: pending.count, by: decoder.prefillWidth) {
+                let end = min(offset + decoder.prefillWidth, pending.count)
                 try stop.check()
                 if stop.hasInstructions { continue replyLoop }
                 let start = ProcessInfo.processInfo.systemUptime
-                logits = try decoder.step(id,logits:offset+1 == pending.count)
+                logits = try decoder.prefill(pending[offset..<end],logits:end == pending.count)
                 metrics.prefillSeconds += ProcessInfo.processInfo.systemUptime - start
-                metrics.inputTokens += 1
-                if (offset+1).isMultiple(of:64), metrics.prefillSeconds > 0 {
+                metrics.inputTokens += end - offset
+                if end.isMultiple(of:64), metrics.prefillSeconds > 0 {
                     metrics.sample(decoder)
                     let speed = String(format:"%.1f",Double(metrics.inputTokens)/metrics.prefillSeconds)
-                    event(AgentEvent(operation:"progress",message:"入力を処理中 \(offset+1) / \(pending.count) トークン（\(speed) tok/s）",success:true))
+                    event(AgentEvent(operation:"progress",message:"入力を処理中 \(end) / \(pending.count) トークン（\(speed) tok/s）",success:true))
                 }
             }
             var answer = [Int]()

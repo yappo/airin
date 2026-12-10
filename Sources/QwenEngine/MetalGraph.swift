@@ -173,7 +173,7 @@ final class MetalGraph {
             pipelines[name] = pipeline
         }
         encoder.setComputePipelineState(pipeline)
-        let requiresOffsets = name == "affine_mv" || name == "affine_mv_four"
+        let requiresOffsets = name == "affine_mv" || name == "affine_mv_four" || name == "affine_prompt"
         withUnsafeTemporaryAllocation(of: UInt32.self, capacity: params.count + buffers.count) { words in
             var appendOffsets = requiresOffsets
             for (index, value) in params.enumerated() { words[index] = UInt32(value) }
@@ -215,30 +215,58 @@ final class MetalGraph {
     }
 
     func linear(_ name: String, _ input: Slice, route: ExpertRoute? = nil, perExpert: Bool = false,
-                output: ProjectionOutput = .activation) throws -> Slice {
+                output: ProjectionOutput = .activation, tokens: Int = 1) throws -> Slice {
         let matrix = try matrix(name, mapped: route?.selected == nil)
         guard matrix.rank == (route == nil ? 2 : 3) else { throw EngineError("Invalid matrix rank: " + name) }
         if let selected = route?.selected, selected.count != 8 {
             throw EngineError("A routed projection requires eight selected experts")
         }
         let rows = matrix.rows, cols = matrix.columns, slots = route == nil ? 1 : 8
-        let out = try temporary(rows * slots)
+        let out = try temporary(rows * slots * tokens)
         let weights: [Slice]
         if route?.selected == nil, let mapped = matrix.mapped { weights = mapped }
         else { weights = try matrix.weights.map { try projectionWeight($0, route: route) } }
-        if let q = matrix.quantization {
+        if let q = matrix.quantization, tokens > 1, route == nil {
+            try dispatch("affine_prompt", [weights[0], weights[1], weights[2], input, out],
+                         [rows,cols,q.bits,q.group,tokens,output.rawValue], ((rows+1)/2) * ((tokens+3)/4) * 32)
+        } else if let q = matrix.quantization {
             let routing = route == nil ? 0 : (route?.selected == nil ? 1 : 2)
+            // An expert down projection has one input per slot. The eight
+            // gate/up slots of a prompt position share that token's input.
+            let inputLayout = perExpert ? 1 : (tokens > 1 ? 2 : 0)
             let tiled = rows >= 128 && rows.isMultiple(of: 4) && cols.isMultiple(of: 8)
             try dispatch(tiled ? "affine_mv_four" : "affine_mv", [weights[0], weights[1], weights[2], input, out, route?.indices ?? input],
-                         [rows,cols,q.bits,q.group,routing,perExpert ? 1 : 0,output.rawValue], rows * slots * (tiled ? 8 : 32))
+                         [rows,cols,q.bits,q.group,routing,inputLayout,output.rawValue], rows * tokens * slots * (tiled ? 8 : 32))
         } else {
-            try dispatch("dense_bf_mv", [weights[0],input,out], [cols,output.rawValue], rows * 32)
+            try dispatch("dense_bf_mv", [weights[0],input,out], [cols,output.rawValue,rows], rows * tokens * 32)
         }
         return out
     }
-    func norm(_ input: Slice, weight name: String, groups: Int, width: Int, shared: Bool, fold: Bool = true) throws -> Slice {
-        let output = try temporary(groups * width)
-        try dispatch("norm", [input,weight(name + ".weight"),output], [width,shared ? 0 : 1,fold ? 1 : 0], groups * 32)
+    func gatedExpert(_ name: String, _ input: Slice, route: ExpertRoute? = nil, tokens: Int) throws -> Slice {
+        let gateName = name + ".gate_proj", upName = name + ".up_proj"
+        let mapped = route?.selected == nil
+        let gate = try matrix(gateName, mapped:mapped), up = try matrix(upName, mapped:mapped)
+        let slots = route == nil ? 1 : 8
+        guard gate.rank == (route == nil ? 2 : 3), up.rank == gate.rank,
+              gate.rows == up.rows, gate.columns == up.columns else { throw EngineError("Incompatible expert projections: " + name) }
+        let count = tokens * slots * gate.rows
+        if mapped, route != nil || tokens == 1, gate.rows.isMultiple(of:2),
+           let q = gate.quantization, q.bits == 4 || q.bits == 8,
+           q.bits == up.quantization?.bits, q.group == up.quantization?.group,
+           let g = gate.mapped, let u = up.mapped {
+            let out = try temporary(count)
+            try dispatch("gated_experts", [g[0],g[1],g[2],u[0],u[1],u[2],input,route?.indices ?? input,out],
+                         [gate.rows,gate.columns,q.bits,q.group,route == nil ? 0 : 1], count*16)
+            return out
+        }
+        let gates = try linear(gateName,input,route:route,tokens:tokens)
+        let values = try linear(upName,input,route:route,tokens:tokens)
+        return try element(1,gates,values,count:count)
+    }
+
+    func norm(_ input: Slice, weight name: String, groups: Int, width: Int, shared: Bool, fold: Bool = true, tokens: Int = 1) throws -> Slice {
+        let output = try temporary(tokens * groups * width)
+        try dispatch("norm", [input,weight(name + ".weight"),output], [width,shared ? 0 : 1,fold ? 1 : 0, groups], tokens * groups * 32)
         return output
     }
     func element(_ op: Int, _ a: Slice, _ b: Slice, count: Int, into existing: Slice? = nil) throws -> Slice {

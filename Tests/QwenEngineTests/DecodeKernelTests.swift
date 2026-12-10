@@ -33,6 +33,39 @@ func tiledProjectionMatchesSingleRowsForUnalignedWeights() throws {
                         ptr[1] = UInt8(bf >> 8)
                     }
                 }
+                // Seven input rows exercise a full four-token tile and its tail.
+                let tokens = 7, mode = ProjectionOutput.unrounded.rawValue
+                let batched = try graph.allocate(rows*tokens), reference = try graph.allocate(rows*tokens)
+                try graph.begin()
+                try graph.dispatch("affine_prompt", [w,s,b,x,batched],
+                                   [rows,columns,bits,group,tokens,mode], ((rows+1)/2)*2*32)
+                for t in 0..<tokens {
+                    try graph.dispatch("affine_mv_four", [w,s,b,x.advanced(t*columns*4),reference.advanced(t*rows*4),ids],
+                                       [rows,columns,bits,group,0,0,mode], rows*8)
+                }
+                try graph.finish()
+                #expect(memcmp(batched.pointer,reference.pointer,tokens*rows*4) == 0)
+                if bits == 4 || bits == 8 {
+                    // Distinct packed weights and metadata offsets for gate and up.
+                    // Each prompt token selects eight experts in a different order.
+                    let positions = 3, slots = 8, size = positions*slots*rows
+                    let route = try graph.allocate(positions*slots)
+                    let next = try bytes(w.buffer.length, inset:(inset+7)%16, salt:bits+5)
+                    let gate = try graph.allocate(size), up = try graph.allocate(size)
+                    let product = try graph.allocate(size), fused = try graph.allocate(size)
+                    for i in 0..<(positions*slots) {
+                        route.pointer.assumingMemoryBound(to:UInt32.self)[i] = UInt32((3*i+i/slots)%planes)
+                    }
+                    let args = [rows,columns,bits,group,1,2,ProjectionOutput.activation.rawValue]
+                    try graph.begin()
+                    try graph.dispatch("affine_mv_four",[w,s,b,x,gate,route],args,size*8)
+                    try graph.dispatch("affine_mv_four",[next,b,s,x,up,route],args,size*8)
+                    try graph.dispatch("elementwise",[gate,up,product],[1],size)
+                    try graph.dispatch("gated_experts",[w,s,b,next,b,s,x,route,fused],
+                                       [rows,columns,bits,group,1],size*16)
+                    try graph.finish()
+                    #expect(memcmp(product.pointer,fused.pointer,size*4) == 0)
+                }
                 for (routing, perExpert) in [(0,0),(1,0),(1,1),(2,1)] {
                     let outputs = rows * (routing == 0 ? 1 : planes)
                     let a = try graph.allocate(outputs), tiled = try graph.allocate(outputs)

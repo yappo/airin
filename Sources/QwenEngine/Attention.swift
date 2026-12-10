@@ -16,25 +16,37 @@ struct AttentionState {
         blockKeys = try graph.allocateBytes(max(1,contextLength/4) * 128 * Self.cacheElementBytes)
     }
 
-    func apply(_ x: Slice, name: String, graph g: MetalGraph, position: Int) throws -> Slice {
+    func apply(_ x: Slice, name: String, graph g: MetalGraph, position: Int, tokens: Int = 1) throws -> Slice {
+        let queries = try g.linear(name+".q_proj",x,tokens:tokens)
+        let keys = try g.linear(name+".k_proj",x,tokens:tokens)
+        let values = try g.linear(name+".v_proj",x,tokens:tokens)
+        let index = contextLength > 2048 ? try g.linear(name+".indexer.index_qk_proj",x,tokens:tokens) : nil
+        let outputs = try g.temporary(tokens*4096)
+        for t in 0..<tokens {
+            try attend(queries.advanced(t*8192*4), key:keys.advanced(t*512*4), value:values.advanced(t*512*4),
+                       index:index?.advanced(t*640*4), into:outputs.advanced(t*4096*4),
+                       name:name, graph:g, position:position+t)
+        }
+        return try g.linear(name+".o_proj",outputs,tokens:tokens)
+    }
+
+    private func attend(_ packed: Slice, key: Slice, value: Slice, index projection: Slice?, into out: Slice,
+                        name: String, graph g: MetalGraph, position: Int) throws {
         let n = position + 1
-        let packed = try g.linear(name+".q_proj",x)
         let query = try g.temporary(4096), gate = try g.temporary(4096)
         try g.dispatch("split_query",[packed,query,gate],[],4096)
         let q = try g.norm(query,weight:name+".q_norm",groups:16,width:256,shared:true)
-        let k = try g.norm(g.linear(name+".k_proj",x),weight:name+".k_norm",groups:2,width:256,shared:true)
-        let v = try g.linear(name+".v_proj",x)
+        let k = try g.norm(key,weight:name+".k_norm",groups:2,width:256,shared:true)
         let rotated = try g.temporary(4096)
         try g.dispatch("rope",[q,rotated],[256,position],4096)
         let offset = position * 512 * Self.cacheElementBytes
         try g.dispatch("rope_cache",[k,keys.advanced(offset)],[256,position],512)
-        try g.dispatch("store_values",[v,values.advanced(offset)],[],512)
+        try g.dispatch("store_values",[value,values.advanced(offset)],[],512)
         let width = n > 2048 ? 2048 + n % 4 : n
-        let scores = try g.temporary(16 * width), out = try g.temporary(4096)
+        let scores = try g.temporary(16 * width)
         var blocks = scores
-        if contextLength > 2048 {
+        if let projection {
             let index = name + ".indexer"
-            let projection = try g.linear(index+".index_qk_proj",x)
             let avg = try g.temporary(128)
             try g.dispatch("index_pool",[projection.advanced(512*4),sum,avg],[position],128)
             if n % 4 == 0 {
@@ -57,6 +69,5 @@ struct AttentionState {
             try g.dispatch("softmax_rows",[scores],[width],16*32)
         }
         try g.dispatch("attend",[scores,values,gate,out,blocks],[width,n],4096)
-        return try g.linear(name+".o_proj",out)
     }
 }

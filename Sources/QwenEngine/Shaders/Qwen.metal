@@ -62,7 +62,7 @@ kernel void affine_mv(device const uchar *weights, device const uchar *scales,
     uint plane = p[4] == 2 ? slot : (p[4] == 1 ? experts[slot] : 0);
     uint actual = plane * rows + row % rows;
     device const uchar *w = weights + p[7] + ulong(actual) * (cols * bits / 8);
-    device const float *x = input + (p[5] ? slot * cols : 0);
+    device const float *x = input + ((p[5] == 2 ? slot / 8 : (p[5] ? slot : 0)) * cols);
     device const uchar *s = scales+p[8]+actual*(cols/group)*2;
     device const uchar *b = biases+p[9]+actual*(cols/group)*2;
     float sum;
@@ -76,7 +76,7 @@ kernel void affine_mv(device const uchar *weights, device const uchar *scales,
 // The file may start a tensor between words. The caller passes a word-aligned
 // base plus the byte inset. Read only words intersecting the packed eight values.
 template<uint bits>
-inline float packed_dot(device const uchar *aligned, uint inset, float4 a, float4 b) {
+inline uint2 packed_words(device const uchar *aligned, uint inset) {
     uint low = 0, high = 0;
     if constexpr (bits == 6) {
         device const uchar *p = aligned + inset;
@@ -93,6 +93,13 @@ inline float packed_dot(device const uchar *aligned, uint inset, float4 a, float
         }
         if constexpr (bits == 4) high = low >> 16;
     }
+    return uint2(low, high);
+}
+
+template<uint bits>
+inline float packed_dot(device const uchar *aligned, uint inset, float4 a, float4 b) {
+    uint2 words = packed_words<bits>(aligned, inset);
+    uint low = words.x, high = words.y;
     constexpr uint mask = (1u << bits) - 1;
     float dot = 0;
     for (uint j = 0; j < 4; ++j) dot = fma(float((low >> (bits * j)) & mask), a[j], dot);
@@ -141,17 +148,125 @@ kernel void affine_mv_four(device const uchar *weights, device const uchar *scal
     device const uchar *w = weights + (p[7] & ~3u) + ulong(actual) * (cols * bits / 8);
     uint meta = actual * (cols / group) * 2;
     device const uchar *s = scales + p[8] + meta, *b = biases + p[9] + meta;
-    device const float *x = input + (p[5] ? slot * cols : 0);
+    device const float *x = input + ((p[5] == 2 ? slot / 8 : (p[5] ? slot : 0)) * cols);
     if (bits == 4) affine_four_rows<4>(w,s,b,x,output+row,cols,group,p[6],lane,p[7] & 3u);
     else if (bits == 6) affine_four_rows<6>(w,s,b,x,output+row,cols,group,p[6],lane,p[7] & 3u);
     else affine_four_rows<8>(w,s,b,x,output+row,cols,group,p[6],lane,p[7] & 3u);
+}
+
+// A SIMD group computes a tile of two output rows by four prompt positions.
+// Keep each activation octet in registers across rows, and share each
+// unpacked weight across all four positions. The scalar dot order is unchanged.
+template <uint bits>
+inline void prompt_tile(device const uchar *weights, device const uchar *scales, device const uchar *biases,
+                        device const float *input, device float *out, constant uint *p, uint lane, uint row,
+                        uint first) {
+    uint rows = p[0], cols = p[1], group = p[3], tokens = p[4], inset = p[6] & 3u;
+    uint weightStride = cols * bits / 8, metaStride = cols / group * 2;
+    device const uchar *w = weights + (p[6] & ~3u) + ulong(row) * weightStride;
+    device const uchar *s = scales + p[7] + row * metaStride, *b = biases + p[8] + row * metaStride;
+    float4 sums[2] = {};
+    for (uint col = lane * 8; col < cols; col += 256) {
+        float4 lo[4], hi[4], totals = 0;
+        for (uint t = 0; t < 4; ++t) {
+            device const float4 *x =
+                reinterpret_cast<device const float4 *>(input + min(first + t, tokens - 1) * cols + col);
+            lo[t] = x[0];
+            hi[t] = x[1];
+            for (uint j = 0; j < 4; ++j)
+                totals[t] += lo[t][j];
+            for (uint j = 0; j < 4; ++j)
+                totals[t] += hi[t][j];
+        }
+        for (uint r = 0; r < 2 && row + r < rows; ++r) {
+            uint2 words = packed_words<bits>(w + r * weightStride + col / 8 * bits, inset);
+            float4 dot = 0;
+            for (uint j = 0; j < 8; ++j) {
+                float q = float(((j < 4 ? words.x : words.y) >> (bits * (j % 4))) & ((1u << bits) - 1));
+                for (uint t = 0; t < 4; ++t)
+                    dot[t] = fma(q, j < 4 ? lo[t][j % 4] : hi[t][j % 4], dot[t]);
+            }
+            uint g = col >> ctz(group);
+            sums[r] +=
+                fma(dot, float4(read_bf(s + r * metaStride, g)), totals * read_bf(b + r * metaStride, g));
+        }
+    }
+    for (uint r = 0; r < 2 && row + r < rows; ++r) {
+        for (uint t = 0; t < 4; ++t) {
+            float v = simd_sum(sums[r][t]);
+            if (!lane && first + t < tokens)
+                out[(first + t) * rows + row + r] = projection_output(v, p[5]);
+        }
+    }
+}
+kernel void affine_prompt(device const uchar *weights, device const uchar *scales, device const uchar *biases,
+                          device const float *input, device float *out, constant uint *p,
+                          uint tid [[thread_position_in_grid]]) {
+    uint rowTiles = (p[0] + 1) / 2, row = (tid / 32 % rowTiles) * 2, first = (tid / 32 / rowTiles) * 4,
+         lane = tid % 32;
+    if (p[2] == 4)
+        prompt_tile<4>(weights, scales, biases, input, out, p, lane, row, first);
+    else if (p[2] == 6)
+        prompt_tile<6>(weights, scales, biases, input, out, p, lane, row, first);
+    else
+        prompt_tile<8>(weights, scales, biases, input, out, p, lane, row, first);
+}
+
+// Gate and up use the same input and expert route. Compute two rows from
+// each matrix, preserving both BF16 projection stores before the SiLU product.
+template <uint bits>
+inline void gated_rows(device const uchar *gw, device const uchar *gs, device const uchar *gb,
+                       device const uchar *uw, device const uchar *us, device const uchar *ub,
+                       device const float *x, device float *out, constant uint *p, uint row, uint lane) {
+    uint cols = p[1], group = p[3], weightStride = cols * bits / 8, metaStride = cols / group * 2;
+    gw += (p[5] & ~3u) + ulong(row) * weightStride;
+    uw += (p[8] & ~3u) + ulong(row) * weightStride;
+    gs += p[6] + row * metaStride;
+    gb += p[7] + row * metaStride;
+    us += p[9] + row * metaStride;
+    ub += p[10] + row * metaStride;
+    float gates[2] = {}, ups[2] = {};
+    for (uint col = lane * 8; col < cols; col += 256) {
+        device const float4 *input = reinterpret_cast<device const float4 *>(x + col);
+        float4 a = input[0], b = input[1];
+        float total = 0;
+        for (uint j = 0; j < 4; ++j)
+            total += a[j];
+        for (uint j = 0; j < 4; ++j)
+            total += b[j];
+        for (uint r = 0; r < 2; ++r) {
+            uint byte = r * weightStride + col / 8 * bits, g = col >> ctz(group);
+            float gate = packed_dot<bits>(gw + byte, p[5] & 3u, a, b);
+            float up = packed_dot<bits>(uw + byte, p[8] & 3u, a, b);
+            gates[r] += fma(gate, read_bf(gs + r * metaStride, g), total * read_bf(gb + r * metaStride, g));
+            ups[r] += fma(up, read_bf(us + r * metaStride, g), total * read_bf(ub + r * metaStride, g));
+        }
+    }
+    for (uint r = 0; r < 2; ++r) {
+        float gate = activation(simd_sum(gates[r])), up = activation(simd_sum(ups[r]));
+        if (!lane)
+            out[r] = activation(activation(siluf(gate)) * up);
+    }
+}
+kernel void gated_experts(device const uchar *gw, device const uchar *gs, device const uchar *gb,
+                          device const uchar *uw, device const uchar *us, device const uchar *ub,
+                          device const float *input, device const uint *indices, device float *out,
+                          constant uint *p, uint tid [[thread_position_in_grid]]) {
+    uint row = (tid / 32) * 2, slot = row / p[0], lane = tid % 32;
+    uint actual = (p[4] ? indices[slot] : 0) * p[0] + row % p[0];
+    input += (p[4] ? slot / 8 : 0) * p[1];
+    if (p[2] == 4)
+        gated_rows<4>(gw, gs, gb, uw, us, ub, input, out + row, p, actual, lane);
+    else
+        gated_rows<8>(gw, gs, gb, uw, us, ub, input, out + row, p, actual, lane);
 }
 
 kernel void dense_bf_mv(device const uchar *w, device const float *x, device float *out,
                         constant uint *p, uint tid [[thread_position_in_grid]]) {
     uint row = tid / 32, lane = tid % 32;
     float s = 0;
-    for (uint i = lane; i < p[0]; i += 32) s += x[i] * read_bf(w+p[2], row * p[0] + i);
+    x += (row / p[2]) * p[0];
+    for (uint i = lane; i < p[0]; i += 32) s += x[i] * read_bf(w+p[3], (row % p[2]) * p[0] + i);
     s = simd_sum(s);
     if (!lane) out[row] = projection_output(s,p[1]);
 }
@@ -164,7 +279,7 @@ kernel void norm(device const float *x, device const uchar *w, device float *y,
     for (uint i = lane; i < width; i += 32) s += x[start+i] * x[start+i];
     float inv = rsqrt(simd_sum(s) / width + 1e-6f);
     for (uint i = lane; i < width; i += 32) {
-        float scale = read_bf(w+p[4], (p[1] ? start : 0) + i) + float(p[2]);
+        float scale = read_bf(w+p[5], (p[1] ? (h % p[3]) * width : 0) + i) + float(p[2]);
         float normalized = x[start+i] * inv;
         // Gated DeltaNet uses a BF16 norm weight and rounds before its
         // multiplication. Centered Qwen4 weights use an FP32 scale.
@@ -183,9 +298,10 @@ kernel void elementwise(device const float *a, device const float *b, device flo
 
 kernel void mix_streams(device const float *normalized, device const float *weights,
                         device float *out, uint i [[thread_position_in_grid]]) {
+    uint base = (i / 2048) * 8192 + i % 2048;
     float products[4];
     for(uint h = 0; h < 4; ++h) {
-        products[h] = normalized[h*2048+i] * sigmoidf(weights[h*2048+i]);
+        products[h] = normalized[h*2048+base] * sigmoidf(weights[h*2048+base]);
     }
     out[i] = activation(0.25f * ((products[0]+products[1])+(products[2]+products[3])));
 }
@@ -193,65 +309,81 @@ kernel void mix_streams(device const float *normalized, device const float *weig
 kernel void inject_streams(device const float *hyper, device const float *value,
                            device const float *inject, device float *out,
                            uint i [[thread_position_in_grid]]) {
-    out[i] = activation(hyper[i] + activation(value[i % 2048] * inject[i/2048]));
+    out[i] = activation(hyper[i] + activation(value[(i / 8192) * 2048 + i % 2048] * inject[i/2048]));
 }
 
 // Shared depthwise convolution for DeltaNet and the dilated PLE short convolution.
 kernel void convolution(device const float *x, device const uchar *weights, device float *history,
                         device float *out, constant uint *p, uint i [[thread_position_in_grid]]) {
-    uint width=p[0], dilation=p[1], length=3*dilation, pos=p[2];
-    float s=0;
-    for(uint j=0; j<3; ++j) {
-        uint lag=(3-j)*dilation;
-        if(pos>=lag) s+=history[((pos-lag)%length)*width+i]*read_bf(weights+p[4],4*i+j);
+    uint width=p[0], dilation=p[1], length=3*dilation;
+    for (uint t=0; t<p[3]; ++t) {
+        uint pos=p[2]+t;
+        float s=0;
+        for(uint j=0; j<3; ++j) {
+            uint lag=(3-j)*dilation;
+            if(pos>=lag) s+=history[((pos-lag)%length)*width+i]*read_bf(weights+p[5],4*i+j);
+        }
+        s+=x[t*width+i]*read_bf(weights+p[5],4*i+3);
+        history[(pos%length)*width+i]=x[t*width+i];
+        out[t*width+i]=activation(siluf(activation(s)));
     }
-    s+=x[i]*read_bf(weights+p[4],4*i+3);
-    history[(pos%length)*width+i]=x[i];
-    out[i]=activation(siluf(activation(s)));
 }
 
-kernel void normalize_delta_keys(device float *qkv, uint tid [[thread_position_in_grid]]) {
-    uint h=tid/32, lane=tid%32, base=h*128;
-    float s=0;
-    for(uint j=0;j<4;++j) {
-        float value=qkv[base+lane*4+j];
-        s=activation(s+activation(value*value));
+// One SIMD group normalizes a key or query. Its lane zero also prepares
+// one value head's decay and update gate, shared by all 128 state rows.
+kernel void prepare_delta(device float *qkv, device const float *a, device const float *b,
+                          device const uchar *alog, device const uchar *dt, device float2 *coefficients,
+                          constant uint *offsets, uint tid [[thread_position_in_grid]]) {
+    uint token = tid / 1024, h = (tid / 32) % 32, lane = tid % 32, base = token * 8192 + h * 128;
+    float s = 0;
+    for (uint j = 0; j < 4; ++j) {
+        float value = qkv[base + lane * 4 + j];
+        s = activation(s + activation(value * value));
     }
-    float inv=activation(rsqrt(activation(activation(simd_sum(s))+1e-6f)));
-    for(uint i=lane;i<128;i+=32) qkv[base+i]=activation(activation(qkv[base+i]*inv)*(h<16 ? activation(rsqrt(128.f)) : 1.f));
+    float inv = activation(rsqrt(activation(activation(simd_sum(s)) + 1e-6f)));
+    for (uint i = lane; i < 128; i += 32)
+        qkv[base + i] =
+            activation(activation(qkv[base + i] * inv) * (h < 16 ? activation(rsqrt(128.f)) : 1.f));
+    if (lane == 0) {
+        float z = activation(a[token * 32 + h] + read_bf(dt + offsets[4], h));
+        float tail = activation(exp(-abs(z)));
+        float softplus = activation(max(z, 0.f) + (tail < 0.00025f ? tail : log(1.f + tail)));
+        float decay = exp(-exp(read_bf(alog + offsets[3], h)) * softplus);
+        coefficients[token * 32 + h] = float2(decay, activation_sigmoid(b[token * 32 + h]));
+    }
 }
 
-kernel void delta_step(device const float *qkv, device const float *a, device const float *b,
-                       device const uchar *alog, device const uchar *dt, device float *state,
+kernel void delta_step(device const float *qkv, device const float2 *coefficients, device float4 *state,
                        device float *out, constant uint *p, uint tid [[thread_position_in_grid]]) {
-    uint row=tid/32, lane=tid%32, h=row/128, kh=h/2;
-    device const float *q=qkv+kh*128, *k=qkv+2048+kh*128;
-    float z=activation(a[h]+read_bf(dt+p[4],h));
-    float tail=activation(exp(-abs(z)));
-    float softplus=activation(max(z,0.f)+(tail < 0.00025f ? tail : log(1.f+tail)));
-    float decay=exp(-exp(read_bf(alog+p[3],h))*softplus);
-    float values[4], s=0;
-    for(uint j=0;j<4;++j) {
-        uint col=lane*4+j;
-        values[j]=state[row*128+col]*decay;
-        s+=values[j]*k[col];
+    uint row = tid / 32, lane = tid % 32, h = row / 128, kh = h / 2;
+    float4 values = state[tid];
+    for (uint t = 0; t < p[0]; ++t) {
+        float4 q = reinterpret_cast<device const float4 *>(qkv + kh * 128)[lane];
+        float4 k = reinterpret_cast<device const float4 *>(qkv + 2048 + kh * 128)[lane];
+        float2 gates = coefficients[t * 32 + h];
+        values *= gates.x;
+        float s = 0;
+        for (uint j = 0; j < 4; ++j)
+            s += values[j] * k[j];
+        float delta = (qkv[4096 + row] - simd_sum(s)) * gates.y;
+        values = fma(k, float4(delta), values);
+        float y = 0;
+        for (uint j = 0; j < 4; ++j)
+            y += values[j] * q[j];
+        y = simd_sum(y);
+        if (!lane)
+            out[t * 4096 + row] = activation(y);
+        qkv += 8192;
     }
-    float delta=(qkv[4096+row]-simd_sum(s))*activation_sigmoid(b[h]);
-    float y=0;
-    for(uint j=0;j<4;++j) {
-        uint col=lane*4+j;
-        float v=fma(k[col],delta,values[j]);
-        state[row*128+col]=v;
-        y+=v*q[col];
-    }
-    y=simd_sum(y);
-    if(!lane) out[row]=activation(y);
+    state[tid] = values;
 }
 
 // Match MLX's precise softmax cast to BF16 before the stable ascending
 // partition. The last eight entries favor higher expert IDs at a tied cutoff.
 kernel void select_experts(device const float *logits, device uint *indices, device float *weights,
-                           uint lane [[thread_position_in_grid]]) {
+                           uint tid [[thread_position_in_grid]]) {
+    uint token = tid / 32, lane = tid % 32;
+    logits += token * 256; indices += token * 8; weights += token * 8;
     float scores[8], maximum=-INFINITY;
     for(uint i=0;i<8;++i) maximum=max(maximum,logits[32*i+lane]);
     maximum=simd_max(maximum);
@@ -281,8 +413,10 @@ kernel void select_experts(device const float *logits, device uint *indices, dev
 kernel void combine_experts(device const float *routed, device const float *weights,
                             device const float *shared, device const float *gate,
                             device float *out, uint i [[thread_position_in_grid]]) {
+    uint token = i / 2048;
+    weights += token*8; routed += token*8*2048; gate += token;
     float s=0;
-    for(uint k=0;k<8;++k) s=activation(s+activation(weights[k]*routed[k*2048+i]));
+    for(uint k=0;k<8;++k) s=activation(s+activation(weights[k]*routed[k*2048+i%2048]));
     out[i]=activation(activation(s)+activation(activation_sigmoid(gate[0])*shared[i]));
 }
 

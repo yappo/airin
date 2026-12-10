@@ -29,6 +29,8 @@ public final class QwenDecoder {
     private var position = 0
     public private(set) var contextLength: Int
     let modelRevision: String
+    /// Routed CPU staging still consumes the router result one token at a time.
+    public let prefillWidth: Int
     public var remainingTokens: Int { contextLength - position }
     public var gpuName: String { graph.device.name }
     public var metalAllocatedBytes: Int { graph.device.currentAllocatedSize }
@@ -77,8 +79,9 @@ public final class QwenDecoder {
         self.contextLength = contextLength
         weights = g.checkpoint
         graph = g
-        streams = try g.allocate(8192)
-        pleInput = try g.allocate(2048)
+        prefillWidth = g.expertWeightMode == .mapped ? 16 : 1
+        streams = try g.allocate(prefillWidth * 8192)
+        pleInput = try g.allocate(prefillWidth * 2048)
         pleHistory = try g.allocate(8192 * 9)
         let layer = Self.ple + ".ple_embedding."
         ngram = try NGramHash(weights)
@@ -152,7 +155,7 @@ public final class QwenDecoder {
         }
     }
 
-    private func prepare(_ token: Int) throws {
+    private func prepare(_ token: Int, previous: [Int], streams: Slice, pleInput: Slice) throws {
         guard (0..<248320).contains(token) else { throw EngineError("Invalid token ID") }
         let row = try weights.row(Self.root + ".embed_tokens", token)
         guard row.count == 2048 else { throw EngineError("Invalid embedding width") }
@@ -167,7 +170,7 @@ public final class QwenDecoder {
         }
     }
 
-    private func injectPLE() throws {
+    private func injectPLE(streams: Slice, pleInput: Slice, position: Int) throws {
         let g=graph, name=Self.ple
         let key = try g.norm(g.linear(name + ".key_proj",pleInput),weight:name + ".norm_key",groups:4,width:2048,shared:false)
         let value = try g.linear(name + ".value_proj",pleInput)
@@ -176,7 +179,7 @@ public final class QwenDecoder {
         try g.dispatch("ple_gate",[query,key,value,gated],[],128)
         let normalized = try g.norm(gated,weight:name + ".norm_conv",groups:4,width:2048,shared:false)
         let conv = try g.temporary(8192)
-        try g.dispatch("convolution",[normalized,g.weight(name+".conv1d.weight"),pleHistory,conv],[8192,3,position],8192)
+        try g.dispatch("convolution",[normalized,g.weight(name+".conv1d.weight"),pleHistory,conv],[8192,3,position,1],8192)
         let sum = try g.element(3,gated,conv,count:8192)
         _ = try g.element(3,streams,sum,count:8192,into:streams)
     }
@@ -187,9 +190,9 @@ public final class QwenDecoder {
         reset()
         var snapshots = [[Float]]()
         for token in tokens {
-            try prepare(token)
+            try prepare(token, previous:previous, streams:streams, pleInput:pleInput)
             try graph.begin()
-            try injectPLE()
+            try injectPLE(streams:streams, pleInput:pleInput, position:position)
             try graph.finish()
             for (slice,count) in [(pleInput,2048),(streams,8192)] {
                 snapshots.append(Array(UnsafeBufferPointer(start:slice.pointer.assumingMemoryBound(to:Float.self),count:count)))
@@ -202,31 +205,78 @@ public final class QwenDecoder {
 
     /// Appends one token to this session. Only project the vocabulary when the caller needs logits.
     public func step(_ token: Int, logits: Bool = true, capture: ((Int,[Float]) throws -> Void)? = nil) throws -> [Float] {
-        // In a long-running Swift task there may be no AppKit run-loop pool.
-        // Release completed Metal commands and their resource references per token.
-        try autoreleasepool { try compute(token, logits:logits, capture:capture) }
+        try autoreleasepool {
+            guard !invalid, remainingTokens > 0 else { throw EngineError("Reset required or context exhausted") }
+            if position.isMultiple(of:8) { try memoryGuard?.check(graph.device) }
+            try prepare(token, previous:previous, streams:streams, pleInput:pleInput)
+            let scores = try forward(tokens:1, logits:logits, capture:capture)
+            previous = [previous[1],token]
+            return scores
+        }
     }
 
-    private func compute(_ token: Int, logits: Bool, capture: ((Int,[Float]) throws -> Void)?) throws -> [Float] {
-        guard !invalid, position < contextLength else { throw EngineError("Reset required or context exhausted") }
-        if position.isMultiple(of:8) { try memoryGuard?.check(graph.device) }
-        try prepare(token)
+    /// Consume known input in bounded chunks. Only the last input position
+    /// projects the vocabulary when the caller needs its prediction.
+    public func prefill(_ input: ArraySlice<Int>, logits: Bool = true) throws -> [Float] {
+        guard !invalid, !input.isEmpty, input.count <= remainingTokens else {
+            throw EngineError("Invalid prompt or exhausted context")
+        }
+        let initialPosition = position
+        do {
+            var scores = [Float]()
+            for start in stride(from:input.startIndex, to:input.endIndex, by:prefillWidth) {
+                let end = min(start + prefillWidth,input.endIndex)
+                scores = try prefillChunk(input[start..<end], logits:logits && end == input.endIndex)
+            }
+            return scores
+        } catch {
+            // A later chunk can fail after an earlier one updated the caches.
+            // Replaying the prompt now requires a fresh session state.
+            if position != initialPosition { invalid = true }
+            throw error
+        }
+    }
+
+    private func prefillChunk(_ tokens: ArraySlice<Int>, logits: Bool) throws -> [Float] {
+        if tokens.count == 1 { return try step(tokens[tokens.startIndex], logits:logits) }
+        return try autoreleasepool {
+            try memoryGuard?.check(graph.device)
+            var history = previous
+            for (slot, token) in tokens.enumerated() {
+                try prepare(token, previous:history, streams:streams.advanced(slot*8192*4),
+                            pleInput:pleInput.advanced(slot*2048*4))
+                history = [history[1],token]
+            }
+            let scores = try forward(tokens:tokens.count, logits:logits, capture:nil)
+            previous = history
+            return scores
+        }
+    }
+
+    private func forward(tokens: Int, logits: Bool, capture: ((Int,[Float]) throws -> Void)?) throws -> [Float] {
         try graph.begin()
         invalid = true
         for (i,state) in layers.enumerated() {
             graph.resetScratch()
             let name = Self.root + ".layers." + String(i)
-            if i == 1 { try injectPLE() }
-            let (x, gate) = try graph.mix(name+".attn_hyper_connection", streams:streams)
+            if i == 1 {
+                for t in 0..<tokens {
+                    graph.resetScratch()
+                    try injectPLE(streams:streams.advanced(t*8192*4), pleInput:pleInput.advanced(t*2048*4),
+                                  position:position+t)
+                }
+                graph.resetScratch()
+            }
+            let (x, gate) = try graph.mix(name+".attn_hyper_connection", streams:streams, tokens:tokens)
             let value: Slice
             switch state {
-            case let .recurrent(history,matrix): value = try graph.recurrent(x,name+".linear_attn",history,matrix,position:position)
-            case let .attention(state): value = try state.apply(x,name:name+".self_attn",graph:graph,position:position)
+            case let .recurrent(history,matrix): value = try graph.recurrent(x,name+".linear_attn",history,matrix,position:position,tokens:tokens)
+            case let .attention(state): value = try state.apply(x,name:name+".self_attn",graph:graph,position:position,tokens:tokens)
             }
-            try graph.dispatch("inject_streams",[streams,value,gate!,streams],[],8192)
-            let (y, second) = try graph.mix(name+".mlp_hyper_connection", streams:streams)
-            let mlp = try graph.feedForward(y,name+".mlp",layer:i).output
-            try graph.dispatch("inject_streams",[streams,mlp,second!,streams],[],8192)
+            try graph.dispatch("inject_streams",[streams,value,gate!,streams],[],tokens*8192)
+            let (y, second) = try graph.mix(name+".mlp_hyper_connection", streams:streams, tokens:tokens)
+            let mlp = try graph.feedForward(y,name+".mlp",layer:i,tokens:tokens).output
+            try graph.dispatch("inject_streams",[streams,mlp,second!,streams],[],tokens*8192)
             if let capture {
                 try graph.finish()
                 try capture(i,Array(UnsafeBufferPointer(start:streams.pointer.assumingMemoryBound(to:Float.self),count:8192)))
@@ -236,12 +286,11 @@ public final class QwenDecoder {
         graph.resetScratch()
         let result: Slice?
         if logits {
-            let (x,_) = try graph.mix(Self.root+".hyper_connection_mixer",streams:streams,final:true)
+            let (x,_) = try graph.mix(Self.root+".hyper_connection_mixer",streams:streams.advanced((tokens-1)*8192*4),final:true)
             result = try graph.linear("language_model.lm_head",x)
         } else { result = nil }
         try graph.finish()
-        previous = [previous[1],token]
-        position += 1
+        position += tokens
         invalid = false
         if let result { return Array(UnsafeBufferPointer(start: result.pointer.assumingMemoryBound(to: Float.self),count:248320)) }
         return []

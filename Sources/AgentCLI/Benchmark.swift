@@ -24,8 +24,7 @@ enum Benchmark {
     private static func measure(_ decoder: QwenDecoder, _ tokenizer: QwenTokenizer, input: [Int],
                                 count: Int, start: TimeInterval, initialSwap: UInt64?, mode: String) throws -> [Int] {
         let loaded = ProcessInfo.processInfo.systemUptime
-        var logits = [Float]()
-        for (i,id) in input.enumerated() { logits = try decoder.step(id,logits:i+1==input.count) }
+        var logits = try decoder.prefill(input[...])
         let ready = ProcessInfo.processInfo.systemUptime
         var ids = [Int]()
         var decodeBoundaries = [ready]
