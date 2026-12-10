@@ -8,6 +8,44 @@ from pathlib import Path
 COUNTERS = ("GFX DCS RD", "GFX DCS WR", "DCS RD", "DCS WR")
 
 
+def sampled_bandwidth(samples, overlap_seconds, peak_gb_s):
+    """Weight each hardware sampling interval by its overlap with confirmed decode."""
+    intervals = []
+    for index, overlap in enumerate(overlap_seconds):
+        if overlap <= 0:
+            continue
+        a, b = samples[index], samples[index + 1]
+        duration = b["uptime"] - a["uptime"]
+        gpu, system = (
+            ((b[read] - a[read]) + (b[write] - a[write])) / duration / 1e9
+            for read, write in (COUNTERS[:2], COUNTERS[2:])
+        )
+        intervals.append((gpu, system, overlap, duration))
+
+    total = sum(row[2] for row in intervals)
+    result = {
+        "intervals_overlapping_decode": len(intervals),
+        "decode_seconds_covered": total,
+        "longest_counter_interval_seconds": max(row[3] for row in intervals),
+    }
+    for index, label in enumerate(("gpu", "system")):
+        ordered = sorted((row[index], row[2]) for row in intervals)
+        cumulative = 0.0
+        rates = {}
+        for rate, seconds in ordered:
+            cumulative += seconds
+            for name, fraction in (("p50_GB_s", 0.5), ("p95_GB_s", 0.95)):
+                if name not in rates and cumulative >= total * fraction:
+                    rates[name] = rate
+        if peak_gb_s is not None:
+            rates["fraction_of_decode_time_at_or_above_rated_percent"] = {
+                str(percent): sum(seconds for rate, seconds in ordered if rate >= peak_gb_s * percent / 100) / total
+                for percent in (80, 90, 100)
+            }
+        result[label] = rates
+    return result
+
+
 def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
     times = [row["uptime"] for row in samples]
     if len(times) < 2 or any(a >= b for a, b in zip(times, times[1:])):
@@ -34,6 +72,7 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
         return (a - samples[0][key]) + (b - a) * fraction
 
     total = dict.fromkeys(channels, 0.0)
+    overlap_seconds = [0.0] * (len(times) - 1)
     seconds = gpu = 0.0
     tokens = missing = 0
     proposal = history = 0.0
@@ -46,6 +85,10 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
         if start >= end or (previous_end is not None and start < previous_end) or row["confirmedTokens"] < 1:
             raise ValueError("Invalid or overlapping decode intervals")
         delta = {key: interpolate(end, key) - interpolate(start, key) for key in channels}
+        index = bisect_right(times, start) - 1
+        while index < len(overlap_seconds) and times[index] < end:
+            overlap_seconds[index] += min(end, times[index + 1]) - max(start, times[index])
+            index += 1
         for key, value in delta.items():
             total[key] += value
         seconds += end - start
@@ -150,6 +193,7 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
             raise ValueError("Target throughput must be positive and finite")
         result["target_confirmed_tokens_per_second"] = target_tok_s
         result["required_gpu_dram_GB_per_second_at_measured_bytes_per_token"] = result["gpu_dram_GB_per_confirmed_token"] * target_tok_s
+    result["sampled_bandwidth_during_decode"] = sampled_bandwidth(samples, overlap_seconds, peak_gb_s)
     return result
 
 
