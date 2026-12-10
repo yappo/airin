@@ -8,6 +8,7 @@ import io
 import json
 import math
 import os
+import random
 import shutil
 from pathlib import Path
 from statistics import median
@@ -22,6 +23,13 @@ TASKS = {
     "tasks": "Swiftのタスク管理CLIを作ってください。使い方は program FILE add TITLE、program FILE list、program FILE done ID です。add は1から始まる整数IDを払い出し、list は id(Int), title(String), done(Bool) を持つ配列をID順のJSONで出力します。done は該当IDを完了にします。存在しないIDは標準エラーに unknown task と出して終了コード2。状態はFILEにJSON保存し、別プロセスで引き継いでください。ビルドと実行を確認してください。",
 }
 REPAIR_REQUEST = "このフォルダの Swift CLI は、標準入力の1行から行末の改行を除き、Swift の Character 単位の文字数を出力する仕様です。まず現状のままビルドしてコンパイラのエラーを確認してください。その診断に沿ってコードを修正し、ビルドと実行を確認してください。"
+# These additional probes are opt-in so the existing 15-trial suite and its
+# recorded seeds remain reproducible.
+REQUESTS = {
+    **TASKS,
+    "repair": REPAIR_REQUEST,
+    "rooms": "SwiftのCLIを新しく実装してください。標準入力は会議室の予約を表すJSON配列で、各要素は room（文字列）、start（整数）、end（startより大きい整数）を持ちます。各部屋で少なくとも一つ予約が入っている合計時間を計算し、部屋名から整数へのJSONオブジェクトを1個標準出力に書いてください。時間は半開区間で、重なる時間は一度だけ数えます。入力順は任意、空配列なら空オブジェクトです。自分でビルドし、重なる予約の例も実行して動作確認してください。",
+}
 BROKEN_SOURCE = """import Foundation
 let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
 print(input.trimmingCharacters(in: .newlines).characterCount)
@@ -58,6 +66,29 @@ def darwin_scratch():
         # Only remove accessible items under this trial's private directory.
         shutil.rmtree(directory,ignore_errors=True)
 
+def grade_rooms(run):
+    cases = [
+        [],
+        [{"room": "小会議室", "start": start, "end": end}
+         for start, end in [(-6, -4), (-4, 0), (8, 12), (9, 11)]],
+    ]
+    rng = random.Random(681436)
+    for size in (1, 2, 10, 20, 80, 250):
+        rows = []
+        for _ in range(size):
+            start = rng.randrange(-40, 40)
+            room = rng.choice(["東京", "Hall B", "50% off", "海🌊", ""])
+            rows.append({"room": room, "start": start, "end": start + rng.randrange(1, 16)})
+        cases.append(rows)
+    for case in cases:
+        occupied = {}
+        for row in case:
+            occupied.setdefault(row["room"], set()).update(range(row["start"], row["end"]))
+        expected = {room: len(slots) for room, slots in occupied.items()}
+        actual = json.loads(run([], json.dumps(case, ensure_ascii=False)))
+        if actual != expected or any(type(count) is not int for count in actual.values()):
+            raise ValueError(f"expected integer durations {expected!r}, got {actual!r}")
+
 def grade(task, binary):
     with tempfile.TemporaryDirectory() as t, darwin_scratch() as process_temp:
         fixtures = Path(t).resolve()
@@ -87,6 +118,8 @@ def grade(task, binary):
             writer.writerows([("category","amount"),('本,"古書"',-7),("食材",22),('本,"古書"',19)])
             expect([],{'本,"古書"':12,"食材":22},buf.getvalue())
             run([],"category,amount\nbroken,a\n",2,"invalid CSV")
+        elif task == "rooms":
+            grade_rooms(run)
         elif task == "repair":
             for stdin, expected in [("",0),("海👨‍👩‍👦e\u0301\r\n",3),("hello",5)]:
                 if run([],stdin).strip() != str(expected): raise ValueError("incorrect Character count")
@@ -234,7 +267,7 @@ def default_m4_monitor(output):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("model",type=Path)
-    parser.add_argument("--task",choices=[*TASKS,"repair","all"],nargs="+",default=["all"])
+    parser.add_argument("--task",choices=[*REQUESTS,"all"],nargs="+",default=["all"])
     parser.add_argument("--trials",type=int,default=5)
     parser.add_argument("--first-trial",type=int,default=1,help="One-based first trial number, including when replaying seeds.")
     parser.add_argument("--effort",choices=["off","low","high","xhigh"],default="high")
@@ -280,7 +313,7 @@ def main():
             configs = list(state.glob("configuration-*.json"))
             if len(configs) != 1: parser.error(f"expected exactly one original configuration in {state}")
             config = json.loads(configs[0].read_text())
-            prompt = REPAIR_REQUEST if task=="repair" else TASKS[task]
+            prompt = REQUESTS[task]
             if config["effort"] != args.effort or (state/"request.txt").read_text() != prompt:
                 parser.error(f"the previous effort or task differs in {state}")
             seeds[task,index] = config["sampler_seed"]
@@ -291,7 +324,7 @@ def main():
         ws = root / f"{name}-{index+1}"; ws.mkdir()
         if name == "repair":
             (ws/"main.swift").write_text(BROKEN_SOURCE)
-        request = REPAIR_REQUEST if name=="repair" else TASKS[name]
+        request = REQUESTS[name]
         start = time.monotonic()
         started_at = time.time()
         result = {"task":name,"trial":index+1,"workspace":ws.name,"effort":args.effort,"network":"denied","entry":"desktop" if args.desktop else "cli","passed":False}
