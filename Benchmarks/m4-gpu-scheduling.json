@@ -338,32 +338,6 @@
     "paired_top20_checks": 48,
     "executions": 96
   },
-  "probe_dflash": [
-    {
-      "mode": "greedy",
-      "confirmed": 512,
-      "rounds": 217,
-      "confirmed_per_round": 2.359447004608295,
-      "width": 8,
-      "draft_ms_median_including_diagnostic_cpu_work": 18.22995799011551
-    },
-    {
-      "mode": "coupled",
-      "confirmed": 512,
-      "rounds": 223,
-      "confirmed_per_round": 2.295964125560538,
-      "width": 8,
-      "draft_ms_median_including_diagnostic_cpu_work": 17.536812491016462
-    },
-    {
-      "mode": "tree",
-      "confirmed": 512,
-      "rounds": 211,
-      "confirmed_per_round": 2.4265402843601898,
-      "width": 8,
-      "draft_ms_median_including_diagnostic_cpu_work": 17.511937505332753
-    }
-  ],
   "early_exit_probe": {
     "tokens": 512,
     "compared_rounds": 180,
@@ -796,5 +770,73 @@
       }
     },
     "raw_prefix": "byte-grid"
+  },
+  "dflash_feature_comparison": {
+    "model": "RadixArk/Qwen4-35B-A3B-Dflash2",
+    "input_tokens": 1168,
+    "target_outputs": 512,
+    "target_feature_layers": [
+      19,
+      23,
+      27,
+      31,
+      35
+    ],
+    "verification_width": 8,
+    "same_target_token_ids_in_both_runs": true,
+    "incorrect_final_mixer_at_each_layer": [
+      {
+        "mode": "greedy",
+        "confirmed": 512,
+        "rounds": 217,
+        "confirmed_per_round": 2.359447004608295,
+        "width": 8,
+        "draft_ms_median_including_diagnostic_cpu_work": 18.22995799011551
+      },
+      {
+        "mode": "coupled",
+        "confirmed": 512,
+        "rounds": 223,
+        "confirmed_per_round": 2.295964125560538,
+        "width": 8,
+        "draft_ms_median_including_diagnostic_cpu_work": 17.536812491016462
+      },
+      {
+        "mode": "tree",
+        "confirmed": 512,
+        "rounds": 211,
+        "confirmed_per_round": 2.4265402843601898,
+        "width": 8,
+        "draft_ms_median_including_diagnostic_cpu_work": 17.511937505332753
+      }
+    ],
+    "next_layers_attention_input": [
+      {
+        "mode": "greedy",
+        "confirmed": 512,
+        "rounds": 166,
+        "confirmed_per_round": 3.0843373493975905,
+        "width": 8,
+        "draft_ms_median_including_diagnostic_cpu_work": 17.51791700371541
+      },
+      {
+        "mode": "coupled",
+        "confirmed": 512,
+        "rounds": 161,
+        "confirmed_per_round": 3.1801242236024843,
+        "width": 8,
+        "draft_ms_median_including_diagnostic_cpu_work": 17.487416494986974
+      },
+      {
+        "mode": "tree",
+        "confirmed": 512,
+        "rounds": 157,
+        "confirmed_per_round": 3.261146496815287,
+        "width": 8,
+        "draft_ms_median_including_diagnostic_cpu_work": 17.542854009661824
+      }
+    ],
+    "source_of_tap": "https://github.com/ggml-org/llama.cpp/pull/33695",
+    "scope": "Offline confirmed-prefix comparison with only committed context visible to the drafter. These rates measure candidate acceptance, not an integrated app or generation throughput."
   }
 }
