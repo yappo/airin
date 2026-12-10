@@ -1,0 +1,214 @@
+import Foundation
+import Metal
+
+struct Slice {
+    let buffer: MTLBuffer
+    let offset: Int
+    var fileBacked = false
+    func advanced(_ bytes: Int) -> Self { Self(buffer: buffer, offset: offset + bytes) }
+    var pointer: UnsafeMutableRawPointer { buffer.contents() + offset }
+}
+
+enum ProjectionOutput: Int {
+    case activation, streamActivation, unrounded, injectionGate
+}
+
+public enum ExpertWeightMode: String, Sendable {
+    case mapped, selected, hybrid
+
+    static func configured() throws -> Self {
+        let setting = ProcessInfo.processInfo.environment["QWEN_EXPERT_WEIGHTS"] ?? "mapped"
+        guard let mode = Self(rawValue:setting) else { throw EngineError("Choose mapped, selected or hybrid expert weights") }
+        return mode
+    }
+}
+
+struct ExpertRoute {
+    let indices: Slice
+    let selected: [Int]?
+}
+
+final class MetalGraph {
+    let device: MTLDevice
+    let checkpoint: Checkpoint
+    let expertWeightMode: ExpertWeightMode
+    let queue: MTLCommandQueue
+    private let library: MTLLibrary
+    private let activationPrecision: MTLFunctionConstantValues
+    private static let baseScratchBytes = 24 * 1024 * 1024
+    private let scratch: MTLBuffer
+    private var used = 0
+    private var weights: [String: Slice] = [:]
+    private var expertBuffers: [String: Slice] = [:]
+    private var pipelines: [String: MTLComputePipelineState] = [:]
+    private var command: MTLCommandBuffer?
+    private var encoder: MTLComputeCommandEncoder?
+
+    init(_ checkpoint: Checkpoint, roundActivations: Bool = true, expertWeightMode: ExpertWeightMode? = nil) throws {
+        self.expertWeightMode = try expertWeightMode ?? ExpertWeightMode.configured()
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
+              let scratch = device.makeBuffer(length: Self.baseScratchBytes, options: .storageModeShared),
+              let url = Bundle.module.url(forResource: "Qwen", withExtension: "metal", subdirectory: "Shaders") else {
+            throw EngineError("Metal device, queue, or shader resources unavailable")
+        }
+        self.device = device; self.queue = queue; self.scratch = scratch; self.checkpoint = checkpoint
+        var bf16 = roundActivations
+        activationPrecision = MTLFunctionConstantValues()
+        activationPrecision.setConstantValue(&bf16, type:.bool, index:0)
+        if let compiled = Bundle.main.url(forResource: "Qwen", withExtension: "metallib") {
+            library = try device.makeLibrary(URL: compiled)
+            return
+        }
+        let source = try String(contentsOf: url, encoding: .utf8)
+        let options = MTLCompileOptions()
+        options.mathMode = .safe
+        library = try device.makeLibrary(source: source, options: options)
+    }
+
+    func begin() throws {
+        guard command == nil, let cmd = queue.makeCommandBuffer(), let enc = cmd.makeComputeCommandEncoder() else {
+            throw EngineError("Cannot begin GPU work")
+        }
+        command = cmd; encoder = enc
+        resetScratch()
+    }
+    deinit { encoder?.endEncoding() }
+    func finish() throws {
+        guard let command, let encoder else { throw EngineError("No active GPU work") }
+        encoder.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        self.command = nil; self.encoder = nil
+        if let error = command.error { throw error }
+        guard command.status == .completed else { throw EngineError("Incomplete GPU work") }
+    }
+    func resetScratch() { used = 0 }
+
+    func expertRoute(_ indices: Slice, layer: Int) throws -> ExpertRoute {
+        guard expertWeightMode == .selected || (expertWeightMode == .hybrid && layer % 4 == 3) else {
+            return ExpertRoute(indices:indices,selected:nil)
+        }
+        // Finish the router and previous projections before the CPU reads its
+        // decisions or reuses a staging buffer. Existing activations stay live.
+        let boundary = used
+        try finish()
+        try begin()
+        used = boundary
+        let experts = UnsafeBufferPointer(start:indices.pointer.assumingMemoryBound(to:UInt32.self),count:8).map(Int.init)
+        return ExpertRoute(indices:indices,selected:experts)
+    }
+
+    private func projectionWeight(_ name: String, route: ExpertRoute?) throws -> Slice {
+        guard let selected = route?.selected else { return try weight(name) }
+        let tensor = try checkpoint.tensor(name)
+        guard let planes = tensor.spec.shape.first, planes > 0,
+              selected.allSatisfy({ (0..<planes).contains($0) }) else { throw EngineError("Invalid routed expert in \(name)") }
+        let stride = tensor.byteCount / planes, bytes = stride * selected.count
+        // The gate, up and down projections share one command and need distinct
+        // storage for their weights, scales and biases. Reuse it across layers.
+        let key = name.split(separator:".").suffix(2).joined(separator:".")
+        if expertBuffers[key].map({ $0.buffer.length < bytes }) ?? true {
+            expertBuffers[key] = try allocate((bytes + 3) / 4)
+        }
+        guard let buffer = expertBuffers[key] else { throw EngineError("Missing expert staging buffer") }
+        for (slot, expert) in selected.enumerated() {
+            buffer.pointer.advanced(by:slot * stride).copyMemory(from:tensor.address.advanced(by:expert * stride),byteCount:stride)
+        }
+        return buffer
+    }
+    func discard() {
+        encoder?.endEncoding()
+        encoder = nil
+        command = nil
+        resetScratch()
+    }
+    func temporary(_ floats: Int) throws -> Slice {
+        let bytes = floats * MemoryLayout<Float>.stride
+        guard bytes > 0, used + bytes <= scratch.length else { throw EngineError("Temporary GPU memory exhausted") }
+        let result = Slice(buffer: scratch, offset: used)
+        used += (bytes + 63) & ~63
+        return result
+    }
+    func allocate(_ floats: Int) throws -> Slice {
+        try allocateBytes(floats * MemoryLayout<Float>.stride)
+    }
+    func allocateBytes(_ bytes: Int) throws -> Slice {
+        guard let buffer = device.makeBuffer(length: bytes, options: .storageModeShared) else {
+            throw EngineError("Cannot allocate \(bytes) bytes on \(device.name)")
+        }
+        return Slice(buffer: buffer, offset: 0)
+    }
+    func weight(_ name: String) throws -> Slice {
+        if let result = weights[name] { return result }
+        let t = try checkpoint.tensor(name)
+        let page = Int(getpagesize()), ptr = Int(bitPattern: t.address)
+        let inset = ptr % page, count = (t.byteCount + inset + page - 1) / page * page
+        let shard = t.shard
+        guard let buffer = device.makeBuffer(bytesNoCopy: t.address - inset, length: count,
+                                              options: .storageModeShared,
+                                              deallocator: { _,_ in withExtendedLifetime(shard) {} }) else {
+            throw EngineError("Cannot map \(name) to Metal")
+        }
+        let slice = Slice(buffer: buffer, offset: inset, fileBacked: true)
+        weights[name] = slice
+        return slice
+    }
+    func dispatch(_ name: String, _ buffers: [Slice], _ params: [Int], _ threads: Int) throws {
+        guard let encoder, threads > 0 else { throw EngineError("Invalid dispatch: \(name)") }
+        let pipeline: MTLComputePipelineState
+        if let cached = pipelines[name] { pipeline = cached }
+        else {
+            let function = try library.makeFunction(name:name, constantValues:activationPrecision)
+            pipeline = try device.makeComputePipelineState(function: function)
+            pipelines[name] = pipeline
+        }
+        encoder.setComputePipelineState(pipeline)
+        let byteOffsets = buffers.map { $0.fileBacked ? $0.offset % 16 : 0 }
+        for (index, b) in buffers.enumerated() { encoder.setBuffer(b.buffer, offset: b.offset - byteOffsets[index], index: index) }
+        let arguments = name == "affine_mv" || buffers.contains(where: \.fileBacked) ? params + byteOffsets : params
+        if !arguments.isEmpty {
+            let words = arguments.map(UInt32.init)
+            words.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: buffers.count) }
+        }
+        encoder.dispatchThreads(MTLSize(width: threads, height: 1, depth: 1),
+                                threadsPerThreadgroup: MTLSize(width: min(128, pipeline.maxTotalThreadsPerThreadgroup, threads), height: 1, depth: 1))
+    }
+    func linear(_ name: String, _ input: Slice, route: ExpertRoute? = nil, perExpert: Bool = false,
+                output: ProjectionOutput = .activation) throws -> Slice {
+        let t = try checkpoint.tensor(name + ".weight")
+        let shape = t.spec.shape
+        guard shape.count == (route == nil ? 2 : 3) else { throw EngineError("Invalid matrix rank: \(name)") }
+        if let selected = route?.selected, selected.count != 8 {
+            throw EngineError("A routed projection requires eight selected experts")
+        }
+        let rows = shape[shape.count-2], slots = route == nil ? 1 : 8
+        let out = try temporary(rows * slots)
+        let w = try projectionWeight(name + ".weight",route:route)
+        if t.spec.dtype == "BF16", slots == 1 {
+            try dispatch("dense_bf_mv", [w,input,out], [shape.last!,output.rawValue], rows * 32)
+        } else {
+            let q = try checkpoint.quantization(name)
+            let cols = shape.last! * 32 / q.bits
+            let s = try checkpoint.tensor(name + ".scales"), b = try checkpoint.tensor(name + ".biases")
+            guard t.spec.dtype == "U32", s.spec.dtype == "BF16", b.spec.dtype == "BF16",
+                  s.spec.shape == b.spec.shape, Array(s.spec.shape.dropLast()) == Array(shape.dropLast()),
+                  s.spec.shape.last! * q.group == cols else { throw EngineError("Invalid packed matrix \(name)") }
+            let routing = route == nil ? 0 : (route?.selected == nil ? 1 : 2)
+            try dispatch("affine_mv", [w,projectionWeight(name + ".scales",route:route),projectionWeight(name + ".biases",route:route),input,out,route?.indices ?? input],
+                         [rows,cols,q.bits,q.group,routing,perExpert ? 1 : 0,output.rawValue], rows * slots * 32)
+        }
+        return out
+    }
+    func norm(_ input: Slice, weight name: String, groups: Int, width: Int, shared: Bool, fold: Bool = true) throws -> Slice {
+        let output = try temporary(groups * width)
+        try dispatch("norm", [input,weight(name + ".weight"),output], [width,shared ? 0 : 1,fold ? 1 : 0], groups * 32)
+        return output
+    }
+    func element(_ op: Int, _ a: Slice, _ b: Slice, count: Int, into existing: Slice? = nil) throws -> Slice {
+        let dest = try existing ?? temporary(count)
+        try dispatch("elementwise", [a,b,dest], [op], count)
+        return dest
+    }
+}
+
+

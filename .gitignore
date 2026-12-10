@@ -1,0 +1,9 @@
+.build/
+.models/
+.reference-venv/
+.runs/
+.swiftpm/
+.DS_Store
+__pycache__/
+*.pyc
+

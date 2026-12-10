@@ -1,0 +1,4 @@
+omlx @ git+https://github.com/jundot/omlx.git@8afab1cf8927a5cfc965b9f1b5e5c0efc3bcbcb0
+transformers==5.25.1
+tiktoken==0.14.0
+

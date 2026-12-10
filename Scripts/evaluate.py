@@ -1,0 +1,257 @@
+"""Run fresh agent trials and grade their actual binaries on inputs outside the prompt."""
+import argparse
+import csv
+from contextlib import contextmanager
+import hashlib
+from datetime import datetime, timezone
+import io
+import json
+import math
+import os
+import shutil
+from pathlib import Path
+from statistics import median
+import subprocess
+import tempfile
+import time
+
+TASKS = {
+    "extensions": "SwiftのCLIを作ってください。第1引数のフォルダ以下の通常ファイルを再帰的に数え、拡張子を小文字にしたキーと件数のJSONオブジェクトを標準出力に書いてください。拡張子なしは空文字のキーにし、シンボリックリンクをたどらず、空なら {} を返してください。日本語パスにも対応し、自分でビルドと実行を確認してください。",
+    "csv": "SwiftのCLIを作ってください。標準入力のUTF-8 CSVは先頭行が category,amount で、amount は符号付き10進整数です。引用フィールド内のカンマと二重引用符のエスケープに対応し、カテゴリ別の合計をJSONオブジェクトで出力してください。空入力またはヘッダだけなら {}。不正な行は標準エラーに invalid CSV を含む説明を出して終了コード2。ビルドと実行を確認してください。",
+    "tasks": "Swiftのタスク管理CLIを作ってください。使い方は program FILE add TITLE、program FILE list、program FILE done ID です。add は1から始まる整数IDを払い出し、list は id(Int), title(String), done(Bool) を持つ配列をID順のJSONで出力します。done は該当IDを完了にします。存在しないIDは標準エラーに unknown task と出して終了コード2。状態はFILEにJSON保存し、別プロセスで引き継いでください。ビルドと実行を確認してください。",
+}
+REPAIR_REQUEST = "このフォルダの Swift CLI は、標準入力の1行から行末の改行を除き、Swift の Character 単位の文字数を出力する仕様です。まず現状のままビルドしてコンパイラのエラーを確認してください。その診断に沿ってコードを修正し、ビルドと実行を確認してください。"
+BROKEN_SOURCE = """import Foundation
+let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+print(input.trimmingCharacters(in: .newlines).characterCount)
+"""
+POLICY = """
+(version 1)
+(deny default)
+(import "system.sb")
+(deny network* file-write*)
+(allow process-exec file-map-executable file-read* (literal (param "EXE")))
+(allow file-read-metadata sysctl-read mach-lookup)
+(allow file-read* (subpath "/System") (subpath "/usr/lib") (subpath "/Library/Apple") (literal "/dev/null"))
+(allow file-read* file-write* (subpath (param "FIXTURES")))
+(allow file-read* file-write* (subpath (param "TEMP")))
+"""
+# The native tool host always supplies its own network-denying profile to
+# Apple's launcher. macOS refuses to stack a different Seatbelt policy on
+# that process, so give only this executable the handoff to the child policy.
+OFFLINE = """
+(version 1)
+(allow default)
+(deny network*)
+(allow process-exec (with no-sandbox) (literal "/usr/bin/sandbox-exec"))
+"""
+
+@contextmanager
+def darwin_scratch():
+    darwin_temp = subprocess.check_output(["/usr/bin/getconf","DARWIN_USER_TEMP_DIR"],text=True).strip()
+    directory = Path(tempfile.mkdtemp(prefix="qwen-grade-",dir=darwin_temp)).resolve()
+    try:
+        yield directory
+    finally:
+        # Darwin may reserve Foundation's TemporaryItems for system cleanup.
+        # Only remove accessible items under this trial's private directory.
+        shutil.rmtree(directory,ignore_errors=True)
+
+def grade(task, binary):
+    with tempfile.TemporaryDirectory() as t, darwin_scratch() as process_temp:
+        fixtures = Path(t).resolve()
+        def run(args, stdin="", status=0, stderr=""):
+            proc = subprocess.run(["/usr/bin/sandbox-exec","-D","EXE="+str(binary.resolve()),
+                "-D","FIXTURES="+str(fixtures),"-D","TEMP="+str(process_temp),"-p",POLICY,str(binary.resolve()),*map(str,args)],
+                input=stdin, text=True, capture_output=True, timeout=12, cwd=fixtures,
+                env={"PATH":"/usr/bin:/bin","HOME":str(process_temp),"TMPDIR":str(process_temp),
+                     "DIRHELPER_USER_DIR_SUFFIX":process_temp.name})
+            if proc.returncode != status or stderr not in proc.stderr:
+                raise ValueError(f"exit {proc.returncode} / expected {status}, stderr {proc.stderr[:500]!r}")
+            return proc.stdout
+        def expect(args, value, stdin=""):
+            actual = json.loads(run(args,stdin))
+            if actual != value: raise ValueError(f"expected {value!r}, got {actual!r}")
+        if task == "extensions":
+            root = fixtures / "調査"; root.mkdir()
+            expect([root],{})
+            (root/"孫").mkdir()
+            for name in ("a.TXT","孫/雨.txt","孫/b.Z","孫/README"): (root/name).touch()
+            (root/"循環").symlink_to(root,target_is_directory=True)
+            expect([root],{"txt":2,"z":1,"":1})
+        elif task == "csv":
+            expect([],{}, "")
+            expect([],{},"category,amount\n")
+            buf = io.StringIO(); writer = csv.writer(buf)
+            writer.writerows([("category","amount"),('本,"古書"',-7),("食材",22),('本,"古書"',19)])
+            expect([],{'本,"古書"':12,"食材":22},buf.getvalue())
+            run([],"category,amount\nbroken,a\n",2,"invalid CSV")
+        elif task == "repair":
+            for stdin, expected in [("",0),("海👨‍👩‍👦e\u0301\r\n",3),("hello",5)]:
+                if run([],stdin).strip() != str(expected): raise ValueError("incorrect Character count")
+        else:
+            db = fixtures / "記録.json"
+            expect([db,"list"],[])
+            run([db,"add","実装"]); run([db,"add","test"]); run([db,"done","1"])
+            expect([db,"list"],[{"id":1,"title":"実装","done":True},{"id":2,"title":"test","done":False}])
+            run([db,"done","99"],status=2,stderr="unknown task")
+
+def check_journal(workspace, require_repair=False):
+    events = [json.loads(line) for line in (workspace/".qwen-agent/events.jsonl").read_text().splitlines()]
+    if not events or events[-1]["operation"] != "complete":
+        raise ValueError("incomplete agent journal")
+    last_edit = last_build = last_run = -1
+    for index, event in enumerate(events):
+        if not event["success"]:
+            continue
+        op = event["operation"]
+        if op in ("write_file","edit_file") and event["message"].endswith(".swift"):
+            last_edit = index
+        elif op == "build":
+            last_build = index
+        elif op == "run_program":
+            last_run = index
+    if not 0 <= last_edit < last_build < last_run:
+        raise ValueError("missing a successful source edit, build, and run in that order")
+    if require_repair:
+        first_edit = next(i for i,e in enumerate(events) if e["operation"] in ("write_file","edit_file") and e["success"])
+        if not any(e["operation"]=="build" and not e["success"] and "error:" in e["message"] for e in events[:first_edit]):
+            raise ValueError("no real compiler diagnostic before the first repair")
+
+def tool_metrics(workspace, started_at):
+    path = workspace/".qwen-agent/events.jsonl"
+    if not path.exists(): return {}
+    starts = {}
+    durations = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try: event = json.loads(line)
+        except json.JSONDecodeError: continue
+        if not isinstance(event,dict): continue
+        id_ = event.get("callID")
+        stamp = event.get("timestamp")
+        if not isinstance(id_,str) or not isinstance(stamp,(int,float)): continue
+        if event.get("operation") == "start":
+            starts[id_] = stamp
+        elif id_ in starts and "operation" in event and "success" in event:
+            durations.append({"operation":event["operation"], "success":event["success"],
+                              "seconds":round(stamp-starts[id_], 3)})
+    if not starts: return {"tool_calls":0}
+    return {"tool_calls":len(starts), "first_tool_seconds":round(min(starts.values())-started_at, 3),
+            "tool_durations":durations}
+
+def summarize(results, root):
+    summary = {}
+    for task in dict.fromkeys(r["task"] for r in results):
+        trials = [r for r in results if r["task"] == task]
+        passed = [r["elapsed_seconds"] for r in trials if r["passed"]]
+        required = math.ceil(0.8 * len(trials))
+        summary[task] = {
+            "attempts":len(trials), "passed":len(passed), "required":required,
+            "accepted":len(passed) >= required,
+            "median_success_seconds":median(passed) if passed else None,
+            "slowest_trial_seconds":max(r["elapsed_seconds"] for r in trials),
+            "total_seconds":round(sum(r["elapsed_seconds"] for r in trials), 2),
+        }
+    (root/"summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2)+"\n")
+    print(json.dumps(summary, ensure_ascii=False), flush=True)
+    return all(row["accepted"] for row in summary.values())
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("model",type=Path)
+    parser.add_argument("--task",choices=[*TASKS,"repair","all"],nargs="+",default=["all"])
+    parser.add_argument("--trials",type=int,default=5)
+    parser.add_argument("--first-trial",type=int,default=1,help="One-based first trial number, including when replaying seeds.")
+    parser.add_argument("--effort",choices=["off","low","high","xhigh"],default="high")
+    parser.add_argument("--timeout",type=int,default=3600)
+    parser.add_argument("--output",type=Path,default=Path(".runs/evaluation"))
+    parser.add_argument("--cli",type=Path,default=Path(".build/release/qwen-agent"))
+    parser.add_argument("--desktop",type=Path,help="Launch this model-bundled macOS app for every trial.")
+    parser.add_argument("--seeds-from",type=Path,help="Replay the recorded sampler seeds from a previous evaluation directory.")
+    parser.add_argument("--context-tokens",type=int,choices=[8192,16384,32768,65536],help="Select the agent's total context window.")
+    args = parser.parse_args()
+    if args.trials < 1: parser.error("trials must be positive")
+    if args.first_trial < 1: parser.error("first trial number must be positive")
+    if ("all" in args.task and len(args.task) != 1) or len(args.task) != len(set(args.task)):
+        parser.error("choose all, or each requested task once")
+    if args.desktop and args.effort != "high": parser.error("the desktop app uses high effort")
+    if args.desktop:
+        app = args.desktop.resolve()
+        desktop_binary = app / "Contents/MacOS/LocalCodingAgent"
+        bundled_model = app / "Contents/Resources/Qwen4-35B-A3B-oQ4e-mtp"
+        if not desktop_binary.is_file() or not (bundled_model/"config.json").is_file():
+            parser.error("a built app with the bundled Qwen4 model is required")
+    root = args.output / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+    root.mkdir(parents=True)
+    results = []
+    tasks = list(TASKS) if args.task == ["all"] else args.task
+    first = args.first_trial - 1
+    schedule = [(task, index) for index in range(first,first + args.trials) for task in tasks]
+    seeds = {}
+    if args.seeds_from:
+        for task, index in schedule:
+            state = args.seeds_from/f"{task}-{index+1}"/".qwen-agent"
+            configs = list(state.glob("configuration-*.json"))
+            if len(configs) != 1: parser.error(f"expected exactly one original configuration in {state}")
+            config = json.loads(configs[0].read_text())
+            prompt = REPAIR_REQUEST if task=="repair" else TASKS[task]
+            if config["effort"] != args.effort or (state/"request.txt").read_text() != prompt:
+                parser.error(f"the previous effort or task differs in {state}")
+            seeds[task,index] = config["sampler_seed"]
+    binary = desktop_binary if args.desktop else args.cli.resolve()
+    executable_sha = hashlib.sha256(binary.read_bytes()).hexdigest()
+    for name, index in schedule:
+        ws = root / f"{name}-{index+1}"; ws.mkdir()
+        if name == "repair":
+            (ws/"main.swift").write_text(BROKEN_SOURCE)
+        request = REPAIR_REQUEST if name=="repair" else TASKS[name]
+        start = time.monotonic()
+        started_at = time.time()
+        result = {"task":name,"trial":index+1,"workspace":ws.name,"effort":args.effort,"network":"denied","entry":"desktop" if args.desktop else "cli","passed":False}
+        result["agent_executable_sha256"] = executable_sha
+        environment = os.environ.copy()
+        if args.context_tokens:
+            environment["QWEN_CONTEXT_TOKENS"] = str(args.context_tokens)
+            result["context_tokens"] = args.context_tokens
+        if (name,index) in seeds:
+            result["replayed_seed"] = seeds[name,index]
+            environment["QWEN_AGENT_SEED"] = seeds[name,index]
+        try:
+            if hashlib.sha256(binary.read_bytes()).hexdigest() != executable_sha:
+                raise ValueError("agent executable changed during the trial series")
+            if args.desktop:
+                command = [desktop_binary,"--workspace",ws.resolve(),"--request",request,"--quit-after-run"]
+            else:
+                command = [args.cli.resolve(),"implement",args.model.resolve(),ws.resolve(),request,args.effort]
+            with (root/(ws.name+".log")).open("wb") as log:
+                proc = subprocess.run(["/usr/bin/sandbox-exec","-p",OFFLINE,*command],
+                    stdout=log,stderr=subprocess.STDOUT,timeout=args.timeout,env=environment)
+            if proc.returncode:
+                log_tail = (root/(ws.name+".log")).read_bytes()[-600:].decode("utf-8",errors="replace").strip()
+                raise ValueError(f"agent exit {proc.returncode}: {log_tail}")
+            actual = json.loads(next((ws/".qwen-agent").glob("configuration-*.json")).read_text())
+            if (name,index) in seeds and actual["sampler_seed"] != seeds[name,index]:
+                raise ValueError("the application did not use the requested seed")
+            if args.context_tokens and actual["context_tokens"] != args.context_tokens:
+                raise ValueError("the application did not use the requested context window")
+            if "QWEN_EXPERT_WEIGHTS" in environment and actual.get("expert_weight_mode") != environment["QWEN_EXPERT_WEIGHTS"]:
+                raise ValueError("the application did not use the requested expert weight mode")
+            if "expert_weight_mode" in actual:
+                result["expert_weight_mode"] = actual["expert_weight_mode"]
+            check_journal(ws, require_repair=name=="repair")
+            grade(name,ws/".qwen-agent/program")
+            result["passed"] = True
+        except Exception as exc:
+            result["error"] = str(exc)
+        result["elapsed_seconds"] = round(time.monotonic()-start,2)
+        result.update(tool_metrics(ws, started_at))
+        for metrics in (ws/".qwen-agent").glob("metrics-*.json"):
+            result["inference"] = json.loads(metrics.read_text())
+        results.append(result)
+        with (root/"trials.jsonl").open("a") as log: print(json.dumps(result,ensure_ascii=False),file=log)
+        print(json.dumps(result,ensure_ascii=False),flush=True)
+    if not summarize(results, root):
+        raise SystemExit(1)
+
+if __name__=="__main__": main()
+

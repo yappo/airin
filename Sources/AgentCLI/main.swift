@@ -1,0 +1,128 @@
+import Foundation
+import QwenEngine
+
+func main() throws {
+    let args = Array(CommandLine.arguments.dropFirst())
+    let usage = """
+    qwen-agent implement MODEL WORKSPACE REQUEST [high|off|low|xhigh]
+    qwen-agent resume MODEL WORKSPACE ADDITIONAL_INSTRUCTION [high|off|low|xhigh]
+    qwen-agent generate MODEL PROMPT [max-new-tokens]
+    qwen-agent benchmark MODEL PROMPT [max-new-tokens] [--warm]
+    qwen-agent tokenize|chat-tokens|tool-fixture MODEL TEXT
+    qwen-agent logits MODEL JSON_TOKEN_IDS
+    qwen-agent continuation MODEL JSON_TOKEN_IDS [max-new-tokens]
+    qwen-agent trace MODEL JSON_TOKEN_IDS OUTPUT_PREFIX
+    qwen-agent projection|row SAMPLE_CHECKPOINT TENSOR_NAME
+    qwen-agent ple|ngram MODEL JSON_TOKEN_IDS
+    qwen-agent recurrent|attention BLOCK_CHECKPOINT TOKEN_COUNT [JSON_POSITIONS]
+    """
+    if args == ["--help"] || args == ["-h"] { print(usage); return }
+    guard args.count >= 3 else { throw EngineError(usage) }
+    let dir = URL(fileURLWithPath: args[1], isDirectory:true)
+    if args[0] == "ple" {
+        let tokens = try JSONDecoder().decode([Int].self,from:Data(args[2].utf8))
+        print(String(decoding:try JSONEncoder().encode(EngineValidation.embeddingTrace(directory:dir,tokens:tokens)),as:UTF8.self))
+        return
+    }
+    if args[0] == "ngram" {
+        let tokens = try JSONDecoder().decode([Int].self,from:Data(args[2].utf8))
+        print(String(decoding:try JSONEncoder().encode(EngineValidation.embeddingIndices(directory:dir,tokens:tokens)),as:UTF8.self))
+        return
+    }
+    if args[0] == "benchmark" {
+        var options = Array(args.dropFirst(3))
+        let warm = options.last == "--warm"
+        if warm { options.removeLast() }
+        guard options.count <= 1, let count = Int(options.first ?? "64") else { throw EngineError(usage) }
+        let context = try QwenDecoder.selectedContextLength(ProcessInfo.processInfo.environment["QWEN_CONTEXT_TOKENS"])
+        try Benchmark.run(directory:dir,prompt:args[2],count:count,includeWarm:warm,contextLength:context)
+        return
+    }
+    if args[0] == "experts" {
+        print(String(decoding:try JSONEncoder().encode(EngineValidation.experts(directory:dir,count:Int(args[2]) ?? 4)),as:UTF8.self))
+        return
+    }
+    if args[0] == "tool-fixture" {
+        print(String(decoding:try EngineValidation.toolFixture(directory:dir,request:args[2]),as:UTF8.self))
+        return
+    }
+    if args[0] == "row" {
+        let result = try EngineValidation.embeddingRow(directory:dir,name:args[2],index: args.count > 3 ? Int(args[3]) ?? 0 : 0)
+        print(String(decoding:try JSONEncoder().encode(result),as:UTF8.self))
+        return
+    }
+    if args[0] == "recurrent" || args[0] == "attention" {
+        let positions = args.count > 3 ? try Set(JSONDecoder().decode([Int].self,from:Data(args[3].utf8))) : nil
+        let result = try EngineValidation.attentionBranch(directory:dir,count:Int(args[2]) ?? 4,recurrent:args[0] == "recurrent",positions:positions)
+        print(String(decoding: try JSONEncoder().encode(result),as:UTF8.self))
+        return
+    }
+    if args[0] == "implement" || args[0] == "resume" {
+        guard args.count >= 4 else { throw EngineError("Usage: qwen-agent implement MODEL WORKSPACE REQUEST [high|off|low|xhigh]") }
+        let stop = StopToken()
+        signal(SIGINT,SIG_IGN)
+        let interrupt = DispatchSource.makeSignalSource(signal:SIGINT,queue:.global())
+        interrupt.setEventHandler { stop.cancel() }
+        interrupt.resume()
+        defer { interrupt.cancel() }
+        let context = try QwenDecoder.selectedContextLength(ProcessInfo.processInfo.environment["QWEN_CONTEXT_TOKENS"])
+        let agent = try CodingAgent(modelDirectory:dir,contextLength:context)
+        let summary = try agent.implement(args[3], workspace: URL(fileURLWithPath: args[2], isDirectory: true), effort: args.count > 4 ? args[4] : "high", resume: args[0] == "resume", stop:stop) { event in
+            if let data = try? JSONEncoder().encode(event) { FileHandle.standardError.write(data + [10]) }
+        }
+        print(summary)
+        return
+    }
+    if args[0] == "projection" {
+        let values = try EngineValidation.projection(directory: dir, name: args[2])
+        print(String(decoding: try JSONEncoder().encode(values), as: UTF8.self))
+        return
+    }
+    let tokenizer = try QwenTokenizer(directory:dir)
+    switch args[0] {
+    case "tokenize": print(try String(decoding:JSONEncoder().encode(tokenizer.encode(args[2])),as:UTF8.self))
+    case "chat-tokens": print(try String(decoding:JSONEncoder().encode(tokenizer.chatPrompt(args[2])),as:UTF8.self))
+    case "logits", "generate", "trace", "continuation":
+        let decoder = try QwenDecoder(directory:dir)
+        let tracing = args[0] == "trace"
+        if tracing && args.count != 4 { throw EngineError(usage) }
+        let ids: [Int]
+        if args[0] != "generate" {
+            ids = try JSONDecoder().decode([Int].self,from:Data(args[2].utf8))
+        } else { ids = try tokenizer.chatPrompt(args[2],effort:"off") }
+        guard !ids.isEmpty else { throw EngineError("Empty input") }
+        var logits = [Float]()
+        var trace = Data()
+        for (i,id) in ids.enumerated() {
+            let last = i == ids.count-1
+            if tracing && last {
+                logits = try decoder.step(id) { _, row in row.withUnsafeBytes { trace.append(contentsOf:$0) } }
+            } else { logits = try decoder.step(id,logits:last) }
+        }
+        if tracing {
+            try trace.write(to:URL(fileURLWithPath:args[3]+".layers.f32"),options:.atomic)
+            try logits.withUnsafeBytes { try Data($0).write(to:URL(fileURLWithPath:args[3]+".logits.f32"),options:.atomic) }
+            return
+        }
+        if args[0] == "logits" {
+            for i in logits.indices.sorted(by:{logits[$0] > logits[$1]}).prefix(10) { print("\(i)\t\(logits[i])") }
+        } else {
+            let limit = args.count > 3 ? Int(args[3]) ?? 128 : 128
+            var answer = [Int]()
+            for _ in 0..<max(0,limit) {
+                guard let id = logits.indices.max(by:{logits[$0] < logits[$1]}) else { throw EngineError("Missing logits") }
+                if id == 248046 || id == 248044 { break }
+                answer.append(id)
+                logits = try decoder.step(id)
+            }
+            if args[0] == "continuation" { print(String(decoding:try JSONEncoder().encode(answer),as:UTF8.self)) }
+            else { print(tokenizer.decode(answer)) }
+        }
+    default: throw EngineError("Unknown command \(args[0])")
+    }
+}
+do { try main() } catch {
+    FileHandle.standardError.write(Data("qwen-agent: \(error.localizedDescription)\n".utf8))
+    exit(1)
+}
+
