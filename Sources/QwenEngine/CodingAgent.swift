@@ -127,7 +127,9 @@ enum AgentTools {
             var inputReceipt = ""
             if call.name == "build" { result = try workspace.build() }
             else {
-                let argv = try JSONDecoder().decode([String].self, from: Data((args["arguments"] ?? "[]").utf8))
+                guard let argv = try? JSONDecoder().decode([String].self, from: Data((args["arguments"] ?? "[]").utf8)) else {
+                    throw EngineError("\(call.name) expects arguments to be a JSON array of command-line strings. Omit arguments for an empty list. Put standard input text in stdin.")
+                }
                 if call.name == "run_command" { result = try workspace.utility(args["command"]!,arguments:argv,input:args["stdin"] ?? "") }
                 else {
                     guard let status = UInt8(args["expected_exit"] ?? "0") else {

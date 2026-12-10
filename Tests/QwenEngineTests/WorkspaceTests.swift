@@ -176,6 +176,24 @@ private func withWorkspace(_ body: (CodingWorkspace) throws -> Void) throws {
     }
 }
 
+@Test func reportsWhichToolParameterContainsInvalidArguments() throws {
+    try withWorkspace { ws in
+        for name in ["run_program", "run_command"] {
+            var parameters = ["arguments":#"[{"room":"A"}]"#]
+            if name == "run_command" { parameters["command"] = "ls" }
+            let call = ToolCall(name:name, arguments:parameters)
+            do {
+                _ = try AgentTools.execute(call,in:ws)
+                Issue.record("Expected rejection of an object in the argument list")
+            } catch let error as EngineError {
+                #expect(error.localizedDescription.contains(name))
+                #expect(error.localizedDescription.contains("array of command-line strings"))
+                #expect(error.localizedDescription.contains("stdin"))
+            }
+        }
+    }
+}
+
 @Test func swiftFoundationCanAtomicallySaveInWorkspace() throws {
     try withWorkspace { ws in
         try ws.write("main.swift",content:#"""
