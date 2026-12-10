@@ -10,7 +10,7 @@ let package = Package(
         .executable(name: "LocalCodingAgent", targets: ["AgentDesktop"]),
     ],
     targets: [
-        .target(name: "QwenEngine", resources: [.copy("Shaders"), .copy("model-manifest.json")]),
+        .target(name: "QwenEngine", resources: [.copy("Shaders"), .copy("model-manifest.json"), .copy("swift-successors.json")]),
         .executableTarget(name: "AgentCLI", dependencies: ["QwenEngine"]),
         .executableTarget(name: "AgentDesktop", dependencies: ["QwenEngine"]),
         .testTarget(name: "QwenEngineTests", dependencies: ["QwenEngine"]),

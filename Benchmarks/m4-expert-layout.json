@@ -1,0 +1,795 @@
+{
+  "base_commit": "13ee5d5",
+  "machine": "10-core GPU M4 Air, 32 GiB unified, Xcode open, Safari closed. Shared memory rating 120 decimal GB/s.",
+  "model": "Qwen4-35B-A3B-oQ4e-mtp; all 40 target layers on GPU and mapped experts. Capacity 32768.",
+  "separation": "The signed product includes the additional MTP candidates from independent Swift sources. The Q4 layer layout prototype uses the previous native MTP candidate policy and runs independently. Timing compares one confirmed stream, excluding prompt reading and tools. The signed task time includes the tools and external grading.",
+  "reference_transcript_sha256": "8d77c884d27a0c9602ba76a09b50313515977d1a4a34dbf45c94c146cbc3f9af",
+  "proposal_resource": {
+    "anchors": 4096,
+    "successors": 104420,
+    "max_per_anchor": 64,
+    "bytes": 546969,
+    "sha256": "fdda9f1458c351cefd7b397d52652a39c810b240231df58d5ef0671fc79376a3",
+    "generator": "Scripts/build-draft-successors.py",
+    "crossover": "Benchmarks/m4-target-profile.json",
+    "final_target": "Full 248320-ID target distribution and same target sampler. Corpus suggestions affect only the draft."
+  },
+  "signed_app": {
+    "task": "tasks",
+    "entry": "desktop",
+    "passed": true,
+    "agent_executable_sha256": "ec5850f22a2dcb3b74f2ed154d8f0d447a6c7ff5630e1a882251a5d5ad65600c",
+    "context_tokens": 32768,
+    "generation_mode": "verified",
+    "expert_weight_mode": "mapped",
+    "elapsed_seconds": 191.07,
+    "tool_calls": 20,
+    "replayed_seed": "14297437102453526376",
+    "path": ".runs/dispatch-3ca35c6/desktop-frequency/20261210T204821.275956Z/trials.jsonl",
+    "host": {
+      "samples": 195,
+      "min_memory_free_indicator_percent": 20,
+      "peak_pressure_level": 1,
+      "peak_thermal_state": 1,
+      "swapouts": 0,
+      "peak_compressor_GiB": 2.46331787109375,
+      "xcode_present_all": true,
+      "safari_absent_all": true
+    },
+    "inference": {
+      "inputTokens": 1897,
+      "generatedTokens": 2607,
+      "prefillTokensPerSecond": 44.99408244531804,
+      "peakContextTokens": 4504,
+      "metalAllocatedBytes": 21960278016,
+      "contextRefreshes": 0,
+      "verification": {
+        "acceptedTokens": 1758,
+        "proposedTokens": 2950,
+        "rounds": 835
+      }
+    },
+    "bands": {
+      "full_decode": {
+        "confirmed_tokens": 2607,
+        "decode_seconds": 95.92470900085755,
+        "confirmed_tokens_per_second": 27.17756485429311,
+        "gpu_command_ms_per_confirmed_token": 30.549490027374627,
+        "gpu_command_time_fraction": 0.8302607464845545,
+        "evaluated_target_positions": 3311,
+        "target_batches_by_width": {
+          "1": 42,
+          "2": 253,
+          "3": 650,
+          "4": 32,
+          "5": 137
+        },
+        "gpu_dram_GB_per_confirmed_token": 1.8720791996438755,
+        "gpu_dram_GB_per_second": 50.878553860694566,
+        "system_dram_GB_per_second": 54.3346826450539,
+        "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 93.60395998219377,
+        "target_budget": {
+          "wall_ms_per_confirmed_token": 20.0,
+          "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+          "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.7800329998516147,
+          "minimum_fraction_of_gpu_command_time_to_remove": 0.3453245870199959,
+          "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 44.41819693031083
+        },
+        "gpu_reported_state_fraction": {
+          "OFF": 0.09695679659641242,
+          "P1": 0.0032981745374791997,
+          "P10": 0.0,
+          "P11": 0.11532319743842162,
+          "P12": 0.0,
+          "P13": 0.09174995882512871,
+          "P14": 0.0,
+          "P15": 0.4229534732767429,
+          "P2": 0.0,
+          "P3": 0.0,
+          "P4": 0.0,
+          "P5": 0.00879440131415744,
+          "P6": 0.0,
+          "P7": 0.08053337580796341,
+          "P8": 0.0,
+          "P9": 0.18039062220369434
+        }
+      },
+      "after_half_decode_time": {
+        "confirmed_tokens": 1154,
+        "decode_seconds": 47.93689300058759,
+        "confirmed_tokens_per_second": 24.0733165577889,
+        "gpu_command_ms_per_confirmed_token": 34.59373956532165,
+        "gpu_command_time_fraction": 0.8327860434736947,
+        "evaluated_target_positions": 1506,
+        "target_batches_by_width": {
+          "1": 25,
+          "2": 144,
+          "3": 291,
+          "4": 15,
+          "5": 52
+        },
+        "gpu_dram_GB_per_confirmed_token": 1.9672819365980811,
+        "gpu_dram_GB_per_second": 47.359000818145596,
+        "system_dram_GB_per_second": 50.85661679477575,
+        "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 98.36409682990406,
+        "target_budget": {
+          "wall_ms_per_confirmed_token": 20.0,
+          "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+          "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8197008069158671,
+          "minimum_fraction_of_gpu_command_time_to_remove": 0.4218607108885992,
+          "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 40.30863715916383
+        },
+        "gpu_reported_state_fraction": {
+          "OFF": 0.09431395754882552,
+          "P1": 0.003151652175108841,
+          "P10": 0.0,
+          "P11": 0.20998837847119342,
+          "P12": 0.0,
+          "P13": 0.09776871556019792,
+          "P14": 0.0,
+          "P15": 0.05992575030321476,
+          "P2": 0.0,
+          "P3": 0.0,
+          "P4": 0.0,
+          "P5": 0.01759896623783005,
+          "P6": 0.0,
+          "P7": 0.16095133290383443,
+          "P8": 0.0,
+          "P9": 0.356301246799795
+        }
+      }
+    }
+  },
+  "layout": {
+    "description": "Each target layer has 288 MiB of gate/up tiles and 144 MiB of down tiles. The prototype references the packed tensors instead of mapping the original expert planes to Metal. It sorts a single-token route when necessary. All other checkpoint tensors are unchanged. Source checkpoints remain mapped to host virtual memory. In the mixed configuration twenty even-numbered layers come from read-only file-backed Metal buffers and twenty from shared allocated buffers. Physical DRAM residency and shader occupancy are unmeasured.",
+    "microbenchmark": "Benchmarks/m4-target-profile.json",
+    "transient_backing_files_bytes": 9059696640,
+    "first_128_with_shared_buffers": [
+      {
+        "layers": 8,
+        "raw_prefix": ".runs/metal-83ef6ec/layout-ramp-3ca-8",
+        "host": {
+          "samples": 40,
+          "min_memory_free_indicator_percent": 18,
+          "peak_pressure_level": 1,
+          "peak_thermal_state": 0,
+          "swapouts": 0,
+          "peak_compressor_GiB": 4.0446929931640625,
+          "xcode_present_all": true,
+          "safari_absent_all": true
+        },
+        "verified": true,
+        "input": 1168,
+        "metal_bytes": 21958901760,
+        "packed_buffers": 16,
+        "file_backed_packed_buffers": 0,
+        "full": {
+          "confirmed_tokens": 128,
+          "decode_seconds": 4.417471541528357,
+          "confirmed_tokens_per_second": 28.975851637453797,
+          "gpu_command_ms_per_confirmed_token": 29.727181641646894,
+          "gpu_command_time_fraction": 0.8613704048480006,
+          "evaluated_target_positions": 173,
+          "target_batches_by_width": {
+            "1": 2,
+            "2": 29,
+            "3": 32,
+            "4": 3,
+            "5": 1
+          },
+          "gpu_dram_GB_per_confirmed_token": 2.09411987400395,
+          "gpu_dram_GB_per_second": 60.6789067801819,
+          "system_dram_GB_per_second": 62.97522247197602,
+          "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 104.70599370019751,
+          "target_budget": {
+            "wall_ms_per_confirmed_token": 20.0,
+            "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+            "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8725499475016459,
+            "minimum_fraction_of_gpu_command_time_to_remove": 0.3272150639406529,
+            "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 48.38019450184622
+          },
+          "gpu_reported_state_fraction": {
+            "OFF": 0.07347925071825112,
+            "P1": 0.0031522537369421838,
+            "P10": 0.0,
+            "P11": 0.0,
+            "P12": 0.0,
+            "P13": 0.0008207425961228414,
+            "P14": 0.0,
+            "P15": 0.9225477529486839,
+            "P2": 0.0,
+            "P3": 0.0,
+            "P4": 0.0,
+            "P5": 0.0,
+            "P6": 0.0,
+            "P7": 0.0,
+            "P8": 0.0,
+            "P9": 0.0
+          }
+        },
+        "after_half": {
+          "confirmed_tokens": 68,
+          "decode_seconds": 2.1548225832520984,
+          "confirmed_tokens_per_second": 31.55712239537286,
+          "gpu_command_ms_per_confirmed_token": 27.976063725980246,
+          "gpu_command_time_fraction": 0.8828440671415095,
+          "evaluated_target_positions": 88,
+          "target_batches_by_width": {
+            "2": 15,
+            "3": 15,
+            "4": 2,
+            "5": 1
+          },
+          "gpu_dram_GB_per_confirmed_token": 1.9553650733908565,
+          "gpu_dram_GB_per_second": 61.705694948632505,
+          "system_dram_GB_per_second": 64.11109290035648,
+          "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 97.76825366954283,
+          "target_budget": {
+            "wall_ms_per_confirmed_token": 20.0,
+            "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+            "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8147354472461901,
+            "minimum_fraction_of_gpu_command_time_to_remove": 0.2851031440342765,
+            "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 49.191756386299495
+          },
+          "gpu_reported_state_fraction": {
+            "OFF": 0.05746820890247183,
+            "P1": 0.003026562287305934,
+            "P10": 0.0,
+            "P11": 0.0,
+            "P12": 0.0,
+            "P13": 0.0007625449622483517,
+            "P14": 0.0,
+            "P15": 0.9387426838479739,
+            "P2": 0.0,
+            "P3": 0.0,
+            "P4": 0.0,
+            "P5": 0.0,
+            "P6": 0.0,
+            "P7": 0.0,
+            "P8": 0.0,
+            "P9": 0.0
+          }
+        }
+      },
+      {
+        "layers": 14,
+        "raw_prefix": ".runs/metal-83ef6ec/layout-ramp-3ca-14",
+        "host": {
+          "samples": 43,
+          "min_memory_free_indicator_percent": 18,
+          "peak_pressure_level": 1,
+          "peak_thermal_state": 0,
+          "swapouts": 0,
+          "peak_compressor_GiB": 6.221923828125,
+          "xcode_present_all": true,
+          "safari_absent_all": true
+        },
+        "verified": true,
+        "input": 1168,
+        "metal_bytes": 21958017024,
+        "packed_buffers": 28,
+        "file_backed_packed_buffers": 0,
+        "full": {
+          "confirmed_tokens": 128,
+          "decode_seconds": 4.642085208237404,
+          "confirmed_tokens_per_second": 27.573815270099598,
+          "gpu_command_ms_per_confirmed_token": 29.52160058566733,
+          "gpu_command_time_fraction": 0.814023161026855,
+          "evaluated_target_positions": 173,
+          "target_batches_by_width": {
+            "1": 2,
+            "2": 29,
+            "3": 32,
+            "4": 3,
+            "5": 1
+          },
+          "gpu_dram_GB_per_confirmed_token": 2.0972758432514875,
+          "gpu_dram_GB_per_second": 57.829896672258876,
+          "system_dram_GB_per_second": 60.265062792500885,
+          "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 104.86379216257437,
+          "target_budget": {
+            "wall_ms_per_confirmed_token": 20.0,
+            "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+            "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8738649346881198,
+            "minimum_fraction_of_gpu_command_time_to_remove": 0.32252995761652725,
+            "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 48.726078849129905
+          },
+          "gpu_reported_state_fraction": {
+            "OFF": 0.11555407330601937,
+            "P1": 0.003592285327734966,
+            "P10": 0.0,
+            "P11": 0.0,
+            "P12": 0.0,
+            "P13": 0.0011884169405921635,
+            "P14": 0.0,
+            "P15": 0.8796652244256535,
+            "P2": 0.0,
+            "P3": 0.0,
+            "P4": 0.0,
+            "P5": 0.0,
+            "P6": 0.0,
+            "P7": 0.0,
+            "P8": 0.0,
+            "P9": 0.0
+          }
+        },
+        "after_half": {
+          "confirmed_tokens": 68,
+          "decode_seconds": 2.268685749906581,
+          "confirmed_tokens_per_second": 29.97330062253006,
+          "gpu_command_ms_per_confirmed_token": 27.837419727909626,
+          "gpu_command_time_fraction": 0.8343793500601842,
+          "evaluated_target_positions": 88,
+          "target_batches_by_width": {
+            "2": 15,
+            "3": 15,
+            "4": 2,
+            "5": 1
+          },
+          "gpu_dram_GB_per_confirmed_token": 1.9700828024195156,
+          "gpu_dram_GB_per_second": 59.049884088196634,
+          "system_dram_GB_per_second": 61.6095950710998,
+          "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 98.50414012097578,
+          "target_budget": {
+            "wall_ms_per_confirmed_token": 20.0,
+            "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+            "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8208678343414647,
+            "minimum_fraction_of_gpu_command_time_to_remove": 0.2815426071997569,
+            "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 49.44739376733028
+          },
+          "gpu_reported_state_fraction": {
+            "OFF": 0.10286768990055888,
+            "P1": 0.0032931344273321897,
+            "P10": 0.0,
+            "P11": 0.0,
+            "P12": 0.0,
+            "P13": 0.0007523931674562031,
+            "P14": 0.0,
+            "P15": 0.8930867825046527,
+            "P2": 0.0,
+            "P3": 0.0,
+            "P4": 0.0,
+            "P5": 0.0,
+            "P6": 0.0,
+            "P7": 0.0,
+            "P8": 0.0,
+            "P9": 0.0
+          }
+        }
+      },
+      {
+        "layers": 20,
+        "raw_prefix": ".runs/metal-83ef6ec/layout-ramp-3ca-20",
+        "host": {
+          "samples": 47,
+          "min_memory_free_indicator_percent": 18,
+          "peak_pressure_level": 1,
+          "peak_thermal_state": 0,
+          "swapouts": 0,
+          "peak_compressor_GiB": 8.874359130859375,
+          "xcode_present_all": true,
+          "safari_absent_all": true
+        },
+        "verified": true,
+        "input": 1168,
+        "metal_bytes": 21957132288,
+        "packed_buffers": 40,
+        "file_backed_packed_buffers": 0,
+        "full": {
+          "confirmed_tokens": 128,
+          "decode_seconds": 4.71575679173111,
+          "confirmed_tokens_per_second": 27.143045252978876,
+          "gpu_command_ms_per_confirmed_token": 29.444740881899634,
+          "gpu_command_time_fraction": 0.7992199342196389,
+          "evaluated_target_positions": 173,
+          "target_batches_by_width": {
+            "1": 2,
+            "2": 29,
+            "3": 32,
+            "4": 3,
+            "5": 1
+          },
+          "gpu_dram_GB_per_confirmed_token": 2.110461892746288,
+          "gpu_dram_GB_per_second": 57.28436265949995,
+          "system_dram_GB_per_second": 60.70708502509689,
+          "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 105.5230946373144,
+          "target_budget": {
+            "wall_ms_per_confirmed_token": 20.0,
+            "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+            "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.87935912197762,
+            "minimum_fraction_of_gpu_command_time_to_remove": 0.32076155534129813,
+            "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 48.850564571198504
+          },
+          "gpu_reported_state_fraction": {
+            "OFF": 0.12532024983489395,
+            "P1": 0.003542631800801799,
+            "P10": 0.0,
+            "P11": 0.0,
+            "P12": 0.0,
+            "P13": 0.0020943715457302217,
+            "P14": 0.0,
+            "P15": 0.869042746818574,
+            "P2": 0.0,
+            "P3": 0.0,
+            "P4": 0.0,
+            "P5": 0.0,
+            "P6": 0.0,
+            "P7": 0.0,
+            "P8": 0.0,
+            "P9": 0.0
+          }
+        },
+        "after_half": {
+          "confirmed_tokens": 68,
+          "decode_seconds": 2.3239912500430364,
+          "confirmed_tokens_per_second": 29.260006894923013,
+          "gpu_command_ms_per_confirmed_token": 27.757541048391857,
+          "gpu_command_time_fraction": 0.8121858424620544,
+          "evaluated_target_positions": 88,
+          "target_batches_by_width": {
+            "2": 15,
+            "3": 15,
+            "4": 2,
+            "5": 1
+          },
+          "gpu_dram_GB_per_confirmed_token": 1.9773340032836284,
+          "gpu_dram_GB_per_second": 57.8568065696447,
+          "system_dram_GB_per_second": 62.13507359563733,
+          "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 98.86670016418142,
+          "target_budget": {
+            "wall_ms_per_confirmed_token": 20.0,
+            "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+            "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8238891680348451,
+            "minimum_fraction_of_gpu_command_time_to_remove": 0.2794750815595495,
+            "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 49.592043222948284
+          },
+          "gpu_reported_state_fraction": {
+            "OFF": 0.12024504257255392,
+            "P1": 0.003078932438250831,
+            "P10": 0.0,
+            "P11": 0.0,
+            "P12": 0.0,
+            "P13": 0.0031675677241565954,
+            "P14": 0.0,
+            "P15": 0.8735084572650387,
+            "P2": 0.0,
+            "P3": 0.0,
+            "P4": 0.0,
+            "P5": 0.0,
+            "P6": 0.0,
+            "P7": 0.0,
+            "P8": 0.0,
+            "P9": 0.0
+          }
+        }
+      },
+      {
+        "layers": 40,
+        "raw_prefix": ".runs/metal-83ef6ec/layout-ramp-3ca-40",
+        "host": {
+          "samples": 27,
+          "min_memory_free_indicator_percent": 46,
+          "peak_pressure_level": 2,
+          "peak_thermal_state": 0,
+          "swapouts": 0,
+          "peak_compressor_GiB": 14.707427978515625,
+          "xcode_present_all": true,
+          "safari_absent_all": true
+        },
+        "verified": false
+      }
+    ],
+    "first_128_mixed": {
+      "raw_prefix": ".runs/metal-83ef6ec/layout-file-3ca-first",
+      "host": {
+        "samples": 40,
+        "min_memory_free_indicator_percent": 19,
+        "peak_pressure_level": 1,
+        "peak_thermal_state": 0,
+        "swapouts": 0,
+        "peak_compressor_GiB": 10.920257568359375,
+        "xcode_present_all": true,
+        "safari_absent_all": true
+      },
+      "verified": true,
+      "input": 1168,
+      "metal_bytes": 21954183168,
+      "packed_buffers": 80,
+      "file_backed_packed_buffers": 40,
+      "full": {
+        "confirmed_tokens": 128,
+        "decode_seconds": 4.559027833369328,
+        "confirmed_tokens_per_second": 28.07616111994697,
+        "gpu_command_ms_per_confirmed_token": 28.379677734847064,
+        "gpu_command_time_fraction": 0.7967924046157379,
+        "evaluated_target_positions": 173,
+        "target_batches_by_width": {
+          "1": 2,
+          "2": 29,
+          "3": 32,
+          "4": 3,
+          "5": 1
+        },
+        "gpu_dram_GB_per_confirmed_token": 2.102930707770506,
+        "gpu_dram_GB_per_second": 59.04222137544885,
+        "system_dram_GB_per_second": 62.53702150456733,
+        "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 105.1465353885253,
+        "target_budget": {
+          "wall_ms_per_confirmed_token": 20.0,
+          "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+          "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8762211282377109,
+          "minimum_fraction_of_gpu_command_time_to_remove": 0.2952703625861741,
+          "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 50.714800190275106
+        },
+        "gpu_reported_state_fraction": {
+          "OFF": 0.1278822824852959,
+          "P1": 0.003824034005919676,
+          "P10": 0.0,
+          "P11": 0.0,
+          "P12": 0.0,
+          "P13": 0.0045817035068215035,
+          "P14": 0.0,
+          "P15": 0.8637119800019629,
+          "P2": 0.0,
+          "P3": 0.0,
+          "P4": 0.0,
+          "P5": 0.0,
+          "P6": 0.0,
+          "P7": 0.0,
+          "P8": 0.0,
+          "P9": 0.0
+        }
+      },
+      "after_half": {
+        "confirmed_tokens": 68,
+        "decode_seconds": 2.221194333367748,
+        "confirmed_tokens_per_second": 30.614160579501938,
+        "gpu_command_ms_per_confirmed_token": 26.683899513206114,
+        "gpu_command_time_fraction": 0.8169051845845856,
+        "evaluated_target_positions": 88,
+        "target_batches_by_width": {
+          "2": 15,
+          "3": 15,
+          "4": 2,
+          "5": 1
+        },
+        "gpu_dram_GB_per_confirmed_token": 1.971468015906404,
+        "gpu_dram_GB_per_second": 60.35483841631073,
+        "system_dram_GB_per_second": 63.43679972114268,
+        "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 98.5734007953202,
+        "target_budget": {
+          "wall_ms_per_confirmed_token": 20.0,
+          "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+          "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8214450066276681,
+          "minimum_fraction_of_gpu_command_time_to_remove": 0.2504843607995971,
+          "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 51.609621496759445
+        },
+        "gpu_reported_state_fraction": {
+          "OFF": 0.11564082880108931,
+          "P1": 0.0034494905873340047,
+          "P10": 0.0,
+          "P11": 0.0,
+          "P12": 0.0,
+          "P13": 0.004546498265230929,
+          "P14": 0.0,
+          "P15": 0.8763631823463458,
+          "P2": 0.0,
+          "P3": 0.0,
+          "P4": 0.0,
+          "P5": 0.0,
+          "P6": 0.0,
+          "P7": 0.0,
+          "P8": 0.0,
+          "P9": 0.0
+        }
+      }
+    }
+  },
+  "product_tests": {
+    "swift_release_summary": "\u2714 Test run with 34 tests in 0 suites passed after 138.928 seconds.",
+    "skipped": [
+      "\u279c Test stagedLongContextCapacity() skipped.",
+      "\u279c Test genuineCodeRetrieval() skipped.",
+      "\u279c Test growingRealContext() skipped.",
+      "\u279c Test growingCacheOwnership() skipped.",
+      "\u279c Test compareExpertWeightExecution() skipped."
+    ],
+    "python": "5 passed"
+  },
+  "release_held_out": {
+    "prefix": 3587,
+    "verified_ids": 512,
+    "host": {
+      "samples": 158,
+      "min_memory_free_indicator_percent": 19,
+      "peak_pressure_level": 1,
+      "peak_thermal_state": 1,
+      "swapouts": 0,
+      "peak_compressor_GiB": 2.581207275390625,
+      "xcode_present_all": true,
+      "safari_absent_all": true
+    },
+    "full": {
+      "confirmed_tokens": 512,
+      "decode_seconds": 23.17080216636532,
+      "confirmed_tokens_per_second": 22.096774911971668,
+      "gpu_command_ms_per_confirmed_token": 38.19331079125732,
+      "gpu_command_time_fraction": 0.8439489916973916,
+      "evaluated_target_positions": 712,
+      "target_batches_by_width": {
+        "1": 12,
+        "2": 50,
+        "3": 167,
+        "4": 6,
+        "5": 15
+      },
+      "gpu_dram_GB_per_confirmed_token": 2.0764144103373305,
+      "gpu_dram_GB_per_second": 45.88206184919837,
+      "system_dram_GB_per_second": 48.657668830726436,
+      "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 103.82072051686653,
+      "target_budget": {
+        "wall_ms_per_confirmed_token": 20.0,
+        "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+        "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8651726709738876,
+        "minimum_fraction_of_gpu_command_time_to_remove": 0.47634809379819143,
+        "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 39.37959176901506
+      },
+      "gpu_reported_state_fraction": {
+        "OFF": 0.08972090417263957,
+        "P1": 0.002637706088331121,
+        "P10": 0.0,
+        "P11": 0.16746261553585762,
+        "P12": 0.0,
+        "P13": 0.04502650294371811,
+        "P14": 0.0,
+        "P15": 0.029813428845281854,
+        "P2": 0.0,
+        "P3": 0.00020163152752096907,
+        "P4": 0.0,
+        "P5": 0.05822550963273586,
+        "P6": 0.0,
+        "P7": 0.24160733295971304,
+        "P8": 0.0,
+        "P9": 0.3653043682942018
+      }
+    }
+  },
+  "dense_layout_microbenchmark": {
+    "method": "Two adjacent rows by 256 columns per tile. For Q8 each lane reads four aligned words. For Q6 each lane reads three words encoding two pairs of 24-bit words. Two BF16 affine coefficient pairs are stored for each group. Compare all 32-bit outputs of the original and reordered kernels, including unrounded vocabulary scores. Widths three and eight; five alternating passes, exclude first. CPU prepacking excluded. Variant 0=original, 1=tiled.",
+    "raw_prefix": ".runs/metal-83ef6ec/dense-layout-13ee5d5",
+    "rows": [
+      {
+        "projection": "delta-QKV",
+        "positions": 3,
+        "variant": 0,
+        "median_GPU_ms": 0.1772600098206567,
+        "GPU_dram_GB_s": 100.49932556830039,
+        "system_dram_GB_s": 102.17295847307074,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 24576
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 3,
+        "variant": 1,
+        "median_GPU_ms": 0.17799943032059673,
+        "GPU_dram_GB_s": 100.03102284840088,
+        "system_dram_GB_s": 101.65184245454921,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 24576
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 8,
+        "variant": 0,
+        "median_GPU_ms": 0.47908959959386266,
+        "GPU_dram_GB_s": 76.22943540710774,
+        "system_dram_GB_s": 78.93586571136473,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 65536
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 8,
+        "variant": 1,
+        "median_GPU_ms": 0.4765949707348227,
+        "GPU_dram_GB_s": 76.81501441996836,
+        "system_dram_GB_s": 80.44204450794128,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 65536
+      },
+      {
+        "projection": "delta-output",
+        "positions": 3,
+        "variant": 0,
+        "median_GPU_ms": 0.12216577147228236,
+        "GPU_dram_GB_s": 48.12130492981843,
+        "system_dram_GB_s": 50.5865568268502,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 6144
+      },
+      {
+        "projection": "delta-output",
+        "positions": 3,
+        "variant": 1,
+        "median_GPU_ms": 0.11165934245127573,
+        "GPU_dram_GB_s": 50.02201003586662,
+        "system_dram_GB_s": 51.971647528002,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 6144
+      },
+      {
+        "projection": "delta-output",
+        "positions": 8,
+        "variant": 0,
+        "median_GPU_ms": 0.28449487308535026,
+        "GPU_dram_GB_s": 45.00238250680808,
+        "system_dram_GB_s": 47.084094061492394,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-output",
+        "positions": 8,
+        "variant": 1,
+        "median_GPU_ms": 0.2905004883473339,
+        "GPU_dram_GB_s": 51.11689443042039,
+        "system_dram_GB_s": 52.54779646227234,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "head",
+        "positions": 3,
+        "variant": 0,
+        "median_GPU_ms": 6.704396701631291,
+        "GPU_dram_GB_s": 63.20446600485343,
+        "system_dram_GB_s": 66.67109203298945,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 744960
+      },
+      {
+        "projection": "head",
+        "positions": 3,
+        "variant": 1,
+        "median_GPU_ms": 5.051929687397205,
+        "GPU_dram_GB_s": 78.99092806453065,
+        "system_dram_GB_s": 81.44129710159618,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 744960
+      },
+      {
+        "projection": "head",
+        "positions": 8,
+        "variant": 0,
+        "median_GPU_ms": 17.69499218729228,
+        "GPU_dram_GB_s": 49.219050521392134,
+        "system_dram_GB_s": 51.03888382388251,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 1986560
+      },
+      {
+        "projection": "head",
+        "positions": 8,
+        "variant": 1,
+        "median_GPU_ms": 11.757315104356774,
+        "GPU_dram_GB_s": 71.84178162334874,
+        "system_dram_GB_s": 73.19925262579466,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 1986560
+      }
+    ]
+  }
+}

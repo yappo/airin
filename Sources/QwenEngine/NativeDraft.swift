@@ -7,18 +7,28 @@ final class NativeDraft {
   private let attention: AttentionState
   private let embeddings, inputHidden, outputHidden, lastHidden: Slice
   private let idsBuffer: Slice
+  private static let historyCapacity = 4096
+  static let maxSuccessors = 64
+  static let swiftSuccessors: [Int: [Int]] = {
+    guard let url = Bundle.module.url(forResource: "swift-successors", withExtension: "json"),
+          let data = try? Data(contentsOf: url),
+          let rows = try? JSONDecoder().decode([Int: [Int]].self, from: data),
+          rows.values.allSatisfy({ $0.count <= maxSuccessors && $0.allSatisfy { (0..<248044).contains($0) } })
+    else { return [:] }
+    return rows
+  }()
   private var ids = [Int](), known = Set<Int>(), replaceSlot = 256
   func remember(_ id: Int) {
     guard known.insert(id).inserted else { return }
     let slot: Int
-    if ids.count < 4096 {
+    if ids.count < Self.historyCapacity {
       slot = ids.count
       ids.append(id)
     } else {
       slot = replaceSlot
       known.remove(ids[slot])
       ids[slot] = id
-      replaceSlot = slot + 1 == 4096 ? 256 : slot + 1
+      replaceSlot = slot + 1 == Self.historyCapacity ? 256 : slot + 1
     }
     idsBuffer.pointer.assumingMemoryBound(to: UInt32.self)[slot] = UInt32(id)
   }
@@ -35,7 +45,7 @@ final class NativeDraft {
     inputHidden = try graph.allocate(16 * 8192)
     outputHidden = try graph.allocate(16 * 8192)
     lastHidden = try graph.allocate(8192)
-    idsBuffer = try graph.allocate(4096)
+    idsBuffer = try graph.allocate(Self.historyCapacity + Self.maxSuccessors)
     for id in 0..<256 { remember(id) }
   }
   func reset() {
@@ -79,11 +89,21 @@ final class NativeDraft {
     try graph.dispatch("inject_streams", [outputHidden, mlp, second!, outputHidden], [], n * 8192)
     graph.resetScratch()
     var result: Slice?
+    var candidateCount = ids.count
     if predict {
       let (r, _) = try graph.mix(
         "mtp.hyper_connection_mixer", streams: outputHidden.advanced((n - 1) * 8192 * 4),
         final: true)
-      result = try graph.draftVocabulary(r, ids:idsBuffer, count:ids.count)
+      // Transient successors follow the history in the same buffer. A rejected
+      // proposal must never enter the persistent history or evict a known ID.
+      let candidateIDs = idsBuffer.pointer.assumingMemoryBound(to: UInt32.self)
+      if let last = tokens.last, let successors = Self.swiftSuccessors[last] {
+        for id in successors where !known.contains(id) {
+          candidateIDs[candidateCount] = UInt32(id)
+          candidateCount += 1
+        }
+      }
+      result = try graph.draftVocabulary(r, ids: idsBuffer, count: candidateCount)
     }
     try graph.finish()
     if graph.measuresDecodeGPU {
@@ -93,7 +113,7 @@ final class NativeDraft {
     }
     count += n
     if let result {
-      return Array(UnsafeBufferPointer(start:result.pointer.assumingMemoryBound(to:Float.self),count:ids.count))
+      return Array(UnsafeBufferPointer(start:result.pointer.assumingMemoryBound(to:Float.self),count:candidateCount))
     }
     return nil
   }
@@ -142,8 +162,9 @@ final class NativeDraft {
       }
       // Draft probabilities only. The independent target sampler checks every proposal.
       var top = [(id: Int, score: Float)]()
+      let candidateIDs = idsBuffer.pointer.assumingMemoryBound(to: UInt32.self)
       for (index, score) in scores.enumerated() where score.isFinite {
-        let id = ids[index]
+        let id = Int(candidateIDs[index])
         if let last = top.last, top.count == 20,
           score < last.score || (score == last.score && id >= last.id)
         {
