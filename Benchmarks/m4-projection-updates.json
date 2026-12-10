@@ -218,6 +218,8 @@
         "decode_seconds": 135.62306129164062,
         "confirmed_tokens_per_second": 20.59384276833273,
         "gpu_command_time_fraction": 0.7500896045909973,
+        "gpu_command_ms_per_confirmed_token": 36.42300337188231,
+        "tokens_per_second_at_current_gpu_time_alone": 27.455176877917104,
         "gpu_intervals_missing": 0,
         "dram_GB_per_second": {
           "GFX DCS RD": 35.14446637458426,
@@ -259,6 +261,8 @@
         "decode_seconds": 67.75252329185605,
         "confirmed_tokens_per_second": 18.006709429029424,
         "gpu_command_time_fraction": 0.7750235986108912,
+        "gpu_command_ms_per_confirmed_token": 43.040823292313526,
+        "tokens_per_second_at_current_gpu_time_alone": 23.23375631568334,
         "gpu_intervals_missing": 0,
         "dram_GB_per_second": {
           "GFX DCS RD": 32.07675453848105,

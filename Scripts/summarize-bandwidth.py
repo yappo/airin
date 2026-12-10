@@ -48,6 +48,8 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
         if row.get("gpuSeconds") is None:
             missing += 1
         else:
+            if not math.isfinite(row["gpuSeconds"]) or row["gpuSeconds"] < 0:
+                raise ValueError("Invalid GPU command duration")
             gpu += row["gpuSeconds"]
         previous_end = end
     if not tokens:
@@ -59,6 +61,8 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
         "decode_seconds": seconds,
         "confirmed_tokens_per_second": tokens / seconds,
         "gpu_command_time_fraction": None if missing else gpu / seconds,
+        "gpu_command_ms_per_confirmed_token": None if missing else 1000 * gpu / tokens,
+        "tokens_per_second_at_current_gpu_time_alone": tokens / gpu if gpu > 0 and not missing else None,
         "gpu_intervals_missing": missing,
         "dram_GB_per_second": {key: total[key] / seconds / 1e9 for key in COUNTERS},
         "gpu_dram_GB_per_confirmed_token": gpu_bytes / 1e9 / tokens,
