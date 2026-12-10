@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 import json
 import math
 from pathlib import Path
+from statistics import mean, median
 
 COUNTERS = ("GFX DCS RD", "GFX DCS WR", "DCS RD", "DCS WR")
 
@@ -98,6 +99,7 @@ def decode_budget(tokens, gpu_bytes, target_tok_s, peak_gb_s, gpu_seconds, targe
 
 
 def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
+    windows = list(windows)
     times = [row["uptime"] for row in samples]
     if len(times) < 2 or any(a >= b for a, b in zip(times, times[1:])):
         raise ValueError("At least two strictly increasing AMC timestamps are required")
@@ -273,6 +275,25 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
                 b["system_bytes"], b["seconds"],
             )
     result["sampled_bandwidth_during_decode"] = sampled_bandwidth(samples, overlap_seconds, peak_gb_s, states)
+    # Device utilization is a gauge with its own sample time and an unspecified averaging period.
+    # Keep readings taken inside decode rounds, without filling gaps or interpolating percentages.
+    starts = [w["startUptime"] for w in windows]
+    readings = []
+    for row in samples:
+        if "system_gpu_device_utilization_percent" not in row:
+            continue
+        stamp = row["gpu_utilization_uptime"]
+        value = row["system_gpu_device_utilization_percent"]
+        if not math.isfinite(stamp) or not 0 <= value <= 100:
+            raise ValueError("Invalid GPU utilization reading")
+        i = bisect_right(starts, stamp) - 1
+        if i >= 0 and stamp < windows[i]["endUptime"]:
+            readings.append(value)
+    if readings:
+        result["system_gpu_device_utilization_percent"] = {
+            "samples": len(readings), "mean": mean(readings), "median": median(readings),
+            "min": min(readings), "max": max(readings),
+        }
     return result
 
 

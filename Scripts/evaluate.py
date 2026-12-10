@@ -140,6 +140,40 @@ def tool_metrics(workspace, started_at):
     return {"tool_calls":len(starts), "first_tool_seconds":round(min(starts.values())-started_at, 3),
             "tool_durations":durations}
 
+def pooled_decode(trials, interval):
+    measurements = [r["m4_gpu"][interval] for r in trials if r.get("m4_gpu", {}).get(interval)]
+    if not measurements:
+        return None
+    seconds = sum(m["decode_seconds"] for m in measurements)
+    tokens = sum(m["confirmed_tokens"] for m in measurements)
+    if seconds <= 0 or tokens <= 0:
+        return None
+    gpu_gb = sum(m["gpu_dram_GB_per_second"] * m["decode_seconds"] for m in measurements)
+    system_gb = sum(m["system_dram_GB_per_second"] * m["decode_seconds"] for m in measurements)
+    result = {
+        "measured_trials": len(measurements), "confirmed_tokens": tokens, "decode_seconds": seconds,
+        "confirmed_tokens_per_second": tokens / seconds, "gpu_dram_GB_per_confirmed_token": gpu_gb / tokens,
+        "gpu_dram_GB_per_second": gpu_gb / seconds, "system_dram_GB_per_second": system_gb / seconds,
+    }
+    peaks = {m.get("rated_shared_memory_GB_per_second") for m in measurements}
+    peak = next(iter(peaks)) if len(peaks) == 1 else None
+    if peak and peak > 0:
+        result["gpu_dram_fraction_of_rated_bandwidth"] = gpu_gb / (seconds * peak)
+        result["system_dram_fraction_of_rated_bandwidth"] = system_gb / (seconds * peak)
+    if all(m.get("gpu_command_time_fraction") is not None for m in measurements):
+        result["gpu_command_time_fraction"] = sum(
+            m["gpu_command_time_fraction"] * m["decode_seconds"] for m in measurements
+        ) / seconds
+    device = [m["system_gpu_device_utilization_percent"] for m in measurements if m.get("system_gpu_device_utilization_percent")]
+    if device:
+        count = sum(d["samples"] for d in device)
+        result["system_gpu_device_utilization_percent"] = {
+            "samples": count, "measured_trials": len(device),
+            "mean": sum(d["mean"] * d["samples"] for d in device) / count,
+        }
+    return result
+
+
 def summarize(results, root):
     summary = {}
     for task in dict.fromkeys(r["task"] for r in results):
@@ -153,6 +187,9 @@ def summarize(results, root):
             "slowest_trial_seconds":max(r["elapsed_seconds"] for r in trials),
             "total_seconds":round(sum(r["elapsed_seconds"] for r in trials), 2),
         }
+        if any("m4_gpu" in r or "m4_gpu_error" in r for r in trials):
+            summary[task]["m4_gpu"] = {interval: pooled_decode(trials, interval)
+                                       for interval in ("full_decode", "after_half_decode_time")}
     (root/"summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2)+"\n")
     print(json.dumps(summary, ensure_ascii=False), flush=True)
     return all(row["accepted"] for row in summary.values())
@@ -189,7 +226,7 @@ def default_m4_monitor(output):
     # Build once per series, outside all timed intervals. Keeping the executable
     # with its recordings also identifies exactly which counter reader was used.
     monitor = (output / "monitor-bandwidth").resolve()
-    subprocess.run(["xcrun", "clang", "-O2", "-fobjc-arc", "-framework", "Foundation", "-lIOReport",
+    subprocess.run(["xcrun", "clang", "-O2", "-fobjc-arc", "-framework", "Foundation", "-framework", "IOKit", "-lIOReport",
                     Path(__file__).with_name("monitor-bandwidth.m"), "-o", monitor], check=True)
     return monitor
 

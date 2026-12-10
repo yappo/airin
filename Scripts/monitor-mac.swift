@@ -2,6 +2,7 @@
 import AppKit
 import Darwin
 import Foundation
+import IOKit.ps
 
 guard CommandLine.arguments.count == 3,
       let duration = Int(CommandLine.arguments[1]), duration > 0,
@@ -11,16 +12,34 @@ guard CommandLine.arguments.count == 3,
 }
 let start = ProcessInfo.processInfo.systemUptime
 let host = mach_host_self()
+let gpu = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AGXAccelerator"))
+defer { if gpu != IO_OBJECT_NULL { IOObjectRelease(gpu) } }
 while true {
-    let elapsed = ProcessInfo.processInfo.systemUptime - start
+    let uptime = ProcessInfo.processInfo.systemUptime
+    let elapsed = uptime - start
     let agents = NSRunningApplication.runningApplications(withBundleIdentifier: "local.qwen.CodingAgent")
     var sample: [String: Any] = [
         "timestamp": Date().timeIntervalSince1970,
+        "uptime": uptime,
         "elapsed_seconds": elapsed,
         "thermal_state": ProcessInfo.processInfo.thermalState.rawValue,
+        "low_power_mode": ProcessInfo.processInfo.isLowPowerModeEnabled,
         "xcode_instances": NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dt.Xcode").count,
+        "safari_instances": NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").count,
         "agent_instances": agents.count
     ]
+    // The driver reports utilization for the whole device. It does not expose shader occupancy here.
+    if gpu != IO_OBJECT_NULL,
+       let statistics = IORegistryEntryCreateCFProperty(gpu, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0)?
+        .takeRetainedValue() as? [String: Any],
+       let utilization = statistics["Device Utilization %"] as? NSNumber,
+       (0...100).contains(utilization.doubleValue) {
+        sample["system_gpu_device_utilization_percent"] = utilization
+    }
+    if let sources = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+       let source = IOPSGetProvidingPowerSourceType(sources)?.takeUnretainedValue() {
+        sample["power_source"] = source as String
+    }
     if agents.count == 1, let pid = agents.first?.processIdentifier {
         var usage = rusage_info_v4()
         let status = withUnsafeMutableBytes(of: &usage) {
@@ -41,6 +60,10 @@ while true {
     if sysctlbyname("kern.memorystatus_vm_pressure_level", &pressure, &pressureBytes, nil, 0) == 0 {
         sample["system_memory_pressure_level"] = pressure
     }
+    var freeIndicator: Int32 = 0, indicatorBytes = MemoryLayout<Int32>.size
+    if sysctlbyname("kern.memorystatus_level", &freeIndicator, &indicatorBytes, nil, 0) == 0 {
+        sample["system_memory_free_percent"] = freeIndicator
+    }
     var memory = vm_statistics64_data_t()
     let words = MemoryLayout.size(ofValue: memory) / MemoryLayout<integer_t>.stride
     var count = mach_msg_type_number_t(words)
@@ -51,6 +74,7 @@ while true {
     }
     if status == KERN_SUCCESS {
         let pageBytes = UInt64(getpagesize())
+        sample["system_free_page_bytes"] = UInt64(memory.free_count) * pageBytes
         sample["system_wired_bytes"] = UInt64(memory.wire_count) * pageBytes
         sample["system_compressor_bytes"] = UInt64(memory.compressor_page_count) * pageBytes
         sample["system_file_backed_bytes"] = UInt64(memory.external_page_count) * pageBytes

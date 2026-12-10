@@ -1602,7 +1602,8 @@
         "system_dram_GB_s": 84.99188906871137,
         "measured_windows": 5,
         "max_BF16_mismatches": 0,
-        "compared": 49152
+        "compared": 49152,
+        "GPU_MB_per_sweep": 12.753710250645238
       },
       {
         "projection": "routed-down",
@@ -1613,7 +1614,8 @@
         "system_dram_GB_s": 92.30738725105671,
         "measured_windows": 5,
         "max_BF16_mismatches": 0,
-        "compared": 49152
+        "compared": 49152,
+        "GPU_MB_per_sweep": 11.467866099554913
       },
       {
         "projection": "routed-down",
@@ -1624,7 +1626,8 @@
         "system_dram_GB_s": 73.06141812746743,
         "measured_windows": 5,
         "max_BF16_mismatches": 0,
-        "compared": 131072
+        "compared": 131072,
+        "GPU_MB_per_sweep": 34.01362980721691
       },
       {
         "projection": "routed-down",
@@ -1635,7 +1638,8 @@
         "system_dram_GB_s": 92.52640387618986,
         "measured_windows": 5,
         "max_BF16_mismatches": 0,
-        "compared": 131072
+        "compared": 131072,
+        "GPU_MB_per_sweep": 32.57907328967011
       },
       {
         "projection": "routed-gate-and-up",
@@ -1646,7 +1650,8 @@
         "system_dram_GB_s": 78.35484487383272,
         "measured_windows": 5,
         "max_BF16_mismatches": 0,
-        "compared": 12288
+        "compared": 12288,
+        "GPU_MB_per_sweep": 24.612161944853714
       },
       {
         "projection": "routed-gate-and-up",
@@ -1657,7 +1662,8 @@
         "system_dram_GB_s": 97.25372549631928,
         "measured_windows": 5,
         "max_BF16_mismatches": 0,
-        "compared": 12288
+        "compared": 12288,
+        "GPU_MB_per_sweep": 23.31914524254162
       },
       {
         "projection": "routed-gate-and-up",
@@ -1668,7 +1674,8 @@
         "system_dram_GB_s": 66.66853859895377,
         "measured_windows": 5,
         "max_BF16_mismatches": 0,
-        "compared": 32768
+        "compared": 32768,
+        "GPU_MB_per_sweep": 66.985750074224
       },
       {
         "projection": "routed-gate-and-up",
@@ -1679,7 +1686,8 @@
         "system_dram_GB_s": 88.43796694454622,
         "measured_windows": 5,
         "max_BF16_mismatches": 0,
-        "compared": 32768
+        "compared": 32768,
+        "GPU_MB_per_sweep": 65.10898013137135
       }
     ]
   }

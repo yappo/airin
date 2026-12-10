@@ -6,9 +6,50 @@ script = Path(__file__).resolve().parents[1] / "Scripts" / "summarize-bandwidth.
 spec = importlib.util.spec_from_file_location("bandwidth", script)
 bandwidth = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bandwidth)
+eval_spec = importlib.util.spec_from_file_location("evaluate", script.with_name("evaluate.py"))
+evaluate = importlib.util.module_from_spec(eval_spec)
+eval_spec.loader.exec_module(evaluate)
 
 
 class SampledBandwidthTests(unittest.TestCase):
+    def test_device_gauge_uses_its_own_clock_and_excludes_gaps(self):
+        rows = []
+        for t, stamp, value in [(0, 0.01, 5), (1, 1.1, 80), (2, 2.00, 10),
+                                (3, 3.05, 100), (4, 4.05, 0), (5, 5.05, 2)]:
+            row = {key: t * 100 for key in bandwidth.COUNTERS}
+            row.update(uptime=t, gpu_utilization_uptime=stamp, system_gpu_device_utilization_percent=value)
+            rows.append(row)
+        windows = [dict(startUptime=1.1, endUptime=2, confirmedTokens=1),
+                   dict(startUptime=3, endUptime=3.1, confirmedTokens=1)]
+        result = bandwidth.summarize(rows, iter(windows))
+        self.assertEqual(result["system_gpu_device_utilization_percent"],
+                         dict(samples=2, mean=90, median=90, min=80, max=100))
+        absent = bandwidth.summarize(rows, [dict(startUptime=2.1, endUptime=2.9, confirmedTokens=1)])
+        self.assertNotIn("system_gpu_device_utilization_percent", absent)
+
+    def test_task_summary_weights_measured_trials_by_decode_time(self):
+        first = {"decode_seconds": 1, "confirmed_tokens": 10, "gpu_dram_GB_per_second": 40,
+                 "system_dram_GB_per_second": 48, "rated_shared_memory_GB_per_second": 120,
+                 "gpu_command_time_fraction": 0.9}
+        second = dict(first, decode_seconds=3, confirmed_tokens=36, gpu_dram_GB_per_second=80,
+                      system_dram_GB_per_second=88, gpu_command_time_fraction=0.7)
+        first["system_gpu_device_utilization_percent"] = dict(samples=1, mean=84)
+        second["system_gpu_device_utilization_percent"] = dict(samples=3, mean=96)
+        trials = [{"m4_gpu": {"full_decode": first, "after_half_decode_time": None}},
+                  {"m4_gpu": {"full_decode": second, "after_half_decode_time": second}},
+                  {"m4_gpu_error": "counter unavailable"}]
+        result = evaluate.pooled_decode(trials, "full_decode")
+        self.assertEqual(result["system_gpu_device_utilization_percent"],
+                         dict(samples=4, measured_trials=2, mean=93))
+        self.assertEqual(result["measured_trials"], 2)
+        self.assertEqual(result["confirmed_tokens_per_second"], 11.5)
+        self.assertEqual(result["gpu_dram_GB_per_second"], 70)
+        self.assertEqual(result["system_dram_GB_per_second"], 78)
+        self.assertAlmostEqual(result["gpu_dram_fraction_of_rated_bandwidth"], 70/120)
+        self.assertAlmostEqual(result["gpu_command_time_fraction"], 0.75)
+        self.assertEqual(evaluate.pooled_decode(trials, "after_half_decode_time")["measured_trials"], 1)
+        self.assertIsNone(evaluate.pooled_decode(trials[-1:], "full_decode"))
+
     def test_stage_times_follow_each_actual_batch_width(self):
         samples = [{"uptime": t, **{k: t for k in bandwidth.COUNTERS}} for t in (0, 1, 2)]
         first = {"startUptime": 0, "endUptime": 1, "confirmedTokens": 4, "proposedDraftTokens": 4,

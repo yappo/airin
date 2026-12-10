@@ -1,5 +1,6 @@
 // Build separately from the app. IOReport and its AMC channel names are private macOS interfaces.
 #import <Foundation/Foundation.h>
+#import <IOKit/IOKitLib.h>
 #import <errno.h>
 #import <inttypes.h>
 #import <math.h>
@@ -84,6 +85,8 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
     }
     int status = 0;
     NSDictionary *last = nil;
+    io_service_t gpu = withStates ? IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AGXAccelerator")) : 0;
+    double nextUtilization = 0;
     for (long i = 0; i < count; i++) { @autoreleasepool {
         double start = NSProcessInfo.processInfo.systemUptime;
         NSDictionary *current = readCounters(sub, selected);
@@ -101,12 +104,24 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
         if (status) break;
         last = [row copy];
         row[@"uptime"] = @((start + finish) / 2);
+        if (gpu && finish >= nextUtilization) {
+            NSDictionary *stats = CFBridgingRelease(IORegistryEntryCreateCFProperty(
+                gpu, CFSTR("PerformanceStatistics"), kCFAllocatorDefault, 0));
+            NSNumber *utilization = stats[@"Device Utilization %"];
+            double sampled = NSProcessInfo.processInfo.systemUptime;
+            if ([utilization isKindOfClass:NSNumber.class] && utilization.doubleValue >= 0 && utilization.doubleValue <= 100) {
+                row[@"system_gpu_device_utilization_percent"] = utilization;
+                row[@"gpu_utilization_uptime"] = @((finish + sampled) / 2);
+            }
+            nextUtilization = sampled + 1;
+        }
         NSData *line = [NSJSONSerialization dataWithJSONObject:row options:0 error:NULL];
         if (!line || fwrite(line.bytes, 1, line.length, stdout) != line.length || putchar('\n') == EOF || fflush(stdout)) {
             status = 1; break;
         }
         if (i + 1 < count) [NSThread sleepForTimeInterval:interval / 1000.0];
     }}
+    if (gpu) IOObjectRelease(gpu);
     if (states) CFRelease(states);
     if (stateChannels) CFRelease(stateChannels);
     CFRelease(sub);
