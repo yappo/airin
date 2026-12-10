@@ -1551,6 +1551,133 @@
           "calls_per_window": 256
         }
       ]
+    },
+    "expert_Q4_unpack": {
+      "raw_prefix": ".runs/metal-83ef6ec/nibble-tiles-ef64605",
+      "windows": 70,
+      "host": {
+        "min_memory_free_percent": 82,
+        "pressure_levels": [
+          1
+        ],
+        "swapout_pages": 0,
+        "peak_thermal_state": 1,
+        "minimum_xcode_instances": 1,
+        "maximum_safari_instances": 0
+      },
+      "measurements": [
+        {
+          "projection": "routed-down",
+          "width": 8,
+          "mode": 0,
+          "compared_per_window": 131072,
+          "different_outputs": 0,
+          "median_gpu_ms_per_call": 0.57823,
+          "GPU_GB_s": 57.73,
+          "system_GB_s": 59.74,
+          "calls_per_window": 256
+        },
+        {
+          "projection": "routed-down",
+          "width": 8,
+          "mode": 1,
+          "compared_per_window": 131072,
+          "different_outputs": 0,
+          "median_gpu_ms_per_call": 0.48749,
+          "GPU_GB_s": 68.37,
+          "system_GB_s": 70.1,
+          "calls_per_window": 256
+        },
+        {
+          "projection": "routed-down",
+          "width": 8,
+          "mode": 2,
+          "compared_per_window": 131072,
+          "different_outputs": 0,
+          "median_gpu_ms_per_call": 0.54105,
+          "GPU_GB_s": 63.57,
+          "system_GB_s": 65.34,
+          "calls_per_window": 256
+        },
+        {
+          "projection": "routed-down",
+          "width": 8,
+          "mode": 3,
+          "compared_per_window": 131072,
+          "different_outputs": 0,
+          "median_gpu_ms_per_call": 0.5417,
+          "GPU_GB_s": 62.26,
+          "system_GB_s": 63.97,
+          "calls_per_window": 256
+        },
+        {
+          "projection": "routed-down",
+          "width": 8,
+          "mode": 4,
+          "compared_per_window": 131072,
+          "different_outputs": 0,
+          "median_gpu_ms_per_call": 0.58791,
+          "GPU_GB_s": 57.42,
+          "system_GB_s": 59.28,
+          "calls_per_window": 256
+        },
+        {
+          "projection": "routed-gate-and-up",
+          "width": 8,
+          "mode": 0,
+          "compared_per_window": 32768,
+          "different_outputs": 0,
+          "median_gpu_ms_per_call": 1.00592,
+          "GPU_GB_s": 65.05,
+          "system_GB_s": 66.9,
+          "calls_per_window": 256
+        },
+        {
+          "projection": "routed-gate-and-up",
+          "width": 8,
+          "mode": 1,
+          "compared_per_window": 32768,
+          "different_outputs": 0,
+          "median_gpu_ms_per_call": 0.9445,
+          "GPU_GB_s": 70.01,
+          "system_GB_s": 72.3,
+          "calls_per_window": 256
+        },
+        {
+          "projection": "routed-gate-and-up",
+          "width": 8,
+          "mode": 2,
+          "compared_per_window": 32768,
+          "different_outputs": 0,
+          "median_gpu_ms_per_call": 1.02423,
+          "GPU_GB_s": 64.72,
+          "system_GB_s": 66.83,
+          "calls_per_window": 256
+        },
+        {
+          "projection": "routed-gate-and-up",
+          "width": 8,
+          "mode": 3,
+          "compared_per_window": 32768,
+          "different_outputs": 0,
+          "median_gpu_ms_per_call": 0.92661,
+          "GPU_GB_s": 70.35,
+          "system_GB_s": 72.49,
+          "calls_per_window": 256
+        },
+        {
+          "projection": "routed-gate-and-up",
+          "width": 8,
+          "mode": 4,
+          "compared_per_window": 32768,
+          "different_outputs": 0,
+          "median_gpu_ms_per_call": 1.02472,
+          "GPU_GB_s": 64.16,
+          "system_GB_s": 66.31,
+          "calls_per_window": 256
+        }
+      ],
+      "method": "Eight real routed positions and original Q4 checkpoint. Mode 0 shifts out each nibble. Modes 1/2 use a fixed 256-entry table of half/float pairs for each packed weight byte. Mode 3 inserts two nibbles into FP16 mantissas, then exactly subtracts the power of two. Mode 4 casts vectors of masked unsigned bytes. All use the original eight FP32 FMAs and reductions. No additional activation tables or expanded weights."
     }
   },
   "generation": {
@@ -2446,5 +2573,342 @@
       "minimum_fraction_of_gpu_command_time_to_remove": 0.5108112953249551,
       "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 36.786871358722856
     }
+  },
+  "MTP_cache_update_experiment": {
+    "means": [
+      {
+        "mode": 0,
+        "confirmed": 512,
+        "positions": 713,
+        "rounds": 207,
+        "tok_s": 23.08507959108476,
+        "GPU_GB_s": 47.24498591560371,
+        "system_GB_s": 49.65592648135833,
+        "GPU_GB_per_token": 2.046559368755622,
+        "target_GPU_ms_per_position": 26.30774193561896,
+        "command_fraction": 0.9149994857763342,
+        "P15": 0.06060537263187089,
+        "MTP_history_GPU_ms_per_confirmed_token": 0.8312165532515792,
+        "MTP_proposal_GPU_ms_per_confirmed_token": 2.1691659347311543
+      },
+      {
+        "mode": 1,
+        "confirmed": 512,
+        "positions": 713,
+        "rounds": 207,
+        "tok_s": 23.206259315851977,
+        "GPU_GB_s": 46.99686701721861,
+        "system_GB_s": 49.465678050929256,
+        "GPU_GB_per_token": 2.025180636722244,
+        "target_GPU_ms_per_position": 26.430265894626643,
+        "command_fraction": 0.9100359273658059,
+        "P15": 0.00035710448941489193,
+        "MTP_history_GPU_ms_per_confirmed_token": 0.24671785473628915,
+        "MTP_proposal_GPU_ms_per_confirmed_token": 2.1621783857881383
+      }
+    ],
+    "runs": [
+      {
+        "tag": "0110",
+        "blocks": [
+          {
+            "end_id": 128,
+            "mode": 0,
+            "seconds": 5.018102000118233,
+            "confirmed": 128,
+            "rounds": 61,
+            "positions": 175,
+            "target_GPU_ms_per_position": 23.677748809568584,
+            "GPU_read_write_GB_s": 53.821304582620556,
+            "system_GB_s": 56.28490228138948,
+            "command_fraction": 0.8917531053433172,
+            "P15": 0.26786145642296605
+          },
+          {
+            "end_id": 256,
+            "mode": 1,
+            "seconds": 5.316080666700145,
+            "confirmed": 128,
+            "rounds": 51,
+            "positions": 185,
+            "target_GPU_ms_per_position": 24.443490090276544,
+            "GPU_read_write_GB_s": 50.35232157856757,
+            "system_GB_s": 52.84301730698294,
+            "command_fraction": 0.9069959404174708,
+            "P15": 0.0013381304851508386
+          },
+          {
+            "end_id": 384,
+            "mode": 1,
+            "seconds": 5.252017666585743,
+            "confirmed": 128,
+            "rounds": 50,
+            "positions": 179,
+            "target_GPU_ms_per_position": 24.851261870447786,
+            "GPU_read_write_GB_s": 48.46977657292649,
+            "system_GB_s": 51.02625477178192,
+            "command_fraction": 0.9083631541714438,
+            "P15": 0.0
+          },
+          {
+            "end_id": 512,
+            "mode": 0,
+            "seconds": 5.265354333387222,
+            "confirmed": 128,
+            "rounds": 45,
+            "positions": 174,
+            "target_GPU_ms_per_position": 26.174585489173495,
+            "GPU_read_write_GB_s": 47.337450082255735,
+            "system_GB_s": 49.663953521773834,
+            "command_fraction": 0.9276064153307513,
+            "P15": 0.0
+          }
+        ],
+        "min_memory_free_percent": 18,
+        "swapouts": 0,
+        "peak_thermal_state": 1
+      },
+      {
+        "tag": "1001",
+        "blocks": [
+          {
+            "end_id": 128,
+            "mode": 1,
+            "seconds": 5.852301708364394,
+            "confirmed": 128,
+            "rounds": 61,
+            "positions": 175,
+            "target_GPU_ms_per_position": 28.039666189412987,
+            "GPU_read_write_GB_s": 45.71743710114987,
+            "system_GB_s": 47.9709952924223,
+            "command_fraction": 0.8958301170938292,
+            "P15": 0.00013075050021982667
+          },
+          {
+            "end_id": 256,
+            "mode": 0,
+            "seconds": 6.020564666570863,
+            "confirmed": 128,
+            "rounds": 51,
+            "positions": 185,
+            "target_GPU_ms_per_position": 27.726670720211757,
+            "GPU_read_write_GB_s": 44.97022306206136,
+            "system_GB_s": 47.3215396141477,
+            "command_fraction": 0.9237263750268108,
+            "P15": 0.0
+          },
+          {
+            "end_id": 384,
+            "mode": 0,
+            "seconds": 5.8748065833351575,
+            "confirmed": 128,
+            "rounds": 50,
+            "positions": 179,
+            "target_GPU_ms_per_position": 27.541910614896377,
+            "GPU_read_write_GB_s": 43.87600051747758,
+            "system_GB_s": 46.37874372325937,
+            "command_fraction": 0.9146134230095097,
+            "P15": 0.0
+          },
+          {
+            "end_id": 512,
+            "mode": 1,
+            "seconds": 5.642612916679354,
+            "confirmed": 128,
+            "rounds": 45,
+            "positions": 174,
+            "target_GPU_ms_per_position": 28.54837044948396,
+            "GPU_read_write_GB_s": 43.7916136154771,
+            "system_GB_s": 46.38145975917667,
+            "command_fraction": 0.9291906947637159,
+            "P15": 0.0
+          }
+        ],
+        "min_memory_free_percent": 19,
+        "swapouts": 0,
+        "peak_thermal_state": 1
+      }
+    ],
+    "verification": {
+      "matching_cache_buffers": 56,
+      "matching_next_attention_outputs": 2,
+      "total_checks": 58
+    },
+    "method": "On cache update only, run the embedding fusion and mixing, key and value projections, rotary cache stores and sparse key pooling, omitting query reads, attention and MLP output. Prediction runs unchanged. Verify two capacities including position 2048: all 56 cache buffer snapshots and both subsequent query results match. Held-out 512 ID crossover uses the shipping staged decoder and narrow Q8 kernel. The prefix is read before mode switching.",
+    "raw_prefix": ".runs/metal-83ef6ec/cache-only-ef64605"
+  },
+  "expert_Q4_pair_generation": {
+    "means": [
+      {
+        "mode": 0,
+        "confirmed": 512,
+        "positions": 713,
+        "rounds": 207,
+        "tok_s": 23.45609579019126,
+        "GPU_GB_s": 47.991471713248835,
+        "system_GB_s": 50.47106726206277,
+        "GPU_GB_per_token": 2.046012778192935,
+        "target_GPU_ms_per_position": 26.302700327316803,
+        "command_fraction": 0.9300711078320187,
+        "P15": 0.18561563095641206
+      },
+      {
+        "mode": 1,
+        "confirmed": 512,
+        "positions": 713,
+        "rounds": 207,
+        "tok_s": 23.676110211526808,
+        "GPU_GB_s": 48.51560888308939,
+        "system_GB_s": 51.07054188630407,
+        "GPU_GB_per_token": 2.049137651820415,
+        "target_GPU_ms_per_position": 25.602380785237813,
+        "command_fraction": 0.9129919674022008,
+        "P15": 0.11927435243758042
+      }
+    ],
+    "runs": [
+      {
+        "tag": "0110",
+        "blocks": [
+          {
+            "end_id": 128,
+            "mode": 0,
+            "seconds": 4.792722416779725,
+            "confirmed": 128,
+            "rounds": 61,
+            "positions": 175,
+            "target_GPU_ms_per_position": 22.76129190527302,
+            "GPU_read_write_GB_s": 56.29033051597809,
+            "system_GB_s": 58.89110675232061,
+            "command_fraction": 0.8974934027084608,
+            "P15": 0.8257353424884827
+          },
+          {
+            "end_id": 256,
+            "mode": 1,
+            "seconds": 4.994686791615095,
+            "confirmed": 128,
+            "rounds": 51,
+            "positions": 185,
+            "target_GPU_ms_per_position": 22.12136238671814,
+            "GPU_read_write_GB_s": 54.34527962425492,
+            "system_GB_s": 57.14949503536858,
+            "command_fraction": 0.8865510193691821,
+            "P15": 0.4986613148848444
+          },
+          {
+            "end_id": 384,
+            "mode": 1,
+            "seconds": 4.953860624984372,
+            "confirmed": 128,
+            "rounds": 50,
+            "positions": 179,
+            "target_GPU_ms_per_position": 22.96170926367989,
+            "GPU_read_write_GB_s": 51.97006308438939,
+            "system_GB_s": 54.675554029893384,
+            "command_fraction": 0.9029693045039948,
+            "P15": 0.016873337164366245
+          },
+          {
+            "end_id": 512,
+            "mode": 0,
+            "seconds": 4.769488791702315,
+            "confirmed": 128,
+            "rounds": 45,
+            "positions": 174,
+            "target_GPU_ms_per_position": 23.47270354405099,
+            "GPU_read_write_GB_s": 52.21206757126132,
+            "system_GB_s": 54.71983995490337,
+            "command_fraction": 0.9183029931983301,
+            "P15": 0.019729662763191255
+          }
+        ],
+        "min_memory_free_percent": 18,
+        "swapouts": 0,
+        "peak_thermal_state": 1,
+        "host": {
+          "min_memory_free_percent": 18,
+          "pressure_levels": [
+            1
+          ],
+          "swapout_pages": 0,
+          "peak_thermal_state": 1,
+          "minimum_xcode_instances": 1,
+          "maximum_safari_instances": 0
+        }
+      },
+      {
+        "tag": "1001",
+        "blocks": [
+          {
+            "end_id": 128,
+            "mode": 1,
+            "seconds": 5.950568041589577,
+            "confirmed": 128,
+            "rounds": 61,
+            "positions": 175,
+            "target_GPU_ms_per_position": 28.122371428679408,
+            "GPU_read_write_GB_s": 45.51778109984979,
+            "system_GB_s": 48.126305396047826,
+            "command_fraction": 0.8957325733531436,
+            "P15": 0.0008542657910707178
+          },
+          {
+            "end_id": 256,
+            "mode": 0,
+            "seconds": 6.345049458323047,
+            "confirmed": 128,
+            "rounds": 51,
+            "positions": 185,
+            "target_GPU_ms_per_position": 29.664816215911227,
+            "GPU_read_write_GB_s": 42.72939161713486,
+            "system_GB_s": 45.37036547039741,
+            "command_fraction": 0.938249621047734,
+            "P15": 0.0
+          },
+          {
+            "end_id": 384,
+            "mode": 0,
+            "seconds": 5.920753874903312,
+            "confirmed": 128,
+            "rounds": 50,
+            "positions": 179,
+            "target_GPU_ms_per_position": 29.041105214221528,
+            "GPU_read_write_GB_s": 43.51297904941408,
+            "system_GB_s": 45.698840412435224,
+            "command_fraction": 0.9571573068223657,
+            "P15": 0.0
+          },
+          {
+            "end_id": 512,
+            "mode": 1,
+            "seconds": 5.7260584164760076,
+            "confirmed": 128,
+            "rounds": 45,
+            "positions": 174,
+            "target_GPU_ms_per_position": 29.485543104104067,
+            "GPU_read_write_GB_s": 43.55731404345443,
+            "system_GB_s": 45.708857999695915,
+            "command_fraction": 0.9626628416661374,
+            "P15": 0.0
+          }
+        ],
+        "min_memory_free_percent": 18,
+        "swapouts": 0,
+        "peak_thermal_state": 1,
+        "host": {
+          "min_memory_free_percent": 18,
+          "pressure_levels": [
+            1
+          ],
+          "swapout_pages": 0,
+          "peak_thermal_state": 1,
+          "minimum_xcode_instances": 1,
+          "maximum_safari_instances": 0
+        }
+      }
+    ],
+    "method": "Same 3587-token prefix, independently verified 512-token continuation, interleaved 128-token windows, Q4 decoding uses a single fixed 1024-byte table of half pairs in grouped routed gate/up and down projections. Prefix and other shaders unchanged. Use actually evaluated width for the staged target.",
+    "raw_prefix": ".runs/metal-83ef6ec/nibble-full-ef64605"
   }
 }
