@@ -63,3 +63,45 @@ func discardedDraftLeavesTheNextTargetDistributionIntact() throws {
         #expect(same)
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"] != nil))
+func repeatedDraftRejectionsAcrossConvolutionWrapsPreserveScores() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"])
+    let model = try QwenDecoder(directory: URL(fileURLWithPath: path), contextLength: 8192, expertWeightMode: .mapped)
+    let prefix = Array(101...120)
+    // The early partial commits accumulate enough accepted positions to
+    // exhaust the update log. Also exercise a full commit between rejections.
+    let acceptedCounts = [1, 2, 7, 3, 1, 8, 4, 1, 7]
+    let accepted = acceptedCounts.enumerated().map { turn, count in
+        (0..<count).map { 200 + turn * 13 + $0 }
+    }
+    _ = try model.prefill(prefix[...], logits: false)
+    var expected = [[Float]]()
+    for tokens in accepted {
+        expected.append(try model.prefill(tokens[...]))
+    }
+    let continuation = try model.step(91)
+
+    model.reset()
+    _ = try model.prefill(prefix[...], logits: false)
+    for (turn, tokens) in accepted.enumerated() {
+        let proposals = tokens + (tokens.count..<8).map { 900 + turn * 8 + $0 }
+        try model.beginVerification(length: proposals.count)
+        let scores = try model.prefillChunk(proposals[...], logits: true, allScores: true)
+        let vocabulary = expected[turn].count
+        let lastAccepted = (tokens.count - 1) * vocabulary
+        let actual = Array(scores[lastAccepted..<lastAccepted + vocabulary])
+        #expect(actual.withUnsafeBytes { a in expected[turn].withUnsafeBytes { a.elementsEqual($0) } })
+        try model.commitVerification(tokens, of: proposals.count)
+    }
+    let following = try model.step(91)
+    #expect(following.withUnsafeBytes { a in continuation.withUnsafeBytes { a.elementsEqual($0) } })
+
+    try model.beginVerification(length: 3)
+    _ = try model.prefillChunk([92, 93, 94][...], logits: false)
+    try model.commitVerification([92], of: 3)
+    model.reset()
+    _ = try model.prefill(prefix[...], logits: false)
+    let restarted = try model.prefill(accepted[0][...])
+    #expect(restarted.withUnsafeBytes { a in expected[0].withUnsafeBytes { a.elementsEqual($0) } })
+}

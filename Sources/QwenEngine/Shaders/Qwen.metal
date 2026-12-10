@@ -341,15 +341,15 @@ kernel void inject_streams(device const float *hyper, device const float *value,
 // Shared depthwise convolution for DeltaNet and the dilated PLE short convolution.
 kernel void convolution(device const float *x, device const uchar *weights, device float *history,
                         device float *out, constant uint *p, uint i [[thread_position_in_grid]]) {
-    uint width=p[0], dilation=p[1], length=3*dilation;
+    uint width=p[0], dilation=p[1], length=p[4];
     for (uint t=0; t<p[3]; ++t) {
         uint pos=p[2]+t;
         float s=0;
         for(uint j=0; j<3; ++j) {
             uint lag=(3-j)*dilation;
-            if(pos>=lag) s+=history[((pos-lag)%length)*width+i]*read_bf(weights+p[5],4*i+j);
+            if(pos>=lag) s+=history[((pos-lag)%length)*width+i]*read_bf(weights+p[6],4*i+j);
         }
-        s+=x[t*width+i]*read_bf(weights+p[5],4*i+3);
+        s+=x[t*width+i]*read_bf(weights+p[6],4*i+3);
         history[(pos%length)*width+i]=x[t*width+i];
         out[t*width+i]=activation(siluf(activation(s)));
     }
@@ -379,10 +379,33 @@ kernel void prepare_delta(device float *qkv, device const float *a, device const
     }
 }
 
-kernel void delta_step(device const float *qkv, device const float2 *coefficients, device float4 *state,
-                       device float *out, device float4 *nextState, constant uint *p, uint tid [[thread_position_in_grid]]) {
+// A verified prefix retains the original FP32 decay, update scalar and key.
+constant uint deltaKeyCount = 2048;
+constant uint deltaHeadCount = 32;
+constant uint deltaRowCount = 4096;
+constant uint deltaEntryFloats = deltaKeyCount + deltaHeadCount + deltaRowCount;
+
+inline float4 apply_delta_updates(float4 values, device const float *updates, uint count, uint row, uint lane) {
+    uint head = row / 128, keyHead = head / 2;
+    for (uint t = 0; t < count; ++t) {
+        device const float *entry = updates + t * deltaEntryFloats;
+        float4 key = reinterpret_cast<device const float4 *>(entry + keyHead * 128)[lane];
+        values *= entry[deltaKeyCount + head];
+        values = fma(key, float4(entry[deltaKeyCount + deltaHeadCount + row]), values);
+    }
+    return values;
+}
+
+template<bool verified>
+inline void delta_rows(device const float *qkv, device const float2 *coefficients, device float4 *state,
+                       device float *out, device float4 *nextState, device const float *updates, device float *writeLog,
+                       constant uint *p, uint tid) {
     uint row = tid / 32, lane = tid % 32, h = row / 128, kh = h / 2;
     float4 values = state[tid];
+    if constexpr (verified) {
+        values = apply_delta_updates(values, updates, p[1], row, lane);
+        if (p[3]) state[tid] = values;
+    }
     for (uint t = 0; t < p[0]; ++t) {
         float4 q = reinterpret_cast<device const float4 *>(qkv + kh * 128)[lane];
         float4 k = reinterpret_cast<device const float4 *>(qkv + 2048 + kh * 128)[lane];
@@ -392,6 +415,16 @@ kernel void delta_step(device const float *qkv, device const float2 *coefficient
         for (uint j = 0; j < 4; ++j)
             s += values[j] * k[j];
         float delta = (qkv[4096 + row] - simd_sum(s)) * gates.y;
+        if constexpr (verified) {
+            if (p[2]) {
+                device float *entry = writeLog + ((p[3] ? 0 : p[1]) + t) * deltaEntryFloats;
+                if (row % 256 == 0) reinterpret_cast<device float4 *>(entry + kh * 128)[lane] = k;
+                if (lane == 0) {
+                    if (row % 128 == 0) entry[deltaKeyCount + h] = gates.x;
+                    entry[deltaKeyCount + deltaHeadCount + row] = delta;
+                }
+            }
+        }
         values = fma(k, float4(delta), values);
         float y = 0;
         for (uint j = 0; j < 4; ++j)
@@ -401,7 +434,22 @@ kernel void delta_step(device const float *qkv, device const float2 *coefficient
             out[t * 4096 + row] = activation(y);
         qkv += 8192;
     }
-    nextState[tid] = values;
+    if constexpr (verified) {
+        if (!p[2]) state[tid] = values;
+    } else {
+        nextState[tid] = values;
+    }
+}
+
+kernel void delta_step(device const float *qkv, device const float2 *coefficients, device float4 *state,
+                       device float *out, device float4 *nextState, constant uint *p, uint tid [[thread_position_in_grid]]) {
+    delta_rows<false>(qkv,coefficients,state,out,nextState,nullptr,nullptr,p,tid);
+}
+
+kernel void verified_delta_step(device const float *qkv, device const float2 *coefficients, device float4 *state,
+                       device float *out, device const float *updates, device float *writeLog,
+                       constant uint *p, uint tid [[thread_position_in_grid]]) {
+    delta_rows<true>(qkv,coefficients,state,out,nullptr,updates,writeLog,p,tid);
 }
 
 // Match MLX's precise softmax cast to BF16 before the stable ascending

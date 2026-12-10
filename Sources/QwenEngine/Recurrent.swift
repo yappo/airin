@@ -12,18 +12,24 @@ extension MetalGraph {
         return (mixed,injection)
     }
 
-    func recurrent(_ x: Slice, _ name: String, _ history: Slice, _ matrix: Slice, position: Int, tokens: Int = 1, tape: DeltaTape? = nil) throws -> Slice {
+    func recurrent(_ x: Slice, _ name: String, _ history: Slice, _ matrix: Slice, position: Int, tokens: Int = 1,
+                   historySlots: Int = 3, tape: DeltaTape? = nil, pending: Int = 0, recording: Bool = false, foldBase: Bool = false) throws -> Slice {
         let g = self
         let packed = try g.linear(name+".in_proj_qkv",x,tokens:tokens)
         let gate = try g.linear(name+".in_proj_z",x,tokens:tokens)
         let a = try g.linear(name+".in_proj_a",x,tokens:tokens), b = try g.linear(name+".in_proj_b",x,tokens:tokens)
-        if let tape { try g.dispatch("copy_floats",[packed,tape.raw],[],tokens*8192) }
-        let qkv = try tape?.qkv ?? g.temporary(tokens*8192)
-        try g.dispatch("convolution",[packed,g.weight(name+".conv1d.weight"),history,qkv],[8192,1,position,tokens],8192)
-        let coefficients = try tape?.coefficients ?? g.temporary(tokens*32*2)
+        let qkv = try g.temporary(tokens*8192)
+        try g.dispatch("convolution",[packed,g.weight(name+".conv1d.weight"),history,qkv],[8192,1,position,tokens,historySlots],8192)
+        let coefficients = try g.temporary(tokens*32*2)
         try g.dispatch("prepare_delta",[qkv,a,b,g.weight(name+".A_log"),g.weight(name+".dt_bias"),coefficients],[],tokens*32*32)
         let result = try g.temporary(tokens*4096)
-        try g.dispatch("delta_step",[qkv,coefficients,matrix,result,tape?.spare ?? matrix],[tokens],4096*32)
+        if let tape {
+            let destination = foldBase ? tape.nextUpdates : tape.updates
+            try g.dispatch("verified_delta_step", [qkv,coefficients,matrix,result,tape.updates,destination],
+                           [tokens,pending,recording ? 1 : 0,foldBase ? 1 : 0],4096*32)
+        } else {
+            try g.dispatch("delta_step",[qkv,coefficients,matrix,result,matrix],[tokens],4096*32)
+        }
         let normalized = try g.norm(result,weight:name+".norm",groups:32,width:128,shared:true,fold:false,tokens:tokens)
         return try g.linear(name+".out_proj",g.element(2,normalized,gate,count:tokens*4096),tokens:tokens)
     }

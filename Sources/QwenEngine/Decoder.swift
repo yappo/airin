@@ -21,7 +21,7 @@ public final class QwenDecoder {
     let weights: Checkpoint
     let streams: Slice
     let pleInput: Slice
-    let pleHistory: Slice
+    private var pleHistory: Slice
     private let ngram: NGramHash
     private let shardRows: Int
     private let pleScale: Float
@@ -38,6 +38,8 @@ public final class QwenDecoder {
     public var recommendedWorkingSetBytes: UInt64 { graph.device.recommendedMaxWorkingSetSize }
     private var layers: [State]
     private var tape: BranchTape?
+    private static let verificationWidth = 8
+    private var historyExtension: Int { tape == nil ? 0 : Self.verificationWidth }
     var targetStageProfiler: MetalStageProfiler?
     private var recording = false
     private var invalid = false
@@ -148,6 +150,7 @@ public final class QwenDecoder {
 
     public func reset() {
         graph.discard()
+        tape?.pending = 0
         position = 0
         previous = [248044,248044]
         invalid = false
@@ -174,7 +177,7 @@ public final class QwenDecoder {
         }
     }
 
-    private func injectPLE(streams: Slice, pleInput: Slice, position: Int, tokens: Int = 1, record: Slice? = nil) throws {
+    private func injectPLE(streams: Slice, pleInput: Slice, position: Int, tokens: Int = 1) throws {
         let g = graph, name = Self.ple, count = tokens * 8192
         let projectedKey = try g.linear(name + ".key_proj", pleInput, tokens:tokens)
         let key = try g.norm(projectedKey, weight:name + ".norm_key", groups:4, width:2048, shared:false, tokens:tokens)
@@ -183,9 +186,8 @@ public final class QwenDecoder {
         let gated = try g.temporary(count)
         try g.dispatch("ple_gate", [query,key,value,gated], [], tokens*128)
         let normalized = try g.norm(gated, weight:name + ".norm_conv", groups:4, width:2048, shared:false, tokens:tokens)
-        if let record { try g.dispatch("copy_floats", [normalized,record], [], count) }
         let conv = try g.temporary(count)
-        try g.dispatch("convolution", [normalized,g.weight(name+".conv1d.weight"),pleHistory,conv], [8192,3,position,tokens], 8192)
+        try g.dispatch("convolution", [normalized,g.weight(name+".conv1d.weight"),pleHistory,conv], [8192,3,position,tokens,9+historyExtension], 8192)
         let sum = try g.element(3,gated,conv,count:count)
         _ = try g.element(3,streams,sum,count:count,into:streams)
     }
@@ -260,6 +262,7 @@ public final class QwenDecoder {
     }
 
     private func forward(tokens: Int, logits: Bool, capture: ((Int,[Float]) throws -> Void)?, allScores: Bool = false) throws -> [Float] {
+        let pending = tape?.pending ?? 0
         targetStageProfiler?.beginBatch(width: tokens)
         graph.activeStageProfiler = targetStageProfiler
         defer { graph.activeStageProfiler = nil }
@@ -269,14 +272,16 @@ public final class QwenDecoder {
             graph.resetScratch()
             let name = Self.root + ".layers." + String(i)
             if i == 1 {
-                try injectPLE(streams:streams, pleInput:pleInput, position:position, tokens:tokens,
-                              record:recording ? tape?.pleRaw : nil)
+                try injectPLE(streams:streams, pleInput:pleInput, position:position, tokens:tokens)
                 graph.resetScratch()
             }
             let (x, gate) = try graph.mix(name+".attn_hyper_connection", streams:streams, tokens:tokens)
             let value: Slice
             switch state {
-            case let .recurrent(history,matrix): value = try graph.recurrent(x,name+".linear_attn",history,matrix,position:position,tokens:tokens,tape:recording ? tape?.delta[i] : nil)
+            case let .recurrent(history,matrix):
+                value = try graph.recurrent(x,name+".linear_attn",history,matrix,position:position,tokens:tokens,
+                                            historySlots:3+historyExtension,tape:recording || pending > 0 ? tape?.delta[i] : nil,
+                                            pending:pending,recording:recording,foldBase:recording && tape?.foldBase == true)
             case let .attention(state): value = try state.apply(x,name:name+".self_attn",graph:graph,position:position,tokens:tokens,sums:recording ? tape?.pool[i] : nil)
             }
             try graph.dispatch("inject_streams",[streams,value,gate!,streams],[],tokens*8192)
@@ -296,6 +301,7 @@ public final class QwenDecoder {
             result = try graph.linear("language_model.lm_head",x,tokens:allScores ? tokens : 1)
         } else { result = nil }
         try graph.finish()
+        if !recording { tape?.pending = 0 }
         position += tokens
         invalid = false
         if let result { return Array(UnsafeBufferPointer(start: result.pointer.assumingMemoryBound(to: Float.self),count:248320*(allScores ? tokens : 1))) }
@@ -305,86 +311,87 @@ public final class QwenDecoder {
 
 
 final class DeltaTape {
-    let raw, qkv, coefficients, oldConv: Slice
-    var spare: Slice
-    init(_ g: MetalGraph, _ width: Int) throws {
-        raw = try g.allocate(width*8192)
-        qkv = try g.allocate(width*8192)
-        coefficients = try g.allocate(width*64)
-        oldConv = try g.allocate(3*8192)
-        spare = try g.allocate(32*128*128)
+    var updates: Slice
+    var nextUpdates: Slice
+
+    init(_ g: MetalGraph, updateCapacity: Int) throws {
+        // Per position: the per-head keys and decays and per-row update scalars.
+        let floats = updateCapacity * (2048 + 32 + 4096)
+        updates = try g.allocate(floats)
+        nextUpdates = try g.allocate(floats)
     }
 }
 
 private final class BranchTape {
-    let pleRaw, oldPLE: Slice
+    static let updateCapacity = 12
+    // Accepted positions not yet folded into the base matrices.
+    var pending = 0
+    var foldBase = false
     var delta = [Int:DeltaTape]()
     var pool = [Int:Slice]()
     var start = 0, previous = [Int]()
     init(_ g: MetalGraph, _ width: Int) throws {
-        pleRaw = try g.allocate(8192*width)
-        oldPLE = try g.allocate(8192*9)
         for i in 0..<40 {
             if i%4==3 { pool[i] = try g.allocate(width*128) }
-            else { delta[i] = try DeltaTape(g,width) }
+            else { delta[i] = try DeltaTape(g, updateCapacity: Self.updateCapacity) }
         }
     }
 }
 extension QwenDecoder {
+    // Keep the preceding convolution window and a whole speculative block in
+    // distinct slots. On rejection the new position selects the accepted history.
+    private func allocateVerificationState() throws {
+        func extend(_ history: Slice, slots: Int) throws -> Slice {
+            let capacity = slots + Self.verificationWidth
+            let result = try graph.allocate(capacity * 8192)
+            let stride = 8192 * MemoryLayout<Float>.stride
+            for time in max(0, position - slots)..<position {
+                memcpy(result.pointer.advanced(by: time % capacity * stride),
+                       history.pointer.advanced(by: time % slots * stride), stride)
+            }
+            return result
+        }
+        let expandedPLE = try extend(pleHistory, slots: 9)
+        let expandedLayers = try layers.map { layer -> State in
+            guard case let .recurrent(history, matrix) = layer else { return layer }
+            return .recurrent(conv: try extend(history, slots: 3), matrix: matrix)
+        }
+        let allocatedTape = try BranchTape(graph, Self.verificationWidth)
+        pleHistory = expandedPLE
+        layers = expandedLayers
+        tape = allocatedTape
+    }
+
     func beginVerification(length: Int) throws {
-        guard !recording, (1...min(8, prefillWidth)).contains(length), length <= remainingTokens else {
+        guard !invalid else { throw EngineError("Reset required before verification") }
+        guard !recording, (1...min(Self.verificationWidth, prefillWidth)).contains(length), length <= remainingTokens else {
             throw EngineError("Verification block exceeds decoder capacity")
         }
-        if tape == nil { tape = try BranchTape(graph,8) }
+        if tape == nil { try allocateVerificationState() }
         let t = tape!
+        // Fold only the already accepted prefix while its matrix is in registers.
+        // Separate banks let different GPU groups read the old log concurrently.
+        t.foldBase = t.pending + length > BranchTape.updateCapacity
         t.start = position; t.previous = previous
-        memcpy(t.oldPLE.pointer,pleHistory.pointer,8192*9*4)
-        for (i,layer) in layers.enumerated() {
-            if case let .recurrent(conv,_) = layer { memcpy(t.delta[i]!.oldConv.pointer,conv.pointer,8192*3*4) }
-        }
         recording = true
     }
     func commitVerification(_ accepted: [Int], of length: Int) throws {
         guard let t=tape, recording, !accepted.isEmpty, accepted.count<=length,
-              length<=8, position==t.start+length else { throw EngineError("Invalid verification commit") }
+              length<=Self.verificationWidth, position==t.start+length else { throw EngineError("Invalid verification commit") }
         recording = false
-        if accepted.count==length {
-            for (i,layer) in layers.enumerated() {
-                guard case let .recurrent(conv,matrix) = layer else { continue }
-                let d = t.delta[i]!
-                layers[i] = .recurrent(conv:conv,matrix:d.spare)
-                d.spare = matrix
-            }
-            return
+        if t.foldBase {
+            for log in t.delta.values { swap(&log.updates, &log.nextUpdates) }
+            t.pending = 0
         }
-        // No weight needs to be read again. Old recurrent matrices are still
-        // intact. Only replay the normalized vectors of the accepted prefix.
-        invalid = true
         let n = accepted.count
-        func recoverRing(_ ring: Slice, _ before: Slice, _ raw: Slice, size: Int) {
-            let bytes = 8192*4
-            memcpy(ring.pointer,before.pointer,size*bytes)
-            for k in 0..<n {
-                memcpy(ring.pointer.advanced(by:(t.start+k)%size*bytes),raw.pointer.advanced(by:k*bytes),bytes)
-            }
-        }
-        recoverRing(pleHistory,t.oldPLE,t.pleRaw,size:9)
-        try graph.begin()
-        let discarded = try graph.temporary(n*4096)
+        t.pending += n
+        if n == length { return }
         for (i,layer) in layers.enumerated() {
-            switch layer {
-            case let .attention(a):
+            if case let .attention(a) = layer {
                 memcpy(a.sum.pointer,t.pool[i]!.pointer.advanced(by:(n-1)*512),512)
-            case let .recurrent(conv,matrix):
-                let d=t.delta[i]!
-                recoverRing(conv,d.oldConv,d.raw,size:3)
-                try graph.dispatch("delta_step",[d.qkv,d.coefficients,matrix,discarded,matrix],[n],4096*32)
             }
         }
-        try graph.finish()
         position = t.start+n
         previous = Array((t.previous+accepted).suffix(2))
-        invalid = false
-        recording = false
     }
 }
