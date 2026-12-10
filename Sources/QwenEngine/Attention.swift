@@ -16,7 +16,7 @@ struct AttentionState {
         blockKeys = try graph.allocateBytes(max(1,contextLength/4) * 128 * Self.cacheElementBytes)
     }
 
-    func apply(_ x: Slice, name: String, graph g: MetalGraph, position: Int, tokens: Int = 1) throws -> Slice {
+    func apply(_ x: Slice, name: String, graph g: MetalGraph, position: Int, tokens: Int = 1, sums: Slice? = nil) throws -> Slice {
         let queries = try g.linear(name+".q_proj",x,tokens:tokens)
         let keys = try g.linear(name+".k_proj",x,tokens:tokens)
         let values = try g.linear(name+".v_proj",x,tokens:tokens)
@@ -26,6 +26,7 @@ struct AttentionState {
             try attend(queries.advanced(t*8192*4), key:keys.advanced(t*512*4), value:values.advanced(t*512*4),
                        index:index?.advanced(t*640*4), into:outputs.advanced(t*4096*4),
                        name:name, graph:g, position:position+t)
+            if let sums { try g.dispatch("copy_floats",[sum,sums.advanced(t*128*4)],[],128) }
         }
         return try g.linear(name+".o_proj",outputs,tokens:tokens)
     }

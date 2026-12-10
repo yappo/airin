@@ -17,6 +17,19 @@ M4 Airの公称メモリ帯域は120 GB/s。Xcodeを開き、Safariを終了し�
 
 帯域はmacOSのメモリコントローラの累積バイトカウンタを約50 msごとに標本化し、生成区間の両端を線形補間して算出した。他のアプリや画面合成が同時に使ったGPU帯域も含む。GPU時間は、このエンジンが逐次投入した各コマンドバッファの開始から終了までの合計。GPUコアごとの稼働率や演算器の占有率はこの値からは求められない。[AppleのGPUタイムスタンプ](https://developer.apple.com/documentation/metal/mtlcommandbuffer/gpustarttime)
 
+### 検証付き先読みで新規実装を完了した結果
+
+同梱MTPとコード履歴から最大7個の後続候補を作る。候補と本体には、出力位置と語彙IDに対応する共通の乱数を使う。本体で上位20語、温度1、top-p 0.95を計算し、候補と一致した位置まで状態を進める。研究用CLIで実装したタスクのツール応答を固定して本体を逐次実行したところ、全2,370出力と17個の終了トークンが一致した。研究用ブランチのコミットは `835e9fe`。同じ乱数を使った候補生成と検証の考え方は著者の論文を参照。[Daliriほか](https://arxiv.org/abs/2408.07978)・[測定条件と全結果](Benchmarks/m4-verified-generation.json)
+
+| 同一の日本語課題、各1試行 | 確定出力 | 確定 tok/s | GPU読み書き GB/s | 1確定トークンの転送量 | GPUコマンド時間の割合 | 外部採点まで |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 研究用CLI・検証付き先読み | 2,370 | 26.05 | 46.23 | 1.77 GB | 86.7% | 136.97秒・合格 |
+| モデル同梱アプリ・検証付き先読み | 2,943 | 20.59 | 35.06 | 1.70 GB | 89.6% | 254.56秒・合格 |
+
+Xcodeを開き、32K枠、全層GPU、新しい作業フォルダで計測した。アプリは生成時間の半分を過ぎた後の1,333トークンで18.71 tok/s。macOSの空きメモリ指標は最低19%、圧迫レベルは全標本で平常、スワップアウトは0ページ。Metal確保量の最大は20.45 GiB。試行間ではツール応答と生成の長さが異なり、アプリ化による速度差をこの比較だけからは特定できない。
+
+公称120 GB/sに対するGPU読み書きの割合は、研究用CLIで38.5%、アプリで29.2%。この転送量を保って50 tok/sを出すには、それぞれ88.7 GB/s、85.1 GB/sが必要になる。候補の採用数、GPU処理時間、実際に読み書きしたバイト数を合わせて比較する。同じ50 tok/sでも、再利用で転送量が減れば必要帯域は下がる。GPU占有率はInstrumentsの別の計測項目である。[AppleのGPU占有率の解説](https://developer.apple.com/documentation/xcode/finding-your-metal-apps-gpu-occupancy)
+
 ### 専門家の重みを複数位置で共有する
 
 複数の位置が同じ専門家を選んだときは、その専門家の量子化済み重みをGPUのレジスタに一度読み、2位置の入力に適用する。元のモデルファイルを直接読み、位置ごとの加算順序を保つ。2位置と3位置の密な投影も、その位置数だけ計算する。Xcodeを開いて同じ48位置を各方式3回ずつ交互に処理すると、1位置あたりのGPU時間の中央値は次のようになった。全条件で全語彙スコアのSHA-256が一致した。[各回の実測値](Benchmarks/m4-verified-routing.json)
@@ -47,7 +60,7 @@ QWEN_MEASURE_GPU=1 QWEN_EXPERT_WEIGHTS=mapped QWEN_AGENT_SEED=142974371024535263
 sleep 1
 kill "$monitor_pid"
 wait "$monitor_pid" 2>/dev/null || true
-python3 Scripts/summarize-bandwidth.py "$run/amc.jsonl" "$run"/trial/*/*/.qwen-agent/metrics-*.json
+python3 Scripts/summarize-bandwidth.py --peak-gb-s 120 --target-tok-s 50 "$run/amc.jsonl" "$run"/trial/*/*/.qwen-agent/metrics-*.json
 ```
 
 同じ起動期間の複数課題なら、各作業フォルダのmetricsファイルをまとめて渡せる。30分の常駐試験では、最初の生成開始から15分以降を `--after 900` で集計できる。
@@ -194,7 +207,7 @@ macOS 27.2、M4のGPUは10コア。32,768トークン枠で、本体40層と専�
 
 同梱safetensorsの実際の形・バイト範囲と、Swiftが生成時に呼ぶ投影を照合した。40層、8/256専門家、最終語彙投影を含め、選ばれた行列のパック済み重み・スケール・バイアスを各1回ずつ数えると **2.714 GiB/トークン**。再帰層の投影が1,024 MiB、選択された専門家が540 MiB、語彙投影が394 MiB、残差を混ぜる投影が347 MiBを占める。入力読み込み中は、次の予測が必要な位置だけ語彙投影を行う。[テンソル別集計](.runs/tps-a26814b/weight-traffic.json)
 
-すべてを毎トークンDRAMから1回ずつ読み、仕様帯域120 GB/sを使い切ると仮定した場合、これらの投影の読み出しだけで約24ミリ秒に相当する。キャッシュへのヒット、KVと再帰状態の読み書き、カーネル内の複数回読み出し、CPUとGPUの待ち時間はこの計算の外にある。実機での帯域使用率は未測定。入力をまとめ、複数位置で同じ重みを使う方式を優先する根拠にした。[AppleのM4 Air仕様](https://support.apple.com/en-la/122209)
+すべてを毎トークンDRAMから1回ずつ読み、仕様帯域120 GB/sを使い切ると仮定した場合、これらの投影の読み出しだけで約24ミリ秒に相当する。キャッシュへのヒット、KVと再帰状態の読み書き、カーネル内の複数回読み出し、CPUとGPUの待ち時間はこの計算の外にある。この集計時点では帯域使用率を測定していなかった。後日の実測値を冒頭に示した。入力をまとめ、複数位置で同じ重みを使う方式を優先する根拠にした。[AppleのM4 Air仕様](https://support.apple.com/en-la/122209)
 
 ## 個別のGPU処理
 
@@ -223,7 +236,7 @@ MetalのコマンドバッファのGPU開始・終了時刻を使い、同じ合
 ```sh
 app="$PWD/.build/Local Coding Agent.app"
 model="$app/Contents/Resources/Qwen4-35B-A3B-oQ4e-mtp"
-QWEN_EXPERT_WEIGHTS=mapped QWEN_AGENT_SEED=14297437102453526376 \
+QWEN_AGENT_DECODING=standard QWEN_EXPERT_WEIGHTS=mapped QWEN_AGENT_SEED=14297437102453526376 \
   python3 Scripts/evaluate.py "$model" --desktop "$app" --task tasks --trials 1 --context-tokens 32768
 ```
 

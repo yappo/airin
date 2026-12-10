@@ -365,7 +365,7 @@ kernel void prepare_delta(device float *qkv, device const float *a, device const
 }
 
 kernel void delta_step(device const float *qkv, device const float2 *coefficients, device float4 *state,
-                       device float *out, constant uint *p, uint tid [[thread_position_in_grid]]) {
+                       device float *out, device float4 *nextState, constant uint *p, uint tid [[thread_position_in_grid]]) {
     uint row = tid / 32, lane = tid % 32, h = row / 128, kh = h / 2;
     float4 values = state[tid];
     for (uint t = 0; t < p[0]; ++t) {
@@ -386,7 +386,7 @@ kernel void delta_step(device const float *qkv, device const float2 *coefficient
             out[t * 4096 + row] = activation(y);
         qkv += 8192;
     }
-    state[tid] = values;
+    nextState[tid] = values;
 }
 
 // Match MLX's precise softmax cast to BF16 before the stable ascending
@@ -724,4 +724,24 @@ kernel void canonical_pair_down(device const uchar *w, device const uchar *s, de
         affine_four_rows<4>(w + (p[7] & ~3u) + ulong(firstRow) * (cols / 2), s + p[8] + meta, b + p[9] + meta,
                             input + entry.x * cols, out + entry.x * rows + row, cols, 64, p[6], lane, p[7] & 3u);
     }
+}
+
+kernel void mtp_fuse(device const float *e, device const float *h, device float *result,
+                     uint i [[thread_position_in_grid]]) {
+    result[i] = activation(h[i] + e[(i/8192)*2048+i%2048]);
+}
+
+kernel void draft_rows(device const uchar *weights, device const uchar *scales, device const uchar *biases,
+                       device const float *x, device const uint *ids, device float *out, constant uint *p,
+                       uint tid [[thread_position_in_grid]]) {
+    uint row = tid/32, lane = tid%32, actual=ids[row], cols=p[0], bits=p[1], group=p[2];
+    device const uchar *w=weights+p[3]+ulong(actual)*(cols*bits/8);
+    device const uchar *s=scales+p[4]+actual*(cols/group)*2;
+    device const uchar *b=biases+p[5]+actual*(cols/group)*2;
+    float v;
+    if (bits==4) v=affine_row<4>(w,s,b,x,cols,group,lane);
+    else if (bits==6) v=affine_row<6>(w,s,b,x,cols,group,lane);
+    else v=affine_row<8>(w,s,b,x,cols,group,lane);
+    v=simd_sum(v);
+    if (!lane) out[row]=activation(v);
 }

@@ -9,7 +9,7 @@ private actor ModelWorker {
     private var engine: CodingAgent?
 
     func run(model directory: URL, contextLength selectedLength: Int, expertWeightMode mode: ExpertWeightMode,
-             workspace: URL, request: String, resume: Bool,
+             workspace: URL, request: String, resume: Bool, generation: AgentGeneration,
              stop: StopToken, updates: AsyncStream<AgentEvent>.Continuation) throws {
         defer { updates.finish() }
         if model != directory || contextLength != selectedLength || expertWeightMode != mode || engine == nil {
@@ -21,7 +21,7 @@ private actor ModelWorker {
         }
         try stop.checkCancellation()
         do {
-            _ = try engine?.implement(request, workspace:workspace, resume:resume, stop:stop) { updates.yield($0) }
+            _ = try engine?.implement(request, workspace:workspace, resume:resume, generation:generation, stop:stop) { updates.yield($0) }
         } catch {
             if selectedLength > QwenDecoder.defaultContextLength { engine = nil }
             throw error
@@ -37,6 +37,9 @@ private extension StopToken {
 private final class Session: ObservableObject {
     @Published var workspace: URL?
     @Published var contextLength: Int
+    @Published var prefersVerified: Bool {
+        didSet { UserDefaults.standard.set(prefersVerified,forKey:"verifiedGeneration") }
+    }
     @Published var expertWeightMode: ExpertWeightMode
     @Published var model: URL? = Bundle.main.resourceURL.flatMap {
         let bundled = $0.appendingPathComponent("Qwen4-35B-A3B-oQ4e-mtp")
@@ -50,12 +53,14 @@ private final class Session: ObservableObject {
     @Published var error: String?
     private let worker = ModelWorker()
     private var token: StopToken?
+    private var launchGeneration: AgentGeneration?
     private var openedLaunchRequest = false
     private var quitAfterRun = false
     init() {
         let settings = UserDefaults.standard
         let mode = settings.string(forKey:"expertWeightMode").flatMap(ExpertWeightMode.init(rawValue:)) ?? .mapped
         expertWeightMode = mode
+        prefersVerified = settings.object(forKey:"verifiedGeneration") as? Bool ?? true
         let stored = settings.integer(forKey:"contextTokens")
         contextLength = QwenDecoder.contextChoices(for:mode).contains(stored) ? stored : QwenDecoder.defaultContextLength
     }
@@ -74,6 +79,13 @@ private final class Session: ObservableObject {
             }
             expertWeightMode = mode
             if !QwenDecoder.contextChoices(for:mode).contains(contextLength) { contextLength = QwenDecoder.defaultContextLength }
+        }
+        if let override = ProcessInfo.processInfo.environment["QWEN_AGENT_DECODING"] {
+            guard let value = AgentGeneration(rawValue:override), value != .verified || expertWeightMode == .mapped else {
+                error = "生成方式には standard または verified を指定してください。verified は全層GPUで使用できます。"
+                return
+            }
+            launchGeneration = value
         }
         if let override = ProcessInfo.processInfo.environment["QWEN_CONTEXT_TOKENS"] {
             do { contextLength = try QwenDecoder.selectedContextLength(override,expertWeightMode:expertWeightMode) }
@@ -136,8 +148,9 @@ private final class Session: ObservableObject {
         token = stop; running = true; error = nil; status = "モデルを読み込み、依頼を処理中"
         let (stream, continuation) = AsyncStream<AgentEvent>.makeStream()
         let task = Task {
+            let generation = launchGeneration ?? (expertWeightMode == .mapped && prefersVerified ? .verified : .standard)
             try await worker.run(model:model,contextLength:contextLength,expertWeightMode:expertWeightMode,
-                                 workspace:workspace,request:prompt,resume:resume,stop:stop,updates:continuation)
+                                 workspace:workspace,request:prompt,resume:resume,generation:generation,stop:stop,updates:continuation)
         }
         Task {
             for await event in stream {
@@ -188,6 +201,11 @@ private struct SessionView: View {
                     Button { session.choose(model:true) } label: {
                         Label(session.model?.lastPathComponent ?? "モデルを選ぶ…", systemImage:"cpu")
                     }.disabled(session.running)
+                    if session.expertWeightMode == .mapped {
+                        Toggle("検証付き先読み", isOn:$session.prefersVerified)
+                            .disabled(session.running)
+                            .help("同梱モデルが候補を先読みし、本体が確かめたトークンを出力します。")
+                    }
                     Picker("文脈長", selection:Binding(get:{ session.contextLength },set:session.chooseContextLength)) {
                         ForEach(QwenDecoder.contextChoices(for:session.expertWeightMode),id:\.self) { n in Text("\(n / 1024)K トークン").tag(n) }
                     }.disabled(session.running)

@@ -171,7 +171,7 @@ final class CodingWorkspace {
         let url = try path("AGENTS.md")
         return manager.fileExists(atPath:url.path) ? try read("AGENTS.md") : ""
     }
-    func recordConfiguration(model: URL, revision: String, effort: String, contextLength: Int, expertWeightMode: String, seed: UInt64) throws {
+    func recordConfiguration(model: URL, revision: String, effort: String, contextLength: Int, expertWeightMode: String, seed: UInt64, generation: AgentGeneration = .standard) throws {
         let config = try Data(contentsOf:model.appendingPathComponent("config.json"))
         let metadata: [String:Any] = [
             "model_directory":model.standardizedFileURL.path,
@@ -181,7 +181,8 @@ final class CodingWorkspace {
             "system":AgentTools.system, "project_instructions":try projectInstructions(),
             "tool_schemas":try AgentTools.definitions.map { try JSONSerialization.jsonObject(with:Data($0.schema.utf8)) },
             "effort":effort, "temperature":1, "top_k":20, "top_p":0.95, "context_tokens":contextLength,
-            "sampler_seed":String(seed)
+            "sampler_seed":String(seed), "generation_mode":generation.rawValue,
+            "sampler":generation == .verified ? "philox-gumbel-v1" : "rank-cdf-v1"
         ]
         let data = try JSONSerialization.data(withJSONObject:metadata,options:[.sortedKeys,.prettyPrinted])
         try data.write(to:state.appendingPathComponent("configuration-"+UUID().uuidString+".json"),options:.withoutOverwriting)

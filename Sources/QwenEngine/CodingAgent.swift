@@ -1,6 +1,6 @@
 import Foundation
 
-private struct SamplingGenerator: RandomNumberGenerator {
+struct SamplingGenerator: RandomNumberGenerator {
     var state: UInt64
     mutating func next() -> UInt64 {
         state &+= 0x9e3779b97f4a7c15
@@ -209,26 +209,32 @@ public final class CodingAgent {
         decoder = try QwenDecoder(directory:modelDirectory, contextLength:contextLength, expertWeightMode:expertWeightMode)
     }
 
-    private func sample(_ logits: [Float], using generator: inout SamplingGenerator) throws -> Int {
+    private func sample(_ logits: ArraySlice<Float>, using generator: inout SamplingGenerator,
+                        verified: Bool, remember: NativeDraft? = nil) throws -> Int {
         var top = [(Int, Float)]()
         for (i, score) in logits.enumerated() where score.isFinite && (top.count < 20 || score > top.last!.1) {
             let j = top.firstIndex { $0.1 < score } ?? top.endIndex
             top.insert((i,score), at:j)
             if top.count > 20 { top.removeLast() }
         }
+        if let remember { for (id,_) in top { remember.remember(id) } }
         guard let best = top.first else { throw EngineError("Model produced no finite logits") }
         let weights = top.map { exp(Double($0.1-best.1)) }
         let threshold = weights.reduce(0,+)*0.95
         var sum = 0.0, count = 0
         for w in weights { sum += w; count += 1; if sum >= threshold { break } }
+        if verified {
+            return RaceSampler.draw(top.map { $0.0 }, weights, count:count, key:generator.next())
+        }
         var pick = Double.random(in: 0..<sum,using:&generator)
         for i in 0..<count { pick -= weights[i]; if pick < 0 { return top[i].0 } }
         return top[count-1].0
     }
 
     public func implement(_ request: String, workspace directory: URL, effort: String = "high",
-                          resume: Bool = false, seed: UInt64? = nil, stop: StopToken = StopToken(), event: (AgentEvent) -> Void = { _ in }) throws -> String {
+                          resume: Bool = false, seed: UInt64? = nil, generation: AgentGeneration? = nil, stop: StopToken = StopToken(), event: (AgentEvent) -> Void = { _ in }) throws -> String {
         guard resume || !request.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw EngineError("Empty request") }
+        let mode = try AgentGeneration.selected(generation,expertWeights:decoder.expertWeightMode)
         try decoder.beginAgentRequest()
         let initialSeed: UInt64
         if let seed { initialSeed = seed }
@@ -240,6 +246,7 @@ public final class CodingAgent {
         var metrics = RunMetrics(contextTokens:decoder.contextLength)
         let graph = decoder.graph
         if graph.measuresDecodeGPU { metrics.decodeMeasurements = [] }
+        if mode == .verified { metrics.verification = VerificationMetrics() }
         metrics.sample(decoder)
         defer {
             metrics.sample(decoder)
@@ -249,8 +256,9 @@ public final class CodingAgent {
         }
         var pending = try tokenizer.agentPrompt(ws.sessionRequest(request), effort:effort,projectInstructions:ws.projectInstructions())
         var generator = SamplingGenerator(state:initialSeed)
-        try ws.recordConfiguration(model:modelDirectory,revision:decoder.modelRevision,effort:effort,contextLength:decoder.contextLength,expertWeightMode:decoder.expertWeightMode,seed:generator.state)
+        try ws.recordConfiguration(model:modelDirectory,revision:decoder.modelRevision,effort:effort,contextLength:decoder.contextLength,expertWeightMode:decoder.expertWeightMode,seed:generator.state,generation:mode)
         let end = try tokenizer.special("<|im_end|>"), stopText = try tokenizer.special("<|endoftext|>")
+        let verified = mode == .verified ? try VerifiedGeneration(decoder:decoder,stopIDs:[end,stopText]) : nil
         let turns = ToolTurns(tokenizer:tokenizer, effort:effort, ws:ws)
         decoder.reset()
         var turnsUsed = 0
@@ -266,12 +274,14 @@ public final class CodingAgent {
                 }
                 pending = try tokenizer.agentPrompt(ws.recoveryRequest(),effort:effort,projectInstructions:ws.projectInstructions())
                 decoder.reset()
+                verified?.reset()
             }
             if decoder.remainingTokens < pending.count + 1536 && decoder.remainingTokens != decoder.contextLength {
                 metrics.sample(decoder)
                 metrics.contextRefreshes += 1
                 pending = try tokenizer.agentPrompt(ws.recoveryRequest(),effort:effort,projectInstructions:ws.projectInstructions())
                 decoder.reset()
+                verified?.reset()
                 event(AgentEvent(operation:"progress",message:"依頼、作業ファイルの一覧、直近の実行結果を読み直しています",success:true))
             }
             guard pending.count + 128 < decoder.remainingTokens else { throw EngineError("The request and retained work history exceed the context window") }
@@ -283,6 +293,7 @@ public final class CodingAgent {
                 if stop.hasInstructions { continue replyLoop }
                 let start = ProcessInfo.processInfo.systemUptime
                 logits = try decoder.prefill(pending[offset..<end],logits:end == pending.count)
+                try verified?.observe(pending[offset..<end])
                 metrics.prefillSeconds += ProcessInfo.processInfo.systemUptime - start
                 metrics.inputTokens += end - offset
                 if end.isMultiple(of:64), metrics.prefillSeconds > 0 {
@@ -299,18 +310,35 @@ public final class CodingAgent {
                 let start = ProcessInfo.processInfo.systemUptime
                 let previousGPU = graph.commandGPUSeconds
                 let previousMissing = graph.missingGPUIntervals
-                let id = try sample(logits,using:&generator)
+                let id = try sample(logits[...],using:&generator,verified:verified != nil,remember:verified?.draft)
                 if id == end || id == stopText { ended = true; break }
-                answer.append(id)
-                logits = try decoder.step(id)
+                let count: Int
+                if let verified {
+                    let limit = min(decoder.remainingTokens, 128 - metrics.generatedTokens % 128, 128 - answer.count % 128)
+                    let round = try verified.advance(anchor:id,limit:limit,generator:&generator) { scores,next in
+                        try sample(scores,using:&next,verified:true)
+                    }
+                    answer += round.tokens
+                    logits = round.scores
+                    count = round.tokens.count
+                    if round.proposed > 0 {
+                        metrics.verification?.rounds += 1
+                        metrics.verification?.proposedTokens += round.proposed
+                        metrics.verification?.acceptedTokens += count - 1
+                    }
+                } else {
+                    answer.append(id)
+                    logits = try decoder.step(id)
+                    count = 1
+                }
                 let finish = ProcessInfo.processInfo.systemUptime
                 metrics.decodeSeconds += finish - start
                 if graph.measuresDecodeGPU {
                     let gpuSeconds = graph.missingGPUIntervals == previousMissing ? graph.commandGPUSeconds - previousGPU : nil
                     metrics.decodeMeasurements?.append(DecodeMeasurement(startUptime:start, endUptime:finish,
-                                                                       gpuSeconds:gpuSeconds, confirmedTokens:1))
+                                                                       gpuSeconds:gpuSeconds, confirmedTokens:count))
                 }
-                metrics.generatedTokens += 1
+                metrics.generatedTokens += count
                 if metrics.generatedTokens.isMultiple(of:128) {
                     metrics.decodeSecondsAt128TokenIntervals.append(metrics.decodeSeconds)
                     metrics.sample(decoder)
@@ -331,6 +359,7 @@ public final class CodingAgent {
                 guard unfinishedReplies < 3 else { throw EngineError("Three consecutive replies exhausted the context before a complete tool turn") }
                 pending = try tokenizer.agentPrompt(ws.recoveryRequest(),effort:effort,projectInstructions:ws.projectInstructions())
                 decoder.reset()
+                verified?.reset()
                 continue
             }
             unfinishedReplies = 0

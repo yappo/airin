@@ -188,6 +188,7 @@ def main():
     first = args.first_trial - 1
     schedule = [(task, index) for index in range(first,first + args.trials) for task in tasks]
     seeds = {}
+    generation_modes = {}
     if args.seeds_from:
         for task, index in schedule:
             state = args.seeds_from/f"{task}-{index+1}"/".qwen-agent"
@@ -198,6 +199,7 @@ def main():
             if config["effort"] != args.effort or (state/"request.txt").read_text() != prompt:
                 parser.error(f"the previous effort or task differs in {state}")
             seeds[task,index] = config["sampler_seed"]
+            generation_modes[task,index] = config.get("generation_mode", "standard")
     binary = desktop_binary if args.desktop else args.cli.resolve()
     executable_sha = hashlib.sha256(binary.read_bytes()).hexdigest()
     for name, index in schedule:
@@ -216,6 +218,7 @@ def main():
         if (name,index) in seeds:
             result["replayed_seed"] = seeds[name,index]
             environment["QWEN_AGENT_SEED"] = seeds[name,index]
+            environment["QWEN_AGENT_DECODING"] = generation_modes[name,index]
         try:
             if hashlib.sha256(binary.read_bytes()).hexdigest() != executable_sha:
                 raise ValueError("agent executable changed during the trial series")
@@ -236,6 +239,9 @@ def main():
                 raise ValueError("the application did not use the requested context window")
             if "QWEN_EXPERT_WEIGHTS" in environment and actual.get("expert_weight_mode") != environment["QWEN_EXPERT_WEIGHTS"]:
                 raise ValueError("the application did not use the requested expert weight mode")
+            if "QWEN_AGENT_DECODING" in environment and actual.get("generation_mode", "standard") != environment["QWEN_AGENT_DECODING"]:
+                raise ValueError("the agent did not use the requested generation mode")
+            result["generation_mode"] = actual.get("generation_mode", "standard")
             if "expert_weight_mode" in actual:
                 result["expert_weight_mode"] = actual["expert_weight_mode"]
             check_journal(ws, require_repair=name=="repair")

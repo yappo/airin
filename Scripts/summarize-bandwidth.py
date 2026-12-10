@@ -2,12 +2,13 @@
 import argparse
 from bisect import bisect_right
 import json
+import math
 from pathlib import Path
 
 COUNTERS = ("GFX DCS RD", "GFX DCS WR", "DCS RD", "DCS WR")
 
 
-def summarize(samples, windows):
+def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
     times = [row["uptime"] for row in samples]
     if len(times) < 2 or any(a >= b for a, b in zip(times, times[1:])):
         raise ValueError("At least two strictly increasing AMC timestamps are required")
@@ -44,15 +45,28 @@ def summarize(samples, windows):
         previous_end = end
     if not tokens:
         raise ValueError("No confirmed decode intervals in the requested window")
-    return {
+    gpu_bytes = total["GFX DCS RD"] + total["GFX DCS WR"]
+    result = {
         "confirmed_tokens": tokens,
         "decode_seconds": seconds,
         "confirmed_tokens_per_second": tokens / seconds,
         "gpu_command_time_fraction": None if missing else gpu / seconds,
         "gpu_intervals_missing": missing,
         "dram_GB_per_second": {key: value / seconds / 1e9 for key, value in total.items()},
-        "gpu_dram_GB_per_confirmed_token": (total["GFX DCS RD"] + total["GFX DCS WR"]) / 1e9 / tokens,
+        "gpu_dram_GB_per_confirmed_token": gpu_bytes / 1e9 / tokens,
+        "gpu_dram_GB_per_second": gpu_bytes / 1e9 / seconds,
     }
+    if peak_gb_s is not None:
+        if not math.isfinite(peak_gb_s) or peak_gb_s <= 0:
+            raise ValueError("Peak bandwidth must be positive and finite")
+        result["rated_shared_memory_GB_per_second"] = peak_gb_s
+        result["gpu_dram_fraction_of_rated_bandwidth"] = result["gpu_dram_GB_per_second"] / peak_gb_s
+    if target_tok_s is not None:
+        if not math.isfinite(target_tok_s) or target_tok_s <= 0:
+            raise ValueError("Target throughput must be positive and finite")
+        result["target_confirmed_tokens_per_second"] = target_tok_s
+        result["required_gpu_dram_GB_per_second_at_measured_bytes_per_token"] = result["gpu_dram_GB_per_confirmed_token"] * target_tok_s
+    return result
 
 
 if __name__ == "__main__":
@@ -61,12 +75,15 @@ if __name__ == "__main__":
     parser.add_argument("metrics", type=Path, nargs="+")
     parser.add_argument("--after", type=float, default=0,
                         help="Only include complete intervals starting this many seconds after first decode")
+    parser.add_argument("--peak-gb-s", type=float, help="Rated shared DRAM bandwidth in decimal GB/s")
+    parser.add_argument("--target-tok-s", type=float, help="Calculate required bandwidth at the observed traffic per confirmed token")
     args = parser.parse_args()
     try:
         rows = [json.loads(line) for line in args.counters.read_text().splitlines()]
         windows = sorted((w for f in args.metrics for w in json.loads(f.read_text())["decodeMeasurements"]),
                          key=lambda w: w["startUptime"])
         start = windows[0]["startUptime"] if windows else 0
-        print(json.dumps(summarize(rows, (w for w in windows if w["startUptime"] >= start + args.after)), indent=2))
+        selected = (w for w in windows if w["startUptime"] >= start + args.after)
+        print(json.dumps(summarize(rows, selected, peak_gb_s=args.peak_gb_s, target_tok_s=args.target_tok_s), indent=2))
     except (KeyError, ValueError) as e:
         parser.exit(1, f"Cannot summarize bandwidth: {e}\n")

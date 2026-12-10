@@ -191,7 +191,7 @@ final class MetalGraph {
         }
         encoder.setComputePipelineState(pipeline)
         let requiresOffsets = name == "affine_mv" || name == "affine_mv_four" || name == "affine_prompt"
-            || name == "canonical_pair_down" || name == "canonical_pair_gate"
+            || name == "draft_rows" || name == "canonical_pair_down" || name == "canonical_pair_gate"
         withUnsafeTemporaryAllocation(of: UInt32.self, capacity: params.count + buffers.count) { words in
             var appendOffsets = requiresOffsets
             for (index, value) in params.enumerated() { words[index] = UInt32(value) }
@@ -262,6 +262,19 @@ final class MetalGraph {
         }
         return out
     }
+    // The proposer may inspect a subset of the vocabulary. Target logits always
+    // use the complete existing projection and sampling rules.
+    func draftVocabulary(_ hidden: Slice, ids: Slice, count: Int) throws -> Slice {
+        let head = try matrix("language_model.lm_head",mapped:true)
+        guard let w=head.mapped, let q=head.quantization, head.rank==2, count>0 else {
+            throw EngineError("Invalid draft vocabulary projection")
+        }
+        let out = try temporary(count)
+        try dispatch("draft_rows",[w[0],w[1],w[2],hidden,ids,out],
+                     [head.columns,q.bits,q.group],count*32)
+        return out
+    }
+
     func gatedExpert(_ name: String, _ input: Slice, route: ExpertRoute? = nil, tokens: Int) throws -> Slice {
         let gateName = name + ".gate_proj", upName = name + ".up_proj"
         let mapped = route?.selected == nil

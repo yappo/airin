@@ -22,7 +22,14 @@ struct DecodeMeasurement: Encodable {
     let confirmedTokens: Int
 }
 
+struct VerificationMetrics: Encodable {
+    var rounds = 0
+    var proposedTokens = 0
+    var acceptedTokens = 0
+}
+
 struct RunMetrics: Encodable {
+    var verification: VerificationMetrics?
     let contextTokens: Int
     let swapBeforeBytes = systemSwapUsedBytes()
     var swapAfterBytes: UInt64?
