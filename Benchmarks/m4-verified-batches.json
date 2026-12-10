@@ -2910,5 +2910,147 @@
     ],
     "method": "Same 3587-token prefix, independently verified 512-token continuation, interleaved 128-token windows, Q4 decoding uses a single fixed 1024-byte table of half pairs in grouped routed gate/up and down projections. Prefix and other shaders unchanged. Use actually evaluated width for the staged target.",
     "raw_prefix": ".runs/metal-83ef6ec/nibble-full-ef64605"
+  },
+  "native_MTP_joint_block_verification": {
+    "reference": "https://proceedings.iclr.cc/paper_files/paper/2025/file/3e710b42b1a9ed898f607ec0f4fcc971-Paper-Conference.pdf",
+    "engine_commit": "50f0eb0",
+    "method": "Experimental Swift block-level sampler. Compare fixed limits of two and four native MTP proposals plus the anchor; a shorter history match may set the block length before drawing the candidate sequence. Target scores use the full original vocabulary, temperature 1, top 20, top-p .95. A block choice and its residual select output using the target conditional probabilities. Sampling law differs from seeded same-token coupling; these are independently generated counts, not replayed tokens or parity with another seed. The end-of-turn token is excluded from counts. Each run reads recorded tool inputs and starts from a real early or late task-manager coding prefix. Xcode open, all layers on GPU. Warmup/prompt excluded from generation speed.",
+    "reference_checks": {
+      "method": "Exhaustively enumerate all proposal paths and full emitted output-sequence probabilities on six small target/draft models at widths 1 through 4, including identical and disjoint supports. Compare against direct autoregressive sampling.",
+      "paths": 395,
+      "output_probabilities": 680,
+      "maximum_absolute_error": 5.551115123125783e-17
+    },
+    "first_MTP_overlap": {
+      "early": {
+        "rounds": 155,
+        "mean_race": 0.8073551884347605,
+        "mean_maximal": 0.8166104626376306,
+        "median_gain": 0.0,
+        "counts_more_than_point_one": 5
+      },
+      "late": {
+        "rounds": 188,
+        "mean_race": 0.7010338824853432,
+        "mean_maximal": 0.7121054705211517,
+        "median_gain": 0.0,
+        "counts_more_than_point_one": 1
+      }
+    },
+    "first_MTP_overlap_definition": "Exact first-proposal match probability under shared exponential races versus maximal coupling on the recorded draft/target distributions. Not sequential block acceptance.",
+    "real_runs": {
+      "block-law-50f0-3-0": {
+        "output_stopped": false,
+        "source_context": 3587,
+        "rounds": 129,
+        "confirmed_tokens": 256,
+        "decode_seconds": 10.483575333142653,
+        "confirmed_tokens_per_second": 24.419150133894167,
+        "gpu_command_time_fraction": 0.844555961184983,
+        "gpu_dram_GB_per_confirmed_token": 2.0772159315955427,
+        "gpu_dram_GB_per_second": 50.7238476941484,
+        "system_dram_GB_per_second": 53.7203924675443,
+        "target_batches_by_width": {
+          "1": 2,
+          "2": 1,
+          "3": 126
+        },
+        "target_budget": {
+          "wall_ms_per_confirmed_token": 20.0,
+          "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+          "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8655066381648095,
+          "observed_non_gpu_dram_GB_per_second": 2.9965447733959083,
+          "system_GB_per_second_at_target_and_observed_non_gpu_rate": 106.85734135317306,
+          "fraction_of_shared_peak_at_target_and_observed_non_gpu_rate": 0.8904778446097754,
+          "minimum_fraction_of_gpu_command_time_to_remove": 0.4217280735398031,
+          "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 45.99916516197368
+        }
+      },
+      "block-law-50f0-3-1": {
+        "output_stopped": false,
+        "source_context": 1168,
+        "rounds": 124,
+        "confirmed_tokens": 256,
+        "decode_seconds": 9.576292333309539,
+        "confirmed_tokens_per_second": 26.732684330191823,
+        "gpu_command_time_fraction": 0.8041910192361401,
+        "gpu_dram_GB_per_confirmed_token": 1.999967443855535,
+        "gpu_dram_GB_per_second": 53.464498347250654,
+        "system_dram_GB_per_second": 56.78146042590288,
+        "target_batches_by_width": {
+          "1": 2,
+          "2": 1,
+          "3": 121
+        },
+        "target_budget": {
+          "wall_ms_per_confirmed_token": 20.0,
+          "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+          "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.8333197682731396,
+          "observed_non_gpu_dram_GB_per_second": 3.316962078652213,
+          "system_GB_per_second_at_target_and_observed_non_gpu_rate": 103.31533427142895,
+          "fraction_of_shared_peak_at_target_and_observed_non_gpu_rate": 0.8609611189285746,
+          "minimum_fraction_of_gpu_command_time_to_remove": 0.33516580785535677,
+          "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 50.69081952883767
+        }
+      },
+      "block-law-50f0-5-0": {
+        "output_stopped": true,
+        "source_context": 3587,
+        "rounds": 33,
+        "confirmed_tokens": 97,
+        "decode_seconds": 3.972887541720411,
+        "confirmed_tokens_per_second": 24.415490995246074,
+        "gpu_command_time_fraction": 0.8852516076000131,
+        "gpu_dram_GB_per_confirmed_token": 2.1872778235415424,
+        "gpu_dram_GB_per_second": 53.40346200477997,
+        "system_dram_GB_per_second": 55.60491837858744,
+        "target_batches_by_width": {
+          "3": 2,
+          "4": 1,
+          "5": 30
+        },
+        "target_budget": {
+          "wall_ms_per_confirmed_token": 20.0,
+          "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+          "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 0.9113657598089762,
+          "observed_non_gpu_dram_GB_per_second": 2.201456373807485,
+          "system_GB_per_second_at_target_and_observed_non_gpu_rate": 111.56534755088462,
+          "fraction_of_shared_peak_at_target_and_observed_non_gpu_rate": 0.9297112295907052,
+          "minimum_fraction_of_gpu_command_time_to_remove": 0.44839431443816535,
+          "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 48.27963140138138
+        }
+      },
+      "block-law-50f0-5-1": {
+        "output_stopped": false,
+        "source_context": 1168,
+        "rounds": 122,
+        "confirmed_tokens": 256,
+        "decode_seconds": 14.675954666628968,
+        "confirmed_tokens_per_second": 17.443498962429175,
+        "gpu_command_time_fraction": 0.844142152238491,
+        "gpu_dram_GB_per_confirmed_token": 3.0616247498767994,
+        "gpu_dram_GB_per_second": 53.40544814782343,
+        "system_dram_GB_per_second": 55.95846177070759,
+        "target_batches_by_width": {
+          "1": 2,
+          "2": 1,
+          "3": 3,
+          "4": 2,
+          "5": 114
+        },
+        "target_budget": {
+          "wall_ms_per_confirmed_token": 20.0,
+          "shared_dram_GB_available_per_token_at_rated_peak": 2.4,
+          "fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token": 1.275676979115333,
+          "observed_non_gpu_dram_GB_per_second": 2.553013622884161,
+          "system_GB_per_second_at_target_and_observed_non_gpu_rate": 155.63425111672413,
+          "fraction_of_shared_peak_at_target_and_observed_non_gpu_rate": 1.2969520926393678,
+          "minimum_fraction_of_gpu_command_time_to_remove": 0.5867165520363458,
+          "tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted": 51.00400506630707
+        }
+      }
+    },
+    "implementation": ".runs/dispatch-3ca35c6/block-study/BlockLaw.swift",
+    "harness": ".runs/dispatch-3ca35c6/block-study/build.py"
   }
 }
