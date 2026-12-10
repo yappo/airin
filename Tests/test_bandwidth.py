@@ -32,3 +32,22 @@ class SampledBandwidthTests(unittest.TestCase):
         self.assertEqual(report["gpu_dram_GB_per_second"], 90)
         isolated = bandwidth.summarize(samples, [{"startUptime": 2, "endUptime": 4, "confirmedTokens": 1}])
         self.assertEqual(isolated["sampled_bandwidth_during_decode"]["gpu"], {"p50_GB_s": 110, "p95_GB_s": 110})
+        self.assertNotIn("by_dominant_gpu_state", profile)
+
+    def test_bandwidth_in_intervals_with_a_dominant_gpu_state(self):
+        rows = [
+            {"uptime": t, "GFX DCS RD": gpu * 10**9, "GFX DCS WR": 0,
+             "DCS RD": (gpu + 5*t) * 10**9, "DCS WR": 0, "GPUPH P15": p15, "GPUPH OFF": off}
+            for t, gpu, p15, off in [(0, 0, 0, 0), (1, 90, 9, 1), (2, 160, 27, 1),
+                                      (3, 210, 32, 6), (4, 215, 32, 16), (5, 225, 32, 16)]
+        ]
+        windows = [{"startUptime": 0.5, "endUptime": 5, "confirmedTokens": 5}]
+        profile = bandwidth.summarize(rows, windows)["sampled_bandwidth_during_decode"]
+        groups = profile["by_dominant_gpu_state"]
+        self.assertEqual(groups["P15"]["intervals"], 2)
+        self.assertEqual(groups["P15"]["decode_seconds"], 1.5)
+        self.assertAlmostEqual(groups["P15"]["gpu_GB_s"], (45 + 70) / 1.5)
+        self.assertEqual(groups["mixed"]["system_GB_s"], 55)
+        self.assertEqual(groups["OFF"]["gpu_GB_s"], 5)
+        self.assertEqual(groups["unreported"]["decode_seconds"], 1)
+        self.assertAlmostEqual(sum(g["fraction_of_decode_time"] for g in groups.values()), 1)

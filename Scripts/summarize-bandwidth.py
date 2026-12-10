@@ -8,9 +8,10 @@ from pathlib import Path
 COUNTERS = ("GFX DCS RD", "GFX DCS WR", "DCS RD", "DCS WR")
 
 
-def sampled_bandwidth(samples, overlap_seconds, peak_gb_s):
+def sampled_bandwidth(samples, overlap_seconds, peak_gb_s, states=()):
     """Weight each hardware sampling interval by its overlap with confirmed decode."""
     intervals = []
+    state_bands = {}
     for index, overlap in enumerate(overlap_seconds):
         if overlap <= 0:
             continue
@@ -21,6 +22,18 @@ def sampled_bandwidth(samples, overlap_seconds, peak_gb_s):
             for read, write in (COUNTERS[:2], COUNTERS[2:])
         )
         intervals.append((gpu, system, overlap, duration))
+        if states:
+            ticks = {state: b[state] - a[state] for state in states}
+            most = max(ticks, key=ticks.get)
+            total_ticks = sum(ticks.values())
+            label = "unreported"
+            if total_ticks:
+                label = most.removeprefix("GPUPH ") if 10 * ticks[most] >= 9 * total_ticks else "mixed"
+            band = state_bands.setdefault(label, dict(intervals=0, seconds=0.0, gpu_GB=0.0, system_GB=0.0))
+            band["intervals"] += 1
+            band["seconds"] += overlap
+            band["gpu_GB"] += overlap * gpu
+            band["system_GB"] += overlap * system
 
     total = sum(row[2] for row in intervals)
     result = {
@@ -43,6 +56,15 @@ def sampled_bandwidth(samples, overlap_seconds, peak_gb_s):
                 for percent in (80, 90, 100)
             }
         result[label] = rates
+    if state_bands:
+        # IOReport exposes residency per sampling interval, not the state of each memory transaction.
+        result["by_dominant_gpu_state"] = {
+            state: {"intervals": b["intervals"], "decode_seconds": b["seconds"],
+                    "fraction_of_decode_time": b["seconds"] / total,
+                    "gpu_GB_s": b["gpu_GB"] / b["seconds"], "system_GB_s": b["system_GB"] / b["seconds"]}
+            for state, b in state_bands.items()
+        }
+        result["dominant_state_minimum_residency"] = 0.90
     return result
 
 
@@ -193,7 +215,7 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
             raise ValueError("Target throughput must be positive and finite")
         result["target_confirmed_tokens_per_second"] = target_tok_s
         result["required_gpu_dram_GB_per_second_at_measured_bytes_per_token"] = result["gpu_dram_GB_per_confirmed_token"] * target_tok_s
-    result["sampled_bandwidth_during_decode"] = sampled_bandwidth(samples, overlap_seconds, peak_gb_s)
+    result["sampled_bandwidth_during_decode"] = sampled_bandwidth(samples, overlap_seconds, peak_gb_s, states)
     return result
 
 

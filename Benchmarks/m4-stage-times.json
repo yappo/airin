@@ -1,0 +1,1070 @@
+{
+  "base_commit": "e5d3461",
+  "machine": "M4 MacBook Air, 10 GPU cores, 32 GiB unified memory. Rated 120 decimal GB/s shared. Xcode open and Safari closed.",
+  "transcript_sha256": "8d77c884d27a0c9602ba76a09b50313515977d1a4a34dbf45c94c146cbc3f9af",
+  "seed": "14297437102453526376",
+  "profile": {
+    "raw_prefix": ".runs/metal-83ef6ec/late-target-stages-e5d-paged",
+    "method": "3587 previous tokens. Independently sample 512 tokens and match all IDs. Every fifth target round, offset one, split consecutive kernel/shape changes into Metal compute encoders. Collect two GPU timestamps per encoder and reuse pages of 4096 samples after command completion. Per-position totals contain all 40 layers. Profiled and unprofiled rounds have a different mix and encoder barriers perturb execution. Phase names identify dispatches, neither cycle counters nor occupancy.",
+    "bands": {
+      "all": {
+        "profiled_rounds": 42,
+        "profiled_positions": 165,
+        "target_and_commit_gpu_ms_per_profiled_position": 23.15659772774035,
+        "unprofiled_rounds": 165,
+        "unprofiled_positions": 746,
+        "target_and_commit_gpu_ms_per_unprofiled_position": 19.439290996555716,
+        "sum_timestamps_ms": 3376.913984,
+        "stage_gpu_ms_per_profiled_position": {
+          "grouped_expert_gate 512x2048x4x64": 2.9777,
+          "affine_prompt 8192x2048x8x64": 2.5451,
+          "grouped_expert_down 2048x512x4x64": 1.6844,
+          "affine_prompt 248320x2048x6x64": 1.6199,
+          "affine_prompt 2048x4096x8x64": 1.5475,
+          "attend": 1.4092,
+          "affine_prompt 8192x256x8x64": 1.052,
+          "affine_prompt 4096x2048x8x64": 0.973,
+          "affine_prompt 256x8192x8x64": 0.9467,
+          "sparse_softmax_rows": 0.8568,
+          "norm": 0.811,
+          "affine_prompt 4x8192x8x64": 0.6581,
+          "affine_prompt 512x2048x8x128": 0.505,
+          "score_keys": 0.4406,
+          "dense_bf_mv 2048x0x256": 0.305,
+          "delta_step": 0.2743,
+          "affine_prompt 2048x512x8x128": 0.2603,
+          "index_select": 0.2121,
+          "affine_prompt 32x2048x8x64": 0.1784,
+          "affine_prompt 512x2048x8x64": 0.1159,
+          "mix_streams": 0.0932,
+          "inject_streams": 0.0815,
+          "affine_prompt 1x2048x8x64": 0.0795,
+          "convolution": 0.0703,
+          "select_experts": 0.0669,
+          "affine_prompt 640x2048x8x64": 0.0666,
+          "index_scores": 0.0644,
+          "combine_experts": 0.0479,
+          "affine_mv_four 8192x2048x8x64": 0.0469,
+          "copy_floats": 0.0441,
+          "elementwise": 0.0437,
+          "rope": 0.042,
+          "order_experts": 0.0367,
+          "gated_experts": 0.0346,
+          "split_query": 0.0281,
+          "affine_mv_four 2048x4096x8x64": 0.0281,
+          "rope_cache": 0.0269,
+          "affine_mv_four 248320x2048x6x64": 0.024,
+          "index_pool": 0.022,
+          "prepare_delta": 0.0209,
+          "store_values": 0.0197,
+          "affine_mv_four 4096x2048x8x64": 0.0183,
+          "affine_prompt 2048x2048x8x64": 0.0177,
+          "affine_mv_four 2048x512x4x64": 0.0167,
+          "affine_mv_four 8192x256x8x64": 0.015,
+          "stream_down_single": 0.014,
+          "affine_mv 4x8192x8x64": 0.0068,
+          "ple_gate": 0.0053,
+          "affine_mv_four 2048x512x8x128": 0.0042,
+          "affine_mv_four 512x2048x8x64": 0.0022,
+          "affine_mv 32x2048x8x64": 0.0019,
+          "affine_mv 1x2048x8x64": 0.0015,
+          "affine_mv_four 640x2048x8x64": 0.0012,
+          "affine_mv_four 2048x2048x8x64": 0.0003
+        }
+      },
+      "narrow": {
+        "profiled_rounds": 32,
+        "profiled_positions": 96,
+        "target_and_commit_gpu_ms_per_profiled_position": 25.480723090974305,
+        "unprofiled_rounds": 101,
+        "unprofiled_positions": 300,
+        "target_and_commit_gpu_ms_per_unprofiled_position": 21.86445611141001,
+        "sum_timestamps_ms": 2130.62232,
+        "stage_gpu_ms_per_profiled_position": {
+          "grouped_expert_gate 512x2048x4x64": 3.1443,
+          "affine_prompt 8192x2048x8x64": 2.6777,
+          "grouped_expert_down 2048x512x4x64": 1.781,
+          "affine_prompt 2048x4096x8x64": 1.6935,
+          "affine_prompt 248320x2048x6x64": 1.6306,
+          "attend": 1.4369,
+          "affine_prompt 8192x256x8x64": 1.1147,
+          "affine_prompt 256x8192x8x64": 1.0796,
+          "affine_prompt 4096x2048x8x64": 1.044,
+          "norm": 1.006,
+          "sparse_softmax_rows": 0.8556,
+          "affine_prompt 4x8192x8x64": 0.842,
+          "affine_prompt 512x2048x8x128": 0.5578,
+          "score_keys": 0.445,
+          "dense_bf_mv 2048x0x256": 0.3502,
+          "delta_step": 0.3154,
+          "affine_prompt 2048x512x8x128": 0.2903,
+          "affine_prompt 32x2048x8x64": 0.225,
+          "index_select": 0.2117,
+          "affine_prompt 512x2048x8x64": 0.1301,
+          "mix_streams": 0.1049,
+          "affine_prompt 1x2048x8x64": 0.1021,
+          "inject_streams": 0.0905,
+          "select_experts": 0.0868,
+          "affine_mv_four 8192x2048x8x64": 0.0806,
+          "convolution": 0.0802,
+          "affine_prompt 640x2048x8x64": 0.0738,
+          "index_scores": 0.0654,
+          "gated_experts": 0.0595,
+          "elementwise": 0.0548,
+          "combine_experts": 0.0544,
+          "affine_mv_four 2048x4096x8x64": 0.0483,
+          "copy_floats": 0.0465,
+          "rope": 0.042,
+          "order_experts": 0.0414,
+          "affine_mv_four 248320x2048x6x64": 0.0412,
+          "affine_mv_four 4096x2048x8x64": 0.0314,
+          "affine_mv_four 2048x512x4x64": 0.0287,
+          "rope_cache": 0.0271,
+          "prepare_delta": 0.027,
+          "split_query": 0.0265,
+          "affine_mv_four 8192x256x8x64": 0.0257,
+          "stream_down_single": 0.024,
+          "index_pool": 0.0219,
+          "store_values": 0.02,
+          "affine_prompt 2048x2048x8x64": 0.0195,
+          "affine_mv 4x8192x8x64": 0.0116,
+          "affine_mv_four 2048x512x8x128": 0.0073,
+          "ple_gate": 0.0069,
+          "affine_mv_four 512x2048x8x64": 0.0038,
+          "affine_mv 32x2048x8x64": 0.0033,
+          "affine_mv 1x2048x8x64": 0.0025,
+          "affine_mv_four 640x2048x8x64": 0.0021,
+          "affine_mv_four 2048x2048x8x64": 0.0005
+        }
+      },
+      "wide": {
+        "profiled_rounds": 10,
+        "profiled_positions": 69,
+        "target_and_commit_gpu_ms_per_profiled_position": 19.923032004980072,
+        "unprofiled_rounds": 64,
+        "unprofiled_positions": 446,
+        "target_and_commit_gpu_ms_per_unprofiled_position": 17.808014013469865,
+        "sum_timestamps_ms": 1246.291664,
+        "stage_gpu_ms_per_profiled_position": {
+          "grouped_expert_gate 512x2048x4x64": 2.746,
+          "affine_prompt 8192x2048x8x64": 2.3606,
+          "affine_prompt 248320x2048x6x64": 1.605,
+          "grouped_expert_down 2048x512x4x64": 1.5499,
+          "attend": 1.3706,
+          "affine_prompt 2048x4096x8x64": 1.3443,
+          "affine_prompt 8192x256x8x64": 0.9648,
+          "affine_prompt 4096x2048x8x64": 0.8741,
+          "sparse_softmax_rows": 0.8585,
+          "affine_prompt 256x8192x8x64": 0.7618,
+          "norm": 0.5398,
+          "score_keys": 0.4344,
+          "affine_prompt 512x2048x8x128": 0.4315,
+          "affine_prompt 4x8192x8x64": 0.4022,
+          "dense_bf_mv 2048x0x256": 0.2422,
+          "affine_prompt 2048x512x8x128": 0.2185,
+          "delta_step": 0.2171,
+          "index_select": 0.2127,
+          "affine_prompt 32x2048x8x64": 0.1135,
+          "affine_prompt 512x2048x8x64": 0.0961,
+          "mix_streams": 0.077,
+          "inject_streams": 0.069,
+          "index_scores": 0.063,
+          "affine_prompt 640x2048x8x64": 0.0566,
+          "convolution": 0.0565,
+          "affine_prompt 1x2048x8x64": 0.0479,
+          "rope": 0.042,
+          "copy_floats": 0.0409,
+          "select_experts": 0.0393,
+          "combine_experts": 0.039,
+          "split_query": 0.0303,
+          "order_experts": 0.0302,
+          "elementwise": 0.0284,
+          "rope_cache": 0.0265,
+          "index_pool": 0.022,
+          "store_values": 0.0193,
+          "affine_prompt 2048x2048x8x64": 0.0152,
+          "prepare_delta": 0.0125,
+          "ple_gate": 0.0031
+        }
+      }
+    }
+  },
+  "sparse_attention_lanes": {
+    "method": "Partition the selected four-token cache block indices by the lanes that sum them. Preserve ordering of the contributions to each lane. Compare two independent late continuations alternating the mode after each 128 verified outputs in 0110 and 1001 order.",
+    "means": [
+      {
+        "mode": 0,
+        "confirmed": 512,
+        "positions": 911,
+        "rounds": 207,
+        "tok_s": 20.38514029781896,
+        "GPU_GB_s": 42.68507654193741,
+        "system_GB_s": 44.95013409440341,
+        "GPU_GB_per_token": 2.093930967279355,
+        "target_GPU_ms_per_position": 23.402061059155514,
+        "command_fraction": 0.9060627569030255,
+        "P15": 0.04177062708648886
+      },
+      {
+        "mode": 1,
+        "confirmed": 512,
+        "positions": 911,
+        "rounds": 207,
+        "tok_s": 20.370907779401843,
+        "GPU_GB_s": 42.72400834595261,
+        "system_GB_s": 45.35178856427434,
+        "GPU_GB_per_token": 2.097305078821928,
+        "target_GPU_ms_per_position": 23.521369282753255,
+        "command_fraction": 0.9113023752695886,
+        "P15": 0.00039148911953566226
+      }
+    ],
+    "runs": [
+      {
+        "tag": "0110",
+        "blocks": [
+          {
+            "end_id": 128,
+            "mode": 0,
+            "seconds": 5.9331660833559,
+            "confirmed": 128,
+            "rounds": 61,
+            "positions": 220,
+            "target_GPU_ms_per_position": 22.450597158670213,
+            "GPU_read_write_GB_s": 47.34111175089353,
+            "system_GB_s": 49.63376394916968,
+            "command_fraction": 0.8891436308206967,
+            "P15": 0.17682381079775927
+          },
+          {
+            "end_id": 256,
+            "mode": 1,
+            "seconds": 6.423396541795228,
+            "confirmed": 128,
+            "rounds": 51,
+            "positions": 233,
+            "target_GPU_ms_per_position": 23.217131437927627,
+            "GPU_read_write_GB_s": 42.612167883843746,
+            "system_GB_s": 45.63856021285024,
+            "command_fraction": 0.9019778067735577,
+            "P15": 0.0013385603494191327
+          },
+          {
+            "end_id": 384,
+            "mode": 1,
+            "seconds": 6.038919499900658,
+            "confirmed": 128,
+            "rounds": 50,
+            "positions": 226,
+            "target_GPU_ms_per_position": 22.478351586748666,
+            "GPU_read_write_GB_s": 43.50190962702995,
+            "system_GB_s": 45.89854960379226,
+            "command_fraction": 0.9047352414648234,
+            "P15": 0.00020558935453426978
+          },
+          {
+            "end_id": 512,
+            "mode": 0,
+            "seconds": 6.146526374941459,
+            "confirmed": 128,
+            "rounds": 45,
+            "positions": 232,
+            "target_GPU_ms_per_position": 23.37860578311314,
+            "GPU_read_write_GB_s": 41.616896482248215,
+            "system_GB_s": 43.94258533392889,
+            "command_fraction": 0.9340931134225139,
+            "P15": 0.0
+          }
+        ],
+        "min_memory_free_percent": 18,
+        "swapouts": 0,
+        "peak_thermal_state": 1
+      },
+      {
+        "tag": "1001",
+        "blocks": [
+          {
+            "end_id": 128,
+            "mode": 1,
+            "seconds": 6.427397916675545,
+            "confirmed": 128,
+            "rounds": 61,
+            "positions": 220,
+            "target_GPU_ms_per_position": 24.81847689301834,
+            "GPU_read_write_GB_s": 43.798200275378285,
+            "system_GB_s": 46.105502313121434,
+            "command_fraction": 0.9081383958042397,
+            "P15": 0.0
+          },
+          {
+            "end_id": 256,
+            "mode": 0,
+            "seconds": 6.649321666714968,
+            "confirmed": 128,
+            "rounds": 51,
+            "positions": 233,
+            "target_GPU_ms_per_position": 23.666921674145,
+            "GPU_read_write_GB_s": 41.00793939771895,
+            "system_GB_s": 43.26959840697413,
+            "command_fraction": 0.886563078019264,
+            "P15": 0.0
+          },
+          {
+            "end_id": 384,
+            "mode": 0,
+            "seconds": 6.387320249923505,
+            "confirmed": 128,
+            "rounds": 50,
+            "positions": 226,
+            "target_GPU_ms_per_position": 24.079278576217664,
+            "GPU_read_write_GB_s": 41.13393951798164,
+            "system_GB_s": 43.31855684367613,
+            "command_fraction": 0.915104779914494,
+            "P15": 0.0
+          },
+          {
+            "end_id": 512,
+            "mode": 1,
+            "seconds": 6.244168416655157,
+            "confirmed": 128,
+            "rounds": 45,
+            "positions": 232,
+            "target_GPU_ms_per_position": 23.612945760697617,
+            "GPU_read_write_GB_s": 40.98101459228911,
+            "system_GB_s": 43.75216609548477,
+            "command_fraction": 0.9305026819313041,
+            "P15": 0.0
+          }
+        ],
+        "min_memory_free_percent": 18,
+        "swapouts": 0,
+        "peak_thermal_state": 1
+      }
+    ]
+  },
+  "joined_quantized_projections": {
+    "method": "24 recorded tokens after two prefixes, widths 3 and 8, 4 passes at each width/prefix/mode in alternating order. Compare SHA-256 of all vocabulary rows/positions. Modes 0 original, 1 fused residual mixer down/injection pair, 2 grouped recurrent QKV/gates or attention projections, 3 both. All four passes included in the median. These times measure the target given known tokens.",
+    "raw_prefix": ".runs/metal-83ef6ec/joined-grid-e5d",
+    "full_logits_sha256": {
+      "1168": "5dae518f68a0e0c3db4b57e9259fc300cbb4bab5d1eb5c56b70970c4ef79044c",
+      "3587": "1b14887d38452cd8522d21261ce7ef4038599b91791f1735c4ce8d0ace4d137d"
+    },
+    "windows": 64,
+    "medians": [
+      {
+        "prefix": 1168,
+        "width": 3,
+        "mode": 0,
+        "median_gpu_ms_per_evaluated_position": 19.848742188211567
+      },
+      {
+        "prefix": 1168,
+        "width": 3,
+        "mode": 1,
+        "median_gpu_ms_per_evaluated_position": 19.363144098557918
+      },
+      {
+        "prefix": 1168,
+        "width": 3,
+        "mode": 2,
+        "median_gpu_ms_per_evaluated_position": 19.642362847662298
+      },
+      {
+        "prefix": 1168,
+        "width": 3,
+        "mode": 3,
+        "median_gpu_ms_per_evaluated_position": 18.93643662939818
+      },
+      {
+        "prefix": 1168,
+        "width": 8,
+        "mode": 0,
+        "median_gpu_ms_per_evaluated_position": 16.72302430658116
+      },
+      {
+        "prefix": 1168,
+        "width": 8,
+        "mode": 1,
+        "median_gpu_ms_per_evaluated_position": 16.58096961728006
+      },
+      {
+        "prefix": 1168,
+        "width": 8,
+        "mode": 2,
+        "median_gpu_ms_per_evaluated_position": 16.451795137982117
+      },
+      {
+        "prefix": 1168,
+        "width": 8,
+        "mode": 3,
+        "median_gpu_ms_per_evaluated_position": 16.75060677068056
+      },
+      {
+        "prefix": 3587,
+        "width": 3,
+        "mode": 0,
+        "median_gpu_ms_per_evaluated_position": 21.836646699739504
+      },
+      {
+        "prefix": 3587,
+        "width": 3,
+        "mode": 1,
+        "median_gpu_ms_per_evaluated_position": 21.243068576344136
+      },
+      {
+        "prefix": 3587,
+        "width": 3,
+        "mode": 2,
+        "median_gpu_ms_per_evaluated_position": 21.365808158710326
+      },
+      {
+        "prefix": 3587,
+        "width": 3,
+        "mode": 3,
+        "median_gpu_ms_per_evaluated_position": 20.671407986204336
+      },
+      {
+        "prefix": 3587,
+        "width": 8,
+        "mode": 0,
+        "median_gpu_ms_per_evaluated_position": 18.27690277787042
+      },
+      {
+        "prefix": 3587,
+        "width": 8,
+        "mode": 1,
+        "median_gpu_ms_per_evaluated_position": 18.577204860775964
+      },
+      {
+        "prefix": 3587,
+        "width": 8,
+        "mode": 2,
+        "median_gpu_ms_per_evaluated_position": 18.879175347440956
+      },
+      {
+        "prefix": 3587,
+        "width": 8,
+        "mode": 3,
+        "median_gpu_ms_per_evaluated_position": 18.826388020897866
+      }
+    ],
+    "held_out_adaptive": {
+      "method": "Both groups only at widths 2 to 4. Otherwise use original dispatches. Two process launches with reversed 128-token blocks of real late generation.",
+      "means": [
+        {
+          "mode": 0,
+          "confirmed": 512,
+          "positions": 911,
+          "rounds": 207,
+          "tok_s": 19.285151022794246,
+          "GPU_GB_s": 40.40458295088481,
+          "system_GB_s": 42.76632265884933,
+          "GPU_GB_per_token": 2.095113639666512,
+          "target_GPU_ms_per_position": 25.05746002532143,
+          "command_fraction": 0.9182499465963029,
+          "P15": 0.005014794208232987
+        },
+        {
+          "mode": 1,
+          "confirmed": 512,
+          "positions": 911,
+          "rounds": 207,
+          "tok_s": 19.360634122250914,
+          "GPU_GB_s": 40.62237003847901,
+          "system_GB_s": 43.18676704445578,
+          "GPU_GB_per_token": 2.0981941904367827,
+          "target_GPU_ms_per_position": 24.59186749902383,
+          "command_fraction": 0.9056495513345102,
+          "P15": 0.001653208232096167
+        }
+      ],
+      "runs": [
+        {
+          "tag": "0110",
+          "blocks": [
+            {
+              "end_id": 128,
+              "mode": 0,
+              "seconds": 6.858124625054188,
+              "confirmed": 128,
+              "rounds": 61,
+              "positions": 220,
+              "target_GPU_ms_per_position": 24.79094128754117,
+              "GPU_read_write_GB_s": 41.026961943822194,
+              "system_GB_s": 43.698752354889734,
+              "command_fraction": 0.8495329241165497,
+              "P15": 0.019413089626111497
+            },
+            {
+              "end_id": 256,
+              "mode": 1,
+              "seconds": 6.977474125102162,
+              "confirmed": 128,
+              "rounds": 51,
+              "positions": 233,
+              "target_GPU_ms_per_position": 24.370972281461782,
+              "GPU_read_write_GB_s": 39.11321022100738,
+              "system_GB_s": 41.52024390013935,
+              "command_fraction": 0.8717962222495913,
+              "P15": 0.0
+            },
+            {
+              "end_id": 384,
+              "mode": 1,
+              "seconds": 6.867174833430909,
+              "confirmed": 128,
+              "rounds": 50,
+              "positions": 226,
+              "target_GPU_ms_per_position": 23.84889620164125,
+              "GPU_read_write_GB_s": 38.350084752369334,
+              "system_GB_s": 41.00476285601586,
+              "command_fraction": 0.8444108346516712,
+              "P15": 0.0
+            },
+            {
+              "end_id": 512,
+              "mode": 0,
+              "seconds": 6.637584333366249,
+              "confirmed": 128,
+              "rounds": 45,
+              "positions": 232,
+              "target_GPU_ms_per_position": 24.56394306776427,
+              "GPU_read_write_GB_s": 38.5040772387463,
+              "system_GB_s": 40.72388574896444,
+              "command_fraction": 0.9095605715502236,
+              "P15": 0.0
+            }
+          ],
+          "min_memory_free_percent": 18,
+          "swapouts": 0,
+          "peak_thermal_state": 1
+        },
+        {
+          "tag": "1001",
+          "blocks": [
+            {
+              "end_id": 128,
+              "mode": 1,
+              "seconds": 6.252574833430117,
+              "confirmed": 128,
+              "rounds": 61,
+              "positions": 220,
+              "target_GPU_ms_per_position": 25.30379734896335,
+              "GPU_read_write_GB_s": 45.02887128204039,
+              "system_GB_s": 47.46293982130366,
+              "command_fraction": 0.952602946362066,
+              "P15": 0.006992283755111306
+            },
+            {
+              "end_id": 256,
+              "mode": 0,
+              "seconds": 6.59612433341681,
+              "confirmed": 128,
+              "rounds": 51,
+              "positions": 233,
+              "target_GPU_ms_per_position": 25.39899266777608,
+              "GPU_read_write_GB_s": 41.30692362329792,
+              "system_GB_s": 43.442363162420186,
+              "command_fraction": 0.9593777808107367,
+              "P15": 0.0
+            },
+            {
+              "end_id": 384,
+              "mode": 0,
+              "seconds": 6.457090250158217,
+              "confirmed": 128,
+              "rounds": 50,
+              "positions": 226,
+              "target_GPU_ms_per_position": 25.47141113493641,
+              "GPU_read_write_GB_s": 40.775409884330415,
+              "system_GB_s": 43.18491382835471,
+              "command_fraction": 0.9581536873954227,
+              "P15": 0.0
+            },
+            {
+              "end_id": 512,
+              "mode": 1,
+              "seconds": 6.348191000084626,
+              "confirmed": 128,
+              "rounds": 45,
+              "positions": 232,
+              "target_GPU_ms_per_position": 24.862365481410585,
+              "GPU_read_write_GB_s": 40.39905053363872,
+              "system_GB_s": 43.167113584081164,
+              "command_fraction": 0.962857673408397,
+              "P15": 0.0
+            }
+          ],
+          "min_memory_free_percent": 18,
+          "swapouts": 0,
+          "peak_thermal_state": 1
+        }
+      ]
+    }
+  },
+  "attention_value": {
+    "method": "4096 stored BF16-rounded values per case, eight attention states from layers 3, 15, 23 and 39 at model positions 3586 and 3589. Split value sum across 4/8/16 SIMD groups. When the BF16 result is uncertain recompute in the reference order. Include fallback time. Byte compare all values to the captured reference after every window.",
+    "raw_prefix": ".runs/metal-83ef6ec/parallel-value-e5d",
+    "all_windows": 128,
+    "exclude_pass_zero_from_timing": true,
+    "measurements": [
+      {
+        "parts": 0,
+        "windows": 24,
+        "median_gpu_ms_per_call": 0.11429939390125421,
+        "mean_recomputed_fraction": 0.0
+      },
+      {
+        "parts": 4,
+        "windows": 24,
+        "median_gpu_ms_per_call": 0.2323814640996196,
+        "mean_recomputed_fraction": 0.18206787109375
+      },
+      {
+        "parts": 8,
+        "windows": 24,
+        "median_gpu_ms_per_call": 0.23113238569493932,
+        "mean_recomputed_fraction": 0.1688232421875
+      },
+      {
+        "parts": 16,
+        "windows": 24,
+        "median_gpu_ms_per_call": 0.21749561622830998,
+        "mean_recomputed_fraction": 0.162200927734375
+      }
+    ]
+  },
+  "expert_tile": {
+    "method": "Real 8-token routed inputs, matching every gate/up value (32768) and down value (131072). row is the number of rows from each gate/up matrix and half the number of rows of a down tile. The original uses row=2.",
+    "raw_prefix": ".runs/metal-83ef6ec/expert-rows-e5d",
+    "all_windows": 40,
+    "exclude_pass_zero_from_timing": true,
+    "measurements": [
+      {
+        "projection": "routed-down",
+        "row": 1,
+        "windows": 4,
+        "median_gpu_ms_per_call": 0.40714481046823947
+      },
+      {
+        "projection": "routed-down",
+        "row": 2,
+        "windows": 4,
+        "median_gpu_ms_per_call": 0.3977504433060044
+      },
+      {
+        "projection": "routed-down",
+        "row": 4,
+        "windows": 4,
+        "median_gpu_ms_per_call": 0.41256310608113034
+      },
+      {
+        "projection": "routed-down",
+        "row": 8,
+        "windows": 4,
+        "median_gpu_ms_per_call": 0.4284698614760095
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "row": 1,
+        "windows": 4,
+        "median_gpu_ms_per_call": 0.6952842467810165
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "row": 2,
+        "windows": 4,
+        "median_gpu_ms_per_call": 0.723443853524175
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "row": 4,
+        "windows": 4,
+        "median_gpu_ms_per_call": 0.7644375000920802
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "row": 8,
+        "windows": 4,
+        "median_gpu_ms_per_call": 0.8934813355414437
+      }
+    ]
+  },
+  "vocabulary_ranking": {
+    "method": "Same saved 16 rows of 248320 vocabulary scores. Compare all top 20 score and ID pairs. Time 512 calls per implementation/pass, eight alternating passes, discard the first per implementation for the median. Host ranking latency only.",
+    "input_sha256": "09830fbb6fc7827d35441c507c8749558f1961a96bdb4a88c9353e5b2a53efda",
+    "scalar": {
+      "microseconds_per_ranking": [
+        216.38639321963637,
+        183.12337238057808,
+        184.51944987418756,
+        183.7157389559252,
+        185.17610675417018,
+        185.64542642707238,
+        185.1879882792673,
+        187.9709472518698
+      ],
+      "median_excluding_first": 185.17610675417018
+    },
+    "simd": {
+      "microseconds_per_ranking": [
+        16.790201812000305,
+        16.589843767178536,
+        17.028157515142084,
+        16.927571607538994,
+        17.186279251291126,
+        16.943033813276998,
+        17.259847027162323,
+        17.04077146769123
+      ],
+      "median_excluding_first": 17.028157515142084
+    }
+  },
+  "product_replay": {
+    "method": "Independent held-out generation using the production sampler from the release test suite. Full Swift suite includes 5 opt-in tests skipped. GPU measured per command. On-host compilation of separate test programs also occurred in the suite window. This is a correctness/run-time observation, not an isolated before/after speed comparison.",
+    "raw_prefix": ".runs/metal-83ef6ec/product-ranked-e5d",
+    "release_tests_passed": 28,
+    "disabled_tests": 5,
+    "prefix_tokens": 3587,
+    "expected_ids_matched": 512,
+    "confirmed_tokens": 512,
+    "confirmed_tokens_per_second": 22.695165862949324,
+    "decode_seconds": 22.55987037468003,
+    "gpu_command_ms_per_confirmed_token": 37.21634659814299,
+    "gpu_command_time_fraction": 0.844631158857865,
+    "target_gpu_ms_per_evaluated_position": 19.58493898661923,
+    "gpu_reported_active_fraction": 0.8908957955779908,
+    "gpu_dram_GB_per_confirmed_token": 2.09512327590803,
+    "gpu_dram_GB_per_second": 47.549170250058474,
+    "system_dram_GB_per_second": 50.436998433773155,
+    "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 104.75616379540149,
+    "gpu_command_ms_per_confirmed_token_by_phase": {
+      "target_and_state_commit": 34.84742073595726,
+      "draft_proposal": 1.7570858554449842,
+      "draft_history_update": 0.6118400067407492
+    },
+    "sampled_bandwidth_during_decode": {
+      "intervals_overlapping_decode": 375,
+      "decode_seconds_covered": 22.55987037468003,
+      "longest_counter_interval_seconds": 0.06114191666711122,
+      "gpu": {
+        "p50_GB_s": 48.785316845095366,
+        "p95_GB_s": 58.45546642448294,
+        "fraction_of_decode_time_at_or_above_rated_percent": {
+          "80": 0.0,
+          "90": 0.0,
+          "100": 0.0
+        }
+      },
+      "system": {
+        "p50_GB_s": 51.49116598740329,
+        "p95_GB_s": 60.88563660351497,
+        "fraction_of_decode_time_at_or_above_rated_percent": {
+          "80": 0.0,
+          "90": 0.0,
+          "100": 0.0
+        }
+      },
+      "by_dominant_gpu_state": {
+        "mixed": {
+          "intervals": 187,
+          "decode_seconds": 11.259405020566192,
+          "fraction_of_decode_time": 0.4990899696481915,
+          "gpu_GB_s": 42.59687422326818,
+          "system_GB_s": 45.735502538829586
+        },
+        "P15": {
+          "intervals": 188,
+          "decode_seconds": 11.30046535411384,
+          "fraction_of_decode_time": 0.5009100303518085,
+          "gpu_GB_s": 52.48347206861792,
+          "system_GB_s": 55.12141140482209
+        }
+      },
+      "dominant_state_minimum_residency": 0.9
+    }
+  },
+  "signed_app": {
+    "trial": ".runs/throughput-e5d3461/desktop/20261210T190026.380726Z/trials.jsonl",
+    "method": "One empty workspace, single Japanese tasks CLI request, build, execute and evaluate on unseen cases. Late rows start after the halfway point of cumulative generation time. Intervals for the state breakdown are labeled when at least 90% of GPU residency ticks match one state.",
+    "task": "tasks",
+    "entry": "desktop",
+    "passed": true,
+    "agent_executable_sha256": "f4f7f85687b927c5bb891c64fae3bf54c9afc6fae2a7496f459598760b1e80b1",
+    "generation_mode": "verified",
+    "expert_weight_mode": "mapped",
+    "elapsed_seconds": 204.92,
+    "context_tokens": 32768,
+    "tool_calls": 17,
+    "inference": {
+      "generatedTokens": 2475,
+      "prefillTokensPerSecond": 42.941850713971874,
+      "prefillSeconds": 42.592481916595716,
+      "peakContextTokens": 4304,
+      "metalAllocatedBytes": 21960261632
+    },
+    "tools": {
+      "write_file": 1,
+      "build": 2,
+      "tool_error": 1,
+      "run_program": 12,
+      "edit_file": 1
+    },
+    "system": {
+      "samples": 208,
+      "min_memory_free_percent": 18,
+      "memory_pressure_levels": [
+        1
+      ],
+      "swapouts": 0,
+      "min_Xcode": 1,
+      "max_Safari": 0,
+      "peak_thermal_state": 1
+    },
+    "full": {
+      "confirmed_tokens": 2475,
+      "confirmed_tokens_per_second": 22.902698309242894,
+      "decode_seconds": 108.06586920813425,
+      "gpu_command_ms_per_confirmed_token": 36.9742011111065,
+      "gpu_command_time_fraction": 0.8468089732729457,
+      "target_gpu_ms_per_evaluated_position": 23.111329048019012,
+      "gpu_reported_active_fraction": 0.8864033684702951,
+      "gpu_dram_GB_per_confirmed_token": 1.7538656597128317,
+      "gpu_dram_GB_per_second": 40.168256079344246,
+      "system_dram_GB_per_second": 43.090462562551906,
+      "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 87.69328298564159,
+      "gpu_command_ms_per_confirmed_token_by_phase": {
+        "target_and_state_commit": 34.77437954538295,
+        "draft_proposal": 1.4503689731513574,
+        "draft_history_update": 0.7494525925721973
+      },
+      "sampled_bandwidth_during_decode": {
+        "intervals_overlapping_decode": 1817,
+        "decode_seconds_covered": 108.06586920813425,
+        "longest_counter_interval_seconds": 0.062120375019731,
+        "gpu": {
+          "p50_GB_s": 38.92938528738049,
+          "p95_GB_s": 57.34287736152756,
+          "fraction_of_decode_time_at_or_above_rated_percent": {
+            "80": 0.0,
+            "90": 0.0,
+            "100": 0.0
+          }
+        },
+        "system": {
+          "p50_GB_s": 41.56633652974189,
+          "p95_GB_s": 61.18669658886836,
+          "fraction_of_decode_time_at_or_above_rated_percent": {
+            "80": 0.0,
+            "90": 0.0,
+            "100": 0.0
+          }
+        },
+        "by_dominant_gpu_state": {
+          "P15": {
+            "intervals": 148,
+            "decode_seconds": 8.801963187317597,
+            "fraction_of_decode_time": 0.08144998279119067,
+            "gpu_GB_s": 56.55997081074032,
+            "system_GB_s": 59.98908147438193
+          },
+          "mixed": {
+            "intervals": 1536,
+            "decode_seconds": 91.3226937915897,
+            "fraction_of_decode_time": 0.8450650928065244,
+            "gpu_GB_s": 38.70251673286619,
+            "system_GB_s": 41.62883489827979
+          },
+          "P13": {
+            "intervals": 9,
+            "decode_seconds": 0.543134125036886,
+            "fraction_of_decode_time": 0.005025954346333094,
+            "gpu_GB_s": 49.51386848873622,
+            "system_GB_s": 51.43681179381262
+          },
+          "P11": {
+            "intervals": 1,
+            "decode_seconds": 0.06034979168907739,
+            "fraction_of_decode_time": 0.0005584537664972095,
+            "gpu_GB_s": 43.365694347537925,
+            "system_GB_s": 44.85628687989452
+          },
+          "P9": {
+            "intervals": 3,
+            "decode_seconds": 0.182165062520653,
+            "fraction_of_decode_time": 0.001685685442179752,
+            "gpu_GB_s": 45.433011915013466,
+            "system_GB_s": 48.60389331239728
+          },
+          "P7": {
+            "intervals": 82,
+            "decode_seconds": 4.878612937463913,
+            "fraction_of_decode_time": 0.0451448081916385,
+            "gpu_GB_s": 39.491037283424475,
+            "system_GB_s": 41.81177114357374
+          },
+          "P5": {
+            "intervals": 38,
+            "decode_seconds": 2.276950312516419,
+            "fraction_of_decode_time": 0.021070022655636313,
+            "gpu_GB_s": 34.30600427625902,
+            "system_GB_s": 36.64890165080888
+          }
+        },
+        "dominant_state_minimum_residency": 0.9
+      }
+    },
+    "late": {
+      "confirmed_tokens": 1013,
+      "confirmed_tokens_per_second": 18.773076054994636,
+      "decode_seconds": 53.96025654146797,
+      "gpu_command_ms_per_confirmed_token": 46.03465173581039,
+      "gpu_command_time_fraction": 0.8642120182015594,
+      "target_gpu_ms_per_evaluated_position": 27.385832786294486,
+      "gpu_reported_active_fraction": 0.9018491311452627,
+      "gpu_dram_GB_per_confirmed_token": 1.915527170385008,
+      "gpu_dram_GB_per_second": 35.960337255046426,
+      "system_dram_GB_per_second": 38.40055530313798,
+      "required_gpu_dram_GB_per_second_at_measured_bytes_per_token": 95.77635851925041,
+      "gpu_command_ms_per_confirmed_token_by_phase": {
+        "target_and_state_commit": 43.255017234028806,
+        "draft_proposal": 1.9113498274236917,
+        "draft_history_update": 0.8682846743579005
+      },
+      "sampled_bandwidth_during_decode": {
+        "intervals_overlapping_decode": 903,
+        "decode_seconds_covered": 53.96025654146797,
+        "longest_counter_interval_seconds": 0.06133031251374632,
+        "gpu": {
+          "p50_GB_s": 35.889384929693946,
+          "p95_GB_s": 47.19947667231405,
+          "fraction_of_decode_time_at_or_above_rated_percent": {
+            "80": 0.0,
+            "90": 0.0,
+            "100": 0.0
+          }
+        },
+        "system": {
+          "p50_GB_s": 38.208581675981144,
+          "p95_GB_s": 50.03200498809958,
+          "fraction_of_decode_time_at_or_above_rated_percent": {
+            "80": 0.0,
+            "90": 0.0,
+            "100": 0.0
+          }
+        },
+        "by_dominant_gpu_state": {
+          "mixed": {
+            "intervals": 816,
+            "decode_seconds": 48.73499452060787,
+            "fraction_of_decode_time": 0.9031646186328908,
+            "gpu_GB_s": 35.8432822676754,
+            "system_GB_s": 38.29180406528782
+          },
+          "P9": {
+            "intervals": 1,
+            "decode_seconds": 0.06031697918660939,
+            "fraction_of_decode_time": 0.00111780378842818,
+            "gpu_GB_s": 49.77761858250608,
+            "system_GB_s": 52.57082796188765
+          },
+          "P7": {
+            "intervals": 48,
+            "decode_seconds": 2.8879947291570716,
+            "fraction_of_decode_time": 0.05352077462674169,
+            "gpu_GB_s": 38.95137162354549,
+            "system_GB_s": 41.320820768184895
+          },
+          "P5": {
+            "intervals": 38,
+            "decode_seconds": 2.276950312516419,
+            "fraction_of_decode_time": 0.04219680295193933,
+            "gpu_GB_s": 34.30600427625902,
+            "system_GB_s": 36.64890165080888
+          }
+        },
+        "dominant_state_minimum_residency": 0.9
+      }
+    }
+  },
+  "half_matrix": {
+    "method": "Real Q8 checkpoints and captured 8-position inputs for two dense projections. Use half matrix dot for exactly representable octets passing the integer bound, else reference FP32 dot. Estimate accumulated rounding range; recompute an ambiguous final BF16 result with the full reference FP32 order. All 81920 final values checked byte for byte for each setting across seven passes. Timings include metadata, compaction and scalar repairs.",
+    "raw_prefix": ".runs/metal-83ef6ec/certified-sum-e5d",
+    "all_windows": 56,
+    "exclude_pass_zero_from_timing": true,
+    "measurements": [
+      {
+        "projection": "delta-QKV",
+        "variant": 0,
+        "windows": 6,
+        "median_gpu_ms_per_call": 0.39068391924956813,
+        "scores_checked_per_fixture": 65536,
+        "mean_recomputed_fraction": 0.0,
+        "eligible_octet_fraction": 0
+      },
+      {
+        "projection": "delta-QKV",
+        "variant": 4,
+        "windows": 6,
+        "median_gpu_ms_per_call": 0.8435755207756301,
+        "scores_checked_per_fixture": 65536,
+        "mean_recomputed_fraction": 0.072509765625,
+        "eligible_octet_fraction": 0.8642578125
+      },
+      {
+        "projection": "delta-QKV",
+        "variant": 8,
+        "windows": 6,
+        "median_gpu_ms_per_call": 0.8305576172915607,
+        "scores_checked_per_fixture": 65536,
+        "mean_recomputed_fraction": 0.0574188232421875,
+        "eligible_octet_fraction": 0.8642578125
+      },
+      {
+        "projection": "delta-QKV",
+        "variant": 16,
+        "windows": 6,
+        "median_gpu_ms_per_call": 0.8366673175714823,
+        "scores_checked_per_fixture": 65536,
+        "mean_recomputed_fraction": 0.052978515625,
+        "eligible_octet_fraction": 0.8642578125
+      },
+      {
+        "projection": "delta-output",
+        "variant": 0,
+        "windows": 6,
+        "median_gpu_ms_per_call": 0.21337076850613812,
+        "scores_checked_per_fixture": 16384,
+        "mean_recomputed_fraction": 0.0,
+        "eligible_octet_fraction": 0
+      },
+      {
+        "projection": "delta-output",
+        "variant": 4,
+        "windows": 6,
+        "median_gpu_ms_per_call": 0.5328600261691463,
+        "scores_checked_per_fixture": 16384,
+        "mean_recomputed_fraction": 0.13958740234375,
+        "eligible_octet_fraction": 0.68603515625
+      },
+      {
+        "projection": "delta-output",
+        "variant": 8,
+        "windows": 6,
+        "median_gpu_ms_per_call": 0.5060387370576791,
+        "scores_checked_per_fixture": 16384,
+        "mean_recomputed_fraction": 0.1009521484375,
+        "eligible_octet_fraction": 0.68603515625
+      },
+      {
+        "projection": "delta-output",
+        "variant": 16,
+        "windows": 6,
+        "median_gpu_ms_per_call": 0.4981334636795509,
+        "scores_checked_per_fixture": 16384,
+        "mean_recomputed_fraction": 0.0867919921875,
+        "eligible_octet_fraction": 0.68603515625
+      }
+    ]
+  }
+}

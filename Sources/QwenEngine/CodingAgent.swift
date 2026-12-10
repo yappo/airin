@@ -209,14 +209,39 @@ public final class CodingAgent {
         decoder = try QwenDecoder(directory:modelDirectory, contextLength:contextLength, expertWeightMode:expertWeightMode)
     }
 
+    static func topCandidates(_ logits: ArraySlice<Float>) -> [(Int, Float)] {
+        var top = [(Int, Float)]()
+        top.reserveCapacity(21)
+        logits.withUnsafeBufferPointer { scores in
+            guard let base = scores.baseAddress else { return }
+            var start = 0, cutoff = -Float.infinity
+            while start < scores.count {
+                let end = min(start + 16, scores.count)
+                if end - start == 16 {
+                    let block = UnsafeRawPointer(base + start).loadUnaligned(as: SIMD16<Float>.self)
+                    if !any(block .> SIMD16<Float>(repeating: cutoff)) {
+                        start = end
+                        continue
+                    }
+                }
+                // Visit candidates in token-ID order so equal scores retain the earlier ID.
+                for id in start..<end {
+                    let score = scores[id]
+                    guard score > cutoff, score.isFinite else { continue }
+                    let insertion = top.firstIndex { $0.1 < score } ?? top.endIndex
+                    top.insert((id, score), at: insertion)
+                    if top.count > 20 { top.removeLast() }
+                    if top.count == 20 { cutoff = top[19].1 }
+                }
+                start = end
+            }
+        }
+        return top
+    }
+
     func sample(_ logits: ArraySlice<Float>, using generator: inout SamplingGenerator,
                 verified: Bool, remember: NativeDraft? = nil) throws -> Int {
-        var top = [(Int, Float)]()
-        for (i, score) in logits.enumerated() where score.isFinite && (top.count < 20 || score > top.last!.1) {
-            let j = top.firstIndex { $0.1 < score } ?? top.endIndex
-            top.insert((i,score), at:j)
-            if top.count > 20 { top.removeLast() }
-        }
+        let top = Self.topCandidates(logits)
         if let remember { for (id,_) in top { remember.remember(id) } }
         guard let best = top.first else { throw EngineError("Model produced no finite logits") }
         let weights = top.map { exp(Double($0.1-best.1)) }

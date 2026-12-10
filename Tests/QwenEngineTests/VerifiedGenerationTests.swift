@@ -2,6 +2,22 @@ import Foundation
 import Testing
 @testable import QwenEngine
 
+@Test func vocabularyScanPreservesFiniteScoresAndTokenOrder() {
+    let special: [Float] = [.nan, .infinity, -.infinity, -0.0, 0.0, 1, 1, 3, 2]
+    let values = (0..<156).map { special[($0 * 7 + $0 / 13) % special.count] }
+    for start in 0..<16 {
+        for count in [0, 1, 15, 16, 17, 20, 31, 32, 33, 128] {
+            let slice = values[start..<start+count]
+            let expected = slice.enumerated().filter { $0.element.isFinite }.sorted {
+                $0.element == $1.element ? $0.offset < $1.offset : $0.element > $1.element
+            }.prefix(20)
+            let actual = CodingAgent.topCandidates(slice)
+            #expect(actual.map { $0.0 } == expected.map(\.offset))
+            #expect(actual.map { $0.1.bitPattern } == expected.map { $0.element.bitPattern })
+        }
+    }
+}
+
 @Test func tokenNoiseIsIndependentOfDraftRanks() {
     #expect(RaceSampler.word(0,key:0) == 0xca00a0459843d731)
     var counts = [0,0,0]
