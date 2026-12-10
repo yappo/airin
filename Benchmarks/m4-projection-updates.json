@@ -332,5 +332,784 @@
     },
     "trial_file": ".runs/metal-83ef6ec/grouped-product-trial/20261210T163554.980529Z/trials.jsonl",
     "system_file": ".runs/metal-83ef6ec/grouped-product-task.system"
+  },
+  "fixed_stream_verifier": {
+    "description": "Same 96 confirmed positions from context 1235, replayed three times per condition using the research implementation of the production kernel shapes. Original observed guesses and acceptance are replayed without creating drafts or sampling. Perfect modes provide the known next IDs and include state commit. scores8 omits state recording. The checksum covers every vocabulary score of every confirmed position; hashing is outside the measured windows. Counters are system-wide GPU traffic.",
+    "source": ".runs/metal-83ef6ec/true-verifier-traffic.log",
+    "logit_sha256": "259ed8686fc788749becf3660a934e7325ed7aebe20b5c013cf11d46a9c70b94",
+    "trials": [
+      {
+        "confirmed": 96,
+        "rollback_seconds": 0.04659191658720374,
+        "logit_hash": "259ed8686fc788749becf3660a934e7325ed7aebe20b5c013cf11d46a9c70b94",
+        "mode": "observed",
+        "context": 1235,
+        "rounds": 37,
+        "pass": 0,
+        "decode_seconds": 3.254266416624887,
+        "confirmed_tokens_per_second": 29.499735949573836,
+        "gpu_command_time_fraction": 0.8455594715738554,
+        "gpu_dram_GB_per_confirmed_token": 1.7834900797669206,
+        "gpu_dram_GB_per_second": 52.61248642180853,
+        "system_dram_GB_per_second": 55.57146597861414
+      },
+      {
+        "rounds": 32,
+        "rollback_seconds": 8.558350964449346e-05,
+        "context": 1235,
+        "mode": "perfect3",
+        "logit_hash": "259ed8686fc788749becf3660a934e7325ed7aebe20b5c013cf11d46a9c70b94",
+        "pass": 0,
+        "confirmed": 96,
+        "decode_seconds": 1.9429367917764466,
+        "confirmed_tokens_per_second": 49.409739115715766,
+        "gpu_command_time_fraction": 0.9666333071499342,
+        "gpu_dram_GB_per_confirmed_token": 1.2710143932628775,
+        "gpu_dram_GB_per_second": 62.80048958343854,
+        "system_dram_GB_per_second": 64.84665747492993
+      },
+      {
+        "context": 1235,
+        "rounds": 12,
+        "pass": 0,
+        "rollback_seconds": 5.5374985095113516e-05,
+        "logit_hash": "259ed8686fc788749becf3660a934e7325ed7aebe20b5c013cf11d46a9c70b94",
+        "mode": "perfect8",
+        "confirmed": 96,
+        "decode_seconds": 1.5200365416530985,
+        "confirmed_tokens_per_second": 63.15637642210646,
+        "gpu_command_time_fraction": 0.9750850835777797,
+        "gpu_dram_GB_per_confirmed_token": 0.8450266336368463,
+        "gpu_dram_GB_per_second": 53.36882016067411,
+        "system_dram_GB_per_second": 56.07599838657101
+      },
+      {
+        "context": 1235,
+        "rounds": 12,
+        "pass": 0,
+        "rollback_seconds": 4.5832712203264236e-07,
+        "logit_hash": "259ed8686fc788749becf3660a934e7325ed7aebe20b5c013cf11d46a9c70b94",
+        "mode": "scores8",
+        "confirmed": 96,
+        "decode_seconds": 1.5120431249670219,
+        "confirmed_tokens_per_second": 63.4902526355482,
+        "gpu_command_time_fraction": 0.9782327912400828,
+        "gpu_dram_GB_per_confirmed_token": 0.8433313361409461,
+        "gpu_dram_GB_per_second": 53.54331958706309,
+        "system_dram_GB_per_second": 56.28292000527493
+      },
+      {
+        "context": 1235,
+        "rounds": 32,
+        "pass": 1,
+        "rollback_seconds": 0.00017520823166705668,
+        "logit_hash": "259ed8686fc788749becf3660a934e7325ed7aebe20b5c013cf11d46a9c70b94",
+        "mode": "perfect3",
+        "confirmed": 96,
+        "decode_seconds": 1.9215665416850243,
+        "confirmed_tokens_per_second": 49.95923790170569,
+        "gpu_command_time_fraction": 0.9647837679365137,
+        "gpu_dram_GB_per_confirmed_token": 1.2801133103554727,
+        "gpu_dram_GB_per_second": 63.95348541318907,
+        "system_dram_GB_per_second": 68.42640886891736
+      },
+      {
+        "confirmed": 96,
+        "rollback_seconds": 7.437504245899618e-05,
+        "logit_hash": "259ed8686fc788749becf3660a934e7325ed7aebe20b5c013cf11d46a9c70b94",
+        "pass": 1,
+        "context": 1235,
+        "rounds": 12,
+        "mode": "perfect8",
+        "decode_seconds": 1.5012390833289828,
+        "confirmed_tokens_per_second": 63.9471760801224,
+        "gpu_command_time_fraction": 0.9764395455408695,
+        "gpu_dram_GB_per_confirmed_token": 0.8505991252097886,
+        "gpu_dram_GB_per_second": 54.39341203338843,
+        "system_dram_GB_per_second": 59.951233745821106
+      },
+      {
+        "confirmed": 96,
+        "rollback_seconds": 7.082417141646147e-07,
+        "logit_hash": "259ed8686fc788749becf3660a934e7325ed7aebe20b5c013cf11d46a9c70b94",
+        "pass": 1,
+        "context": 1235,
+        "rounds": 12,
+        "mode": "scores8",
+        "decode_seconds": 1.4914975832798518,
+        "confirmed_tokens_per_second": 64.36483778196467,
+        "gpu_command_time_fraction": 0.9777589314448037,
+        "gpu_dram_GB_per_confirmed_token": 0.8481889656984695,
+        "gpu_dram_GB_per_second": 54.593545185634376,
+        "system_dram_GB_per_second": 57.879582811765076
+      },
+      {
+        "confirmed": 96,
+        "rollback_seconds": 0.04503112501697615,
+        "logit_hash": "259ed8686fc788749becf3660a934e7325ed7aebe20b5c013cf11d46a9c70b94",
+        "pass": 1,
+        "context": 1235,
+        "rounds": 37,
+        "mode": "observed",
+        "decode_seconds": 2.789509249967523,
+        "confirmed_tokens_per_second": 34.41465555316502,
+        "gpu_command_time_fraction": 0.9659451150646167,
+        "gpu_dram_GB_per_confirmed_token": 1.7759490960979878,
+        "gpu_dram_GB_per_second": 61.118676422167006,
+        "system_dram_GB_per_second": 65.32717323158889
+      },
+      {
+        "confirmed": 96,
+        "rollback_seconds": 6.824996671639383e-05,
+        "logit_hash": "259ed8686fc788749becf3660a934e7325ed7aebe20b5c013cf11d46a9c70b94",
+        "pass": 2,
+        "context": 1235,
+        "rounds": 12,
+        "mode": "perfect8",
+        "decode_seconds": 1.4958062499354128,
+        "confirmed_tokens_per_second": 64.17943500646903,
+        "gpu_command_time_fraction": 0.9762316867018993,
+        "gpu_dram_GB_per_confirmed_token": 0.8452163004772579,
+        "gpu_dram_GB_per_second": 54.245504622888376,
+        "system_dram_GB_per_second": 58.402118511478335
+      },
+      {
+        "confirmed": 96,
+        "rollback_seconds": 6.249756552278996e-07,
+        "logit_hash": "259ed8686fc788749becf3660a934e7325ed7aebe20b5c013cf11d46a9c70b94",
+        "pass": 2,
+        "context": 1235,
+        "rounds": 12,
+        "mode": "scores8",
+        "decode_seconds": 1.5090371249825694,
+        "confirmed_tokens_per_second": 63.61672513597628,
+        "gpu_command_time_fraction": 0.9743793027971352,
+        "gpu_dram_GB_per_confirmed_token": 0.8524758943284282,
+        "gpu_dram_GB_per_second": 54.231724654537175,
+        "system_dram_GB_per_second": 60.74526117682312
+      },
+      {
+        "confirmed": 96,
+        "rollback_seconds": 0.0465964584145695,
+        "logit_hash": "259ed8686fc788749becf3660a934e7325ed7aebe20b5c013cf11d46a9c70b94",
+        "pass": 2,
+        "context": 1235,
+        "rounds": 37,
+        "mode": "observed",
+        "decode_seconds": 2.7985042917716783,
+        "confirmed_tokens_per_second": 34.30403886900037,
+        "gpu_command_time_fraction": 0.9653376297802719,
+        "gpu_dram_GB_per_confirmed_token": 1.7813100473935375,
+        "gpu_dram_GB_per_second": 61.1061291035288,
+        "system_dram_GB_per_second": 65.4629893879988
+      },
+      {
+        "confirmed": 96,
+        "rollback_seconds": 0.00010916678002104163,
+        "logit_hash": "259ed8686fc788749becf3660a934e7325ed7aebe20b5c013cf11d46a9c70b94",
+        "pass": 2,
+        "context": 1235,
+        "rounds": 32,
+        "mode": "perfect3",
+        "decode_seconds": 1.946557708462933,
+        "confirmed_tokens_per_second": 49.31782889488789,
+        "gpu_command_time_fraction": 0.9649034079656299,
+        "gpu_dram_GB_per_confirmed_token": 1.2722060719292207,
+        "gpu_dram_GB_per_second": 62.74244137444275,
+        "system_dram_GB_per_second": 65.48018716889224
+      }
+    ]
+  },
+  "rejected_row_drafts": {
+    "policy": "observe",
+    "tokens": 512,
+    "rounds": 182,
+    "confirmed_per_round": 2.8131868131868134,
+    "decode_tps": 26.263197889850243,
+    "verified_matches": true,
+    "previous_rejections": 141,
+    "off_path_proposals": 281,
+    "off_path_prefix_hits": 32,
+    "correct_recycled_prefix_len": {
+      "0": 117,
+      "1": 19,
+      "2": 2,
+      "3": 3
+    },
+    "longer_than_next_native": 5,
+    "extra_correct_over_next_native_with_oracle_choice": 7,
+    "reused_rounds": 0
+  },
+  "embedded_row_cache": {
+    "description": "Same first 512 output IDs in all four fresh processes. Original versus up to 16 MiB of cached embedding and position lookup payload with grouped dequantization. row_seconds excludes prefill and the first generated round. No release change.",
+    "trials": [
+      {
+        "mode": "original",
+        "run": 1,
+        "confirmed_matches": 512,
+        "rounds": 182,
+        "hits": [
+          0,
+          0
+        ],
+        "misses": [
+          0,
+          0
+        ],
+        "row_seconds_after_first_round": 0.9476114589488134,
+        "confirmed_tokens_per_second": 28.669149455581163,
+        "gpu_dram_GB_per_second": 54.15960951570474,
+        "fraction_P15": 0.9452511296161322
+      },
+      {
+        "mode": "cache",
+        "run": 2,
+        "confirmed_matches": 512,
+        "rounds": 182,
+        "hits": [
+          3375,
+          10502
+        ],
+        "misses": [
+          633,
+          20874
+        ],
+        "row_seconds_after_first_round": 0.9063923756184522,
+        "confirmed_tokens_per_second": 28.738262713023598,
+        "gpu_dram_GB_per_second": 54.28371692570928,
+        "fraction_P15": 0.9387315810913627
+      },
+      {
+        "mode": "cache",
+        "run": 3,
+        "confirmed_matches": 512,
+        "rounds": 182,
+        "hits": [
+          3375,
+          10502
+        ],
+        "misses": [
+          633,
+          20874
+        ],
+        "row_seconds_after_first_round": 1.5263487080519553,
+        "confirmed_tokens_per_second": 24.5987777305297,
+        "gpu_dram_GB_per_second": 46.55019204334751,
+        "fraction_P15": 0.09322376153281867
+      },
+      {
+        "mode": "original",
+        "run": 4,
+        "confirmed_matches": 512,
+        "rounds": 182,
+        "hits": [
+          0,
+          0
+        ],
+        "misses": [
+          0,
+          0
+        ],
+        "row_seconds_after_first_round": 0.9759712916275021,
+        "confirmed_tokens_per_second": 22.31841075430033,
+        "gpu_dram_GB_per_second": 42.28781947876219,
+        "fraction_P15": 0.0017522189595489406
+      }
+    ]
+  },
+  "projection_capture": {
+    "research_commit": "2384713",
+    "files_checked": 32,
+    "exact_metal_dispatches": 8,
+    "trace": ".runs/metal-83ef6ec/reproduced-projections.gputrace",
+    "source": ".runs/metal-83ef6ec/durable-profile-capture.log",
+    "counter_scope": "Fixture compute passes only. Trace creation alone does not measure shader occupancy."
+  },
+  "mlx_projection_control": {
+    "description": "Selected real activations and unchanged weights from the first corresponding layer. One command per dispatch, with completion awaited. Each stage was repeatedly applied to already prepared input for 0.6 seconds, three times, with order reversed for the second pass. This measures completed call wall time, including host overhead, on a repeated matrix. Model-wide inference and memory-controller bandwidth are different experiments.",
+    "mlx_version": "0.32.5",
+    "mlx_script": ".runs/metal-83ef6ec/compare-mlx-projections.py",
+    "metal_script": ".runs/metal-83ef6ec/compare-live-projection.swift",
+    "sources": [
+      "https://github.com/ml-explore/mlx/blob/main/mlx/backend/metal/kernels/quantized.h",
+      "https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/models/switch_layers.py"
+    ],
+    "cases": {
+      "mlx/stream-mix-down": {
+        "wall_ms": [
+          0.4215797541886451,
+          0.4029474705779853,
+          0.4667856816657217
+        ],
+        "quality": {
+          "exact_fraction": 1.0,
+          "relative_rms": 0.0,
+          "max_abs": 0.0
+        }
+      },
+      "mlx/delta-QKV": {
+        "wall_ms": [
+          1.2812998750216478,
+          0.40991573302523215,
+          1.2822801906884829
+        ],
+        "quality": {
+          "exact_fraction": 0.9996185302734375,
+          "relative_rms": 2.630650623541018e-05,
+          "max_abs": 0.015625
+        }
+      },
+      "mlx/routed-down": {
+        "wall_ms": [
+          1.8683293932465348,
+          0.5894670009638503,
+          1.6936957166763023
+        ],
+        "quality": {
+          "exact_fraction": 0.9998779296875,
+          "relative_rms": 2.2224585890391676e-05,
+          "max_abs": 0.00048828125
+        }
+      },
+      "mlx/routed-gate-and-up": {
+        "wall_ms": [
+          1.9759269474123262,
+          1.4837045563777507,
+          1.1119200367187767
+        ],
+        "quality": {
+          "exact_fraction": 0.999755859375,
+          "relative_rms": 1.0036468050537926e-07,
+          "max_abs": 1.9073486328125e-06
+        }
+      },
+      "mlx/stream-mix-up": {
+        "wall_ms": [
+          0.4158356353485872,
+          0.5302644516068796,
+          0.572954151500722
+        ],
+        "quality": {
+          "exact_fraction": 0.276214599609375,
+          "relative_rms": 1.244729457446282e-07,
+          "max_abs": 3.0517578125e-05
+        }
+      },
+      "metal/stream-mix-down_1_affine_mv_four": {
+        "wall_ms": [
+          0.3183242849553284,
+          0.2549181497207906,
+          0.24522269879430883
+        ],
+        "gpu_ms": [
+          0.06644954973418893,
+          0.038364900905496865,
+          0.03792546630351579
+        ]
+      },
+      "metal/stream-mix-down_1_stream_down_single": {
+        "wall_ms": [
+          0.2385092096538135,
+          0.31868516067580627,
+          0.2417452270869754
+        ],
+        "gpu_ms": [
+          0.025426587210007248,
+          0.07500851868333146,
+          0.02548065742794454
+        ]
+      },
+      "metal/delta-QKV_8_affine_prompt": {
+        "wall_ms": [
+          0.7163521329251429,
+          0.7150326884930975,
+          0.732555774659895
+        ],
+        "gpu_ms": [
+          0.39628457338299733,
+          0.410223611071983,
+          0.4213589695477248
+        ]
+      },
+      "metal/routed-down_8_canonical_pair_down": {
+        "wall_ms": [
+          0.7701843643765326,
+          0.736467064937232,
+          0.7509647916594986
+        ],
+        "gpu_ms": [
+          0.4733861075079886,
+          0.4307101719271433,
+          0.4419886980394949
+        ]
+      },
+      "metal/routed-down_8_grouped_expert_down": {
+        "wall_ms": [
+          1.6009326241049728,
+          0.7340506674807735,
+          0.7194986110941196
+        ],
+        "gpu_ms": [
+          1.186561946521211,
+          0.4203013756249701,
+          0.39987336307863836
+        ]
+      },
+      "metal/routed-gate-and-up_8_canonical_pair_gate": {
+        "wall_ms": [
+          1.0672164759123173,
+          1.0617051789460008,
+          1.062482541079
+        ],
+        "gpu_ms": [
+          0.7541742224802106,
+          0.7588116932823487,
+          0.7540621337912071
+        ]
+      },
+      "metal/routed-gate-and-up_8_grouped_expert_gate": {
+        "wall_ms": [
+          1.0328122859378983,
+          1.0382490011218342,
+          1.0329781678044365
+        ],
+        "gpu_ms": [
+          0.7244072492614753,
+          0.7253630845871282,
+          0.7272042669571158
+        ]
+      },
+      "metal/stream-mix-up_8_affine_prompt": {
+        "wall_ms": [
+          0.2922532222692806,
+          0.3289631076289592,
+          0.30481216261707256
+        ],
+        "gpu_ms": [
+          0.0842159133895295,
+          0.10340117897979789,
+          0.08535787764772196
+        ]
+      }
+    }
+  },
+  "dflash_widths": {
+    "description": "512 exact target positions. Draft features use the next attention input. Single-chain DFlash2 candidates and prompt/output-history proposals only. Within each half, an oracle with known future outputs can choose either proposer and target verification width 3 or 8 by dynamic programming. This timing model uses median per-round costs, not live application measurements. It is not an upper bound for other widths, drafters, or tree verification.",
+    "samples": {
+      "verifier_ms_per_round": {
+        "3": 60.71677474301396,
+        "8": 125.10325694408189
+      },
+      "draft_median_ms": 17.78262498555705,
+      "evaluation": [
+        {
+          "range": [
+            0,
+            256
+          ],
+          "oracle_rounds": 91,
+          "oracle_chosen": {
+            "coupled8": 15,
+            "history3": 33,
+            "coupled3": 43
+          },
+          "oracle_timing_model_tok_s": 34.031619701910145,
+          "fixed_policies": {
+            "coupled3": {
+              "rounds": 114,
+              "mean_accepted_including_anchor": 2.245614035087719,
+              "timing_model_tok_s": 28.60676696703956
+            },
+            "history3": {
+              "rounds": 245,
+              "mean_accepted_including_anchor": 1.0448979591836736,
+              "timing_model_tok_s": 17.209378521936376
+            },
+            "coupled8": {
+              "rounds": 88,
+              "mean_accepted_including_anchor": 2.909090909090909,
+              "timing_model_tok_s": 20.3595405634507
+            },
+            "history8": {
+              "rounds": 245,
+              "mean_accepted_including_anchor": 1.0448979591836736,
+              "timing_model_tok_s": 8.352284222709834
+            }
+          }
+        },
+        {
+          "range": [
+            256,
+            512
+          ],
+          "oracle_rounds": 76,
+          "oracle_chosen": {
+            "coupled8": 20,
+            "history3": 25,
+            "coupled3": 31
+          },
+          "oracle_timing_model_tok_s": 37.596643942459835,
+          "fixed_policies": {
+            "coupled3": {
+              "rounds": 104,
+              "mean_accepted_including_anchor": 2.4615384615384617,
+              "timing_model_tok_s": 31.35741763694721
+            },
+            "history3": {
+              "rounds": 240,
+              "mean_accepted_including_anchor": 1.0666666666666667,
+              "timing_model_tok_s": 17.567907241143384
+            },
+            "coupled8": {
+              "rounds": 73,
+              "mean_accepted_including_anchor": 3.506849315068493,
+              "timing_model_tok_s": 24.5430078025159
+            },
+            "history8": {
+              "rounds": 239,
+              "mean_accepted_including_anchor": 1.0711297071129706,
+              "timing_model_tok_s": 8.561964998175355
+            }
+          }
+        }
+      ],
+      "zero_cost_draft_diagnostic": [
+        {
+          "range": [
+            0,
+            256
+          ],
+          "oracle_rounds": 98,
+          "oracle_chosen": {
+            "coupled3": 59,
+            "history3": 31,
+            "coupled8": 8
+          },
+          "oracle_timing_model_tok_s": 39.59577794798206,
+          "fixed_policies": {
+            "coupled3": {
+              "rounds": 114,
+              "mean_accepted_including_anchor": 2.245614035087719,
+              "timing_model_tok_s": 36.985067876091335
+            },
+            "history3": {
+              "rounds": 245,
+              "mean_accepted_including_anchor": 1.0448979591836736,
+              "timing_model_tok_s": 17.209378521936376
+            },
+            "coupled8": {
+              "rounds": 88,
+              "mean_accepted_including_anchor": 2.909090909090909,
+              "timing_model_tok_s": 23.253518574589975
+            },
+            "history8": {
+              "rounds": 245,
+              "mean_accepted_including_anchor": 1.0448979591836736,
+              "timing_model_tok_s": 8.352284222709834
+            }
+          }
+        },
+        {
+          "range": [
+            256,
+            512
+          ],
+          "oracle_rounds": 88,
+          "oracle_chosen": {
+            "coupled8": 8,
+            "history3": 18,
+            "coupled3": 62
+          },
+          "oracle_timing_model_tok_s": 43.69966830428621,
+          "fixed_policies": {
+            "coupled3": {
+              "rounds": 104,
+              "mean_accepted_including_anchor": 2.4615384615384617,
+              "timing_model_tok_s": 40.54132440263858
+            },
+            "history3": {
+              "rounds": 240,
+              "mean_accepted_including_anchor": 1.0666666666666667,
+              "timing_model_tok_s": 17.567907241143384
+            },
+            "coupled8": {
+              "rounds": 73,
+              "mean_accepted_including_anchor": 3.506849315068493,
+              "timing_model_tok_s": 28.031638829642684
+            },
+            "history8": {
+              "rounds": 239,
+              "mean_accepted_including_anchor": 1.0711297071129706,
+              "timing_model_tok_s": 8.561964998175355
+            }
+          }
+        }
+      ]
+    }
+  },
+  "distribution_preserving_token_verification": {
+    "method": "Conditional token-by-token maximal coupling for one recorded target sequence, using true target top-k/top-p probabilities, conditional draft probabilities along the true predecessor path, and measured median verification costs. The two-width selector uses hindsight; the zero-draft-cost case is hypothetical. This does not measure block verification or live throughput.",
+    "results": [
+      {
+        "range": [
+          0,
+          256
+        ],
+        "available_widths": [
+          3
+        ],
+        "draft_ms": 17.78262498555705,
+        "expected_rounds": 116.25000841122504,
+        "expected_tokens_per_round": 2.202150378298646,
+        "timing_model_tok_s": 28.053085576616716
+      },
+      {
+        "range": [
+          0,
+          256
+        ],
+        "available_widths": [
+          3
+        ],
+        "draft_ms": 0.0,
+        "expected_rounds": 116.25000841122504,
+        "expected_tokens_per_round": 2.202150378298646,
+        "timing_model_tok_s": 36.26922522843694
+      },
+      {
+        "range": [
+          0,
+          256
+        ],
+        "available_widths": [
+          8
+        ],
+        "draft_ms": 17.78262498555705,
+        "expected_rounds": 91.39861513360823,
+        "expected_tokens_per_round": 2.8009177122188813,
+        "timing_model_tok_s": 19.602480485777708
+      },
+      {
+        "range": [
+          0,
+          256
+        ],
+        "available_widths": [
+          8
+        ],
+        "draft_ms": 0.0,
+        "expected_rounds": 91.39861513360823,
+        "expected_tokens_per_round": 2.8009177122188813,
+        "timing_model_tok_s": 22.388847266149316
+      },
+      {
+        "range": [
+          0,
+          256
+        ],
+        "available_widths": [
+          3,
+          8
+        ],
+        "draft_ms": 17.78262498555705,
+        "expected_rounds": 100.02040184221427,
+        "expected_tokens_per_round": 2.559477819373782,
+        "timing_model_tok_s": 29.450052949653344
+      },
+      {
+        "range": [
+          0,
+          256
+        ],
+        "available_widths": [
+          3,
+          8
+        ],
+        "draft_ms": 0.0,
+        "expected_rounds": 105.31313039330317,
+        "expected_tokens_per_round": 2.4308459832495775,
+        "timing_model_tok_s": 37.2255684442562
+      },
+      {
+        "range": [
+          256,
+          512
+        ],
+        "available_widths": [
+          3
+        ],
+        "draft_ms": 17.78262498555705,
+        "expected_rounds": 102.12213439260304,
+        "expected_tokens_per_round": 2.506802286523133,
+        "timing_model_tok_s": 31.934031281652544
+      },
+      {
+        "range": [
+          256,
+          512
+        ],
+        "available_widths": [
+          3
+        ],
+        "draft_ms": 0.0,
+        "expected_rounds": 102.12213439260304,
+        "expected_tokens_per_round": 2.506802286523133,
+        "timing_model_tok_s": 41.28681566392927
+      },
+      {
+        "range": [
+          256,
+          512
+        ],
+        "available_widths": [
+          8
+        ],
+        "draft_ms": 17.78262498555705,
+        "expected_rounds": 70.76003929374126,
+        "expected_tokens_per_round": 3.61786119051298,
+        "timing_model_tok_s": 25.319934633531656
+      },
+      {
+        "range": [
+          256,
+          512
+        ],
+        "available_widths": [
+          8
+        ],
+        "draft_ms": 0.0,
+        "expected_rounds": 70.76003929374126,
+        "expected_tokens_per_round": 3.61786119051298,
+        "timing_model_tok_s": 28.91900082289682
+      },
+      {
+        "range": [
+          256,
+          512
+        ],
+        "available_widths": [
+          3,
+          8
+        ],
+        "draft_ms": 17.78262498555705,
+        "expected_rounds": 75.45941361024101,
+        "expected_tokens_per_round": 3.3925522045834824,
+        "timing_model_tok_s": 35.37740269196271
+      },
+      {
+        "range": [
+          256,
+          512
+        ],
+        "available_widths": [
+          3,
+          8
+        ],
+        "draft_ms": 0.0,
+        "expected_rounds": 80.8664133997089,
+        "expected_tokens_per_round": 3.1657147787009623,
+        "timing_model_tok_s": 43.69489126263826
+      }
+    ]
   }
 }
