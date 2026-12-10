@@ -12,6 +12,7 @@ import shutil
 from pathlib import Path
 from statistics import median
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -156,6 +157,29 @@ def summarize(results, root):
     print(json.dumps(summary, ensure_ascii=False), flush=True)
     return all(row["accepted"] for row in summary.values())
 
+@contextmanager
+def record_m4_counters(monitor, counters, timeout):
+    if monitor is None:
+        yield
+        return
+    with counters.open("xb") as log:
+        # The monitor is external to both the app and the generated program.
+        # Leave a sampling interval on either end for timestamp interpolation.
+        with subprocess.Popen([monitor, str(math.ceil(timeout * 20) + 100), "50", "--gpu-states"],
+                              stdout=log) as process:
+            try:
+                time.sleep(0.12)
+                if process.poll() is not None:
+                    raise RuntimeError(f"GPU counter monitor exited during startup ({process.returncode})")
+                yield
+                time.sleep(0.12)
+                if process.poll() is not None:
+                    raise RuntimeError(f"GPU counter monitor exited during the trial ({process.returncode})")
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("model",type=Path)
@@ -167,9 +191,15 @@ def main():
     parser.add_argument("--output",type=Path,default=Path(".runs/evaluation"))
     parser.add_argument("--cli",type=Path,default=Path(".build/release/qwen-agent"))
     parser.add_argument("--desktop",type=Path,help="Launch this model-bundled macOS app for every trial.")
+    parser.add_argument("--m4-gpu-monitor", type=Path, metavar="BINARY",
+                        help="Record M4 GPU DRAM and performance states for every trial with the compiled monitor-bandwidth tool.")
     parser.add_argument("--seeds-from",type=Path,help="Replay the recorded sampler seeds from a previous evaluation directory.")
     parser.add_argument("--context-tokens",type=int,choices=[8192,16384,32768,65536],help="Select the agent's total context window.")
     args = parser.parse_args()
+    if args.m4_gpu_monitor:
+        args.m4_gpu_monitor = args.m4_gpu_monitor.resolve()
+        if not args.m4_gpu_monitor.is_file() or not os.access(args.m4_gpu_monitor, os.X_OK):
+            parser.error("--m4-gpu-monitor requires an executable monitor-bandwidth binary")
     if args.trials < 1: parser.error("trials must be positive")
     if args.first_trial < 1: parser.error("first trial number must be positive")
     if ("all" in args.task and len(args.task) != 1) or len(args.task) != len(set(args.task)):
@@ -212,6 +242,9 @@ def main():
         result = {"task":name,"trial":index+1,"workspace":ws.name,"effort":args.effort,"network":"denied","entry":"desktop" if args.desktop else "cli","passed":False}
         result["agent_executable_sha256"] = executable_sha
         environment = os.environ.copy()
+        counters = root / (ws.name + ".gpu-counters.jsonl")
+        if args.m4_gpu_monitor:
+            environment["QWEN_MEASURE_GPU"] = "1"
         if args.context_tokens:
             environment["QWEN_CONTEXT_TOKENS"] = str(args.context_tokens)
             result["context_tokens"] = args.context_tokens
@@ -226,7 +259,7 @@ def main():
                 command = [desktop_binary,"--workspace",ws.resolve(),"--request",request,"--quit-after-run"]
             else:
                 command = [args.cli.resolve(),"implement",args.model.resolve(),ws.resolve(),request,args.effort]
-            with (root/(ws.name+".log")).open("wb") as log:
+            with (root/(ws.name+".log")).open("wb") as log, record_m4_counters(args.m4_gpu_monitor, counters, args.timeout):
                 proc = subprocess.run(["/usr/bin/sandbox-exec","-p",OFFLINE,*command],
                     stdout=log,stderr=subprocess.STDOUT,timeout=args.timeout,env=environment)
             if proc.returncode:
@@ -253,10 +286,23 @@ def main():
         result.update(tool_metrics(ws, started_at))
         for metrics in (ws/".qwen-agent").glob("metrics-*.json"):
             result["inference"] = json.loads(metrics.read_text())
+        if args.m4_gpu_monitor:
+            metrics_files = sorted((ws/".qwen-agent").glob("metrics-*.json"))
+            if metrics_files and counters.is_file():
+                reader = Path(__file__).with_name("summarize-bandwidth.py")
+                profile = subprocess.run([sys.executable, reader, "--include-late", "--peak-gb-s", "120",
+                                          "--target-tok-s", "50", counters, *metrics_files],
+                                         capture_output=True, text=True)
+                if profile.returncode == 0:
+                    result["m4_gpu"] = json.loads(profile.stdout)
+                else:
+                    result["m4_gpu_error"] = profile.stderr.strip()
+            else:
+                result["m4_gpu_error"] = "Missing GPU counters or decode intervals"
         results.append(result)
         with (root/"trials.jsonl").open("a") as log: print(json.dumps(result,ensure_ascii=False),file=log)
         print(json.dumps(result,ensure_ascii=False),flush=True)
-    if not summarize(results, root):
+    if not summarize(results, root) or any("m4_gpu_error" in r for r in results):
         raise SystemExit(1)
 
 if __name__=="__main__": main()

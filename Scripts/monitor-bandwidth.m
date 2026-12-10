@@ -4,6 +4,7 @@
 #import <inttypes.h>
 #import <math.h>
 #import <stdlib.h>
+#import <string.h>
 
 extern CFDictionaryRef IOReportCopyChannelsInGroup(CFStringRef, CFStringRef, uint64_t, uint64_t, uint64_t);
 extern CFTypeRef IOReportCreateSubscription(void *, CFMutableDictionaryRef, CFMutableDictionaryRef *, uint64_t, CFTypeRef);
@@ -11,6 +12,38 @@ extern CFDictionaryRef IOReportCreateSamples(CFTypeRef, CFMutableDictionaryRef, 
 extern CFStringRef IOReportChannelGetChannelName(CFDictionaryRef);
 extern CFStringRef IOReportChannelGetUnitLabel(CFDictionaryRef);
 extern int64_t IOReportSimpleGetIntegerValue(CFDictionaryRef, int32_t);
+
+extern int32_t IOReportStateGetCount(CFDictionaryRef);
+extern CFStringRef IOReportStateGetNameForIndex(CFDictionaryRef, int32_t);
+extern uint64_t IOReportStateGetResidency(CFDictionaryRef, int32_t);
+
+static CFTypeRef subscribe(NSString *groupName, NSString *subgroup, CFMutableDictionaryRef *selected) {
+    NSDictionary *group = CFBridgingRelease(IOReportCopyChannelsInGroup((__bridge CFStringRef)groupName,
+        (__bridge CFStringRef)subgroup, 0, 0, 0));
+    if (!group) return NULL;
+    NSMutableDictionary *channels = [group mutableCopy];
+    return IOReportCreateSubscription(NULL, (__bridge CFMutableDictionaryRef)channels, selected, 0, NULL);
+}
+
+static NSDictionary *readGPUStates(CFTypeRef sub, CFMutableDictionaryRef selected) {
+    NSDictionary *samples = CFBridgingRelease(IOReportCreateSamples(sub, selected, NULL));
+    NSMutableDictionary *ticks = [NSMutableDictionary dictionary];
+    for (NSDictionary *channel in samples[@"IOReportChannels"]) {
+        CFDictionaryRef entry = (__bridge CFDictionaryRef)channel;
+        NSString *name = (__bridge NSString *)IOReportChannelGetChannelName(entry);
+        if (![name isEqual:@"GPUPH"]) continue;
+        NSString *unit = (__bridge NSString *)IOReportChannelGetUnitLabel(entry);
+        if (ticks.count || ![unit isEqual:@"24Mticks"]) return nil;
+        for (int32_t i = 0; i < IOReportStateGetCount(entry); i++) {
+            NSString *state = (__bridge NSString *)IOReportStateGetNameForIndex(entry, i);
+            if (!state.length) return nil;
+            NSString *key = [@"GPUPH " stringByAppendingString:state];
+            if (ticks[key]) return nil;
+            ticks[key] = @(IOReportStateGetResidency(entry, i));
+        }
+    }
+    return ticks[@"GPUPH OFF"] && ticks.count > 1 ? ticks : nil;
+}
 
 static NSDictionary *readCounters(CFTypeRef subscription, CFMutableDictionaryRef channels) {
     NSDictionary *samples = CFBridgingRelease(IOReportCreateSamples(subscription, channels, NULL));
@@ -36,40 +69,46 @@ static long positiveInteger(const char *text) {
 }
 
 int main(int argc, const char *argv[]) { @autoreleasepool {
-    long count = argc == 3 ? positiveInteger(argv[1]) : 0;
-    long interval = argc == 3 ? positiveInteger(argv[2]) : 0;
+    BOOL withStates = argc == 4 && !strcmp(argv[3], "--gpu-states");
+    long count = argc == 3 || withStates ? positiveInteger(argv[1]) : 0;
+    long interval = argc == 3 || withStates ? positiveInteger(argv[2]) : 0;
     if (count < 2 || !interval) {
-        fprintf(stderr, "Usage: monitor-bandwidth SAMPLE_COUNT INTERVAL_MILLISECONDS (at least 2 samples)\n");
+        fprintf(stderr, "Usage: monitor-bandwidth SAMPLE_COUNT INTERVAL_MILLISECONDS [--gpu-states] (at least 2 samples)\n");
         return 2;
     }
-    NSDictionary *group = CFBridgingRelease(IOReportCopyChannelsInGroup(CFSTR("AMC Stats"), NULL, 0, 0, 0));
-    if (!group) { fprintf(stderr, "AMC Stats unavailable\n"); return 1; }
-    NSMutableDictionary *channels = [group mutableCopy];
-    CFMutableDictionaryRef selected = NULL;
-    CFTypeRef sub = IOReportCreateSubscription(NULL, (__bridge CFMutableDictionaryRef)channels, &selected, 0, NULL);
-    if (!sub || !selected) { fprintf(stderr, "AMC subscription unavailable\n"); return 1; }
+    CFMutableDictionaryRef selected = NULL, stateChannels = NULL;
+    CFTypeRef sub = subscribe(@"AMC Stats", nil, &selected);
+    CFTypeRef states = withStates ? subscribe(@"GPU Stats", @"GPU Performance States", &stateChannels) : NULL;
+    if (!sub || !selected || (withStates && (!states || !stateChannels))) {
+        fprintf(stderr, "Requested IOReport channel subscription unavailable\n"); return 1;
+    }
     int status = 0;
     NSDictionary *last = nil;
     for (long i = 0; i < count; i++) { @autoreleasepool {
         double start = NSProcessInfo.processInfo.systemUptime;
         NSDictionary *current = readCounters(sub, selected);
+        NSDictionary *ticks = withStates ? readGPUStates(states, stateChannels) : nil;
         double finish = NSProcessInfo.processInfo.systemUptime;
+        if (withStates && !ticks) { fprintf(stderr, "Missing or ambiguous GPU performance states\n"); status = 1; break; }
         if (!current) { fprintf(stderr, "Missing or ambiguous AMC byte counters\n"); status = 1; break; }
+        NSMutableDictionary *row = [current mutableCopy];
+        if (ticks) [row addEntriesFromDictionary:ticks];
         for (NSString *name in last) {
-            if ([current[name] longLongValue] < [last[name] longLongValue]) {
-                fprintf(stderr, "AMC byte counter reset\n"); status = 1; break;
+            if (!row[name] || [row[name] unsignedLongLongValue] < [last[name] unsignedLongLongValue]) {
+                fprintf(stderr, "Counter disappeared or reset\n"); status = 1; break;
             }
         }
         if (status) break;
-        NSMutableDictionary *row = [current mutableCopy];
+        last = [row copy];
         row[@"uptime"] = @((start + finish) / 2);
         NSData *line = [NSJSONSerialization dataWithJSONObject:row options:0 error:NULL];
         if (!line || fwrite(line.bytes, 1, line.length, stdout) != line.length || putchar('\n') == EOF || fflush(stdout)) {
             status = 1; break;
         }
-        last = current;
         if (i + 1 < count) [NSThread sleepForTimeInterval:interval / 1000.0];
     }}
+    if (states) CFRelease(states);
+    if (stateChannels) CFRelease(stateChannels);
     CFRelease(sub);
     CFRelease(selected);
     return status;

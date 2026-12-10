@@ -30,6 +30,19 @@ Xcodeを開き、32K枠、全層GPU、新しい作業フォルダで計測した
 
 公称120 GB/sに対するGPU読み書きの割合は、研究用CLIで38.5%、アプリで29.2%。この転送量を保って50 tok/sを出すには、それぞれ88.7 GB/s、85.1 GB/sが必要になる。候補の採用数、GPU処理時間、実際に読み書きしたバイト数を合わせて比較する。同じ50 tok/sでも、再利用で転送量が減れば必要帯域は下がる。GPU占有率はInstrumentsの別の計測項目である。[AppleのGPU占有率の解説](https://developer.apple.com/documentation/xcode/finding-your-metal-apps-gpu-occupancy)
 
+### モデルを載せたまま生成と連続読み出しを比較する
+
+Xcodeを開いたM4 Airで、日本語の依頼からタスク管理CLIを作る途中、確定出力256トークンごとに同じプロセスのGPUで256 MiBの別領域を96回読み出した。課題中の10回のうち、初回は準備時間を含み66.10 GB/s、以後9回の実読み出しは90.04〜104.77 GB/s、中央値97.73 GB/sだった。それぞれの直前256トークンの生成中はGPU読み書き43.16〜55.28 GB/sだった。連続読み出しを挟んだ時間は課題所要時間に含め、生成時間から除いた。常駐測定とGPU投入順の比較は研究ブランチのコミット `4f4060c` で再実行できる。約50 ms間隔で取得したシステム全体のGPUカウンタを使っている。[各区間の生カウンタからの集計](Benchmarks/m4-gpu-scheduling.json)
+
+| 新規実装と外部採点、各1回 | 確定出力 | 平均 tok/s | 後半 tok/s | 平均GPU読み書き | 公称120 GB/sに対する割合 | 後半のGPU読み書き |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 研究用CLI・タスク管理・途中に連続読み出し | 2,651 | 27.29 | 25.30 | 48.39 GB/s | 40.3% | 46.30 GB/s |
+| モデル同梱アプリ・フォルダの拡張子集計 | 4,181 | 20.54 | 17.42 | 37.80 GB/s | 31.5% | 31.27 GB/s |
+
+後半は累積生成時間の半分を過ぎて始まった検証ラウンドを集計した。両課題の外部採点はそれぞれ148.56秒、252.23秒で合格した。macOSの空き率は両方で最低17%、全標本で圧迫レベルは平常、スワップアウトは0ページだった。拡張子集計の後半はGPUがOFF以外の状態にいた時間が90.1%、エンジンのGPUコマンド時間が85.6%だった。この実機のMetal System Traceからシェーダー占有率の数値は取得できなかった。[アプリの試行記録](.runs/metal-83ef6ec/profile-desktop-ext-trial/20261210T160230.871103Z/trials.jsonl)・[AppleのGPU占有率の定義](https://developer.apple.com/documentation/xcode/finding-your-metal-apps-gpu-occupancy)
+
+同じモデルを保持して同じ24位置を検証すると、3位置をまとめた場合は独立した行列積の同時投入で19.67から18.58 ms/位置に短縮した。一方、新しいプロセスで同じ先頭256個を順に生成した4試行は29.43、26.76、21.58、16.97 tok/sだった。最後の試行もGPUは92.9%の時間で稼働状態だったが、最高性能状態P15の滞在率は0%で、最初の試行は93.4%だった。投入順だけに速度差を帰属することはできない。行列の形をコンパイル時に固定する実験でも、全語彙スコアは一致し、初回を除く3位置一括のGPU時間は19.65から18.29 ms/位置に短縮したが、新規依頼の先頭256個の速度は低下した。アプリに採用する条件には初回コンパイルと実生成も含める。[各条件のスコア照合と時間](Benchmarks/m4-gpu-scheduling.json)
+
 ### 専門家の重みを複数位置で共有する
 
 複数の位置が同じ専門家を選んだときは、その専門家の量子化済み重みをGPUのレジスタに一度読み、2位置の入力に適用する。元のモデルファイルを直接読み、位置ごとの加算順序を保つ。2位置と3位置の密な投影も、その位置数だけ計算する。Xcodeを開いて同じ48位置を各方式3回ずつ交互に処理すると、1位置あたりのGPU時間の中央値は次のようになった。全条件で全語彙スコアのSHA-256が一致した。[各回の実測値](Benchmarks/m4-verified-routing.json)
@@ -51,19 +64,12 @@ Xcodeを開き、32K枠、全層GPU、新しい作業フォルダで計測した
 ```sh
 swift build -c release --product qwen-agent
 clang -O2 -fobjc-arc -framework Foundation -lIOReport Scripts/monitor-bandwidth.m -o .build/monitor-bandwidth
-run=$(mktemp -d)
-.build/monitor-bandwidth 48000 50 > "$run/amc.jsonl" &
-monitor_pid=$!
-QWEN_MEASURE_GPU=1 QWEN_EXPERT_WEIGHTS=mapped QWEN_AGENT_SEED=14297437102453526376 \
+QWEN_AGENT_DECODING=verified QWEN_EXPERT_WEIGHTS=mapped QWEN_AGENT_SEED=14297437102453526376 \
   python3 Scripts/evaluate.py .models/Qwen4-35B-A3B-oQ4e-mtp --cli .build/release/qwen-agent \
-  --output "$run/trial" --task tasks --trials 1 --context-tokens 32768
-sleep 1
-kill "$monitor_pid"
-wait "$monitor_pid" 2>/dev/null || true
-python3 Scripts/summarize-bandwidth.py --peak-gb-s 120 --target-tok-s 50 "$run/amc.jsonl" "$run"/trial/*/*/.qwen-agent/metrics-*.json
+  --task tasks --trials 1 --context-tokens 32768 --m4-gpu-monitor .build/monitor-bandwidth
 ```
 
-同じ起動期間の複数課題なら、各作業フォルダのmetricsファイルをまとめて渡せる。30分の常駐試験では、最初の生成開始から15分以降を `--after 900` で集計できる。
+各試行の `trials.jsonl` に、確定tok/s、生成時間に占めるGPUコマンド時間、GPUの各性能状態の滞在率、読み書きのGB/s、確定1トークンの転送量を記録する。全生成と後半の両方を集計し、50 tok/sに必要な帯域を同じ転送量から計算する。このオプションは公称120 GB/sのM4用で、非公開カウンタはベンチマークプロセスだけで使用する。長時間試験では `Scripts/summarize-bandwidth.py --after 900` に同じ起動中のカウンタファイルと各課題のmetricsファイルを渡すと、最初の生成開始から15分以降を再集計できる。
 
 ## oQ4e-mtpの実生成50 tok/sを調べた結果
 
