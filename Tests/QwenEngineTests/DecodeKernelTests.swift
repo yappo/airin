@@ -184,9 +184,22 @@ func specializedProjectionsMatchCanonicalRows() throws {
         let streamMode = ProjectionOutput.unrounded.rawValue
         try graph.begin()
         try graph.dispatch("affine_mv_four", [w,s,b,x,reference,x], [rows,cols,8,64,0,0,streamMode], rows*8)
-        try graph.dispatch("stream_down_single", [w,s,b,x,actual], [streamMode], rows*128)
+        try graph.dispatch("stream_projection_8192", [w,s,b,x,actual], [streamMode,rows], rows*128)
         try graph.finish()
         #expect(memcmp(reference.pointer, actual.pointer, rows*4) == 0)
+
+        let narrowRows = 4, prompt = try input(16 * cols)
+        for mode in [ProjectionOutput.injectionGate.rawValue, streamMode] {
+            for width in [2, 3, 4, 5, 8, 16] {
+                let count = width * narrowRows
+                try graph.begin()
+                try graph.dispatch("affine_prompt", [w,s,b,prompt,reference], [narrowRows,cols,8,64,width,mode],
+                                   narrowRows/2 * ((width+3)/4) * 32)
+                try graph.dispatch("stream_projection_8192", [w,s,b,prompt,actual], [mode,narrowRows], count*128)
+                try graph.finish()
+                #expect(memcmp(reference.pointer, actual.pointer, count*4) == 0)
+            }
+        }
 
         // Sliding expert IDs produce runs of 1, 2, 3, 4, and 5 slots.
         let experts = 12, tokens = 5, slots = tokens*8

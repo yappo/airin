@@ -66,7 +66,8 @@ func verifiedGenerationMatchesHeldOutContinuation() throws {
         try #require(missing == graph.missingGPUIntervals)
         windows.append(DecodeMeasurement(startUptime: before, endUptime: end,
                                          gpuSeconds: graph.commandGPUSeconds - gpu, confirmedTokens: round.tokens.count,
-                                         draftGPUTime: verifier.draft.gpuTime.since(draft), proposedDraftTokens: round.proposed))
+                                         draftGPUTime: verifier.draft.gpuTime.since(draft), proposedDraftTokens: round.proposed,
+                                         targetBatchWidths: round.targetBatchWidths))
         scores = round.scores
         confirmed += round.tokens
         metrics.decodeSeconds += end - before

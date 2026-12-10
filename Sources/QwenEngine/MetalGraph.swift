@@ -192,7 +192,7 @@ final class MetalGraph {
         encoder.setComputePipelineState(pipeline)
         let requiresOffsets = name == "affine_mv" || name == "affine_mv_four" || name == "affine_prompt"
             || name == "draft_rows" || name == "canonical_pair_down" || name == "canonical_pair_gate"
-            || name == "stream_down_single" || name == "grouped_expert_down" || name == "grouped_expert_gate"
+            || name == "stream_projection_8192" || name == "grouped_expert_down" || name == "grouped_expert_gate"
         withUnsafeTemporaryAllocation(of: UInt32.self, capacity: params.count + buffers.count) { words in
             var appendOffsets = requiresOffsets
             for (index, value) in params.enumerated() { words[index] = UInt32(value) }
@@ -245,10 +245,10 @@ final class MetalGraph {
         let weights: [Slice]
         if route?.selected == nil, let mapped = matrix.mapped { weights = mapped }
         else { weights = try matrix.weights.map { try projectionWeight($0, route: route) } }
-        if tokens == 1, route == nil, rows == 256, cols == 8192,
+        if route == nil, cols == 8192, (rows == 256 && tokens == 1) || (rows == 4 && tokens > 1),
            matrix.quantization?.bits == 8, matrix.quantization?.group == 64 {
-            try dispatch("stream_down_single", [weights[0], weights[1], weights[2], input, out],
-                         [output.rawValue], rows * 128)
+            try dispatch("stream_projection_8192", weights + [input, out],
+                         [output.rawValue, rows], rows * tokens * 128)
         } else if let q = matrix.quantization, tokens > 1, route == nil {
             try dispatch("affine_prompt", [weights[0], weights[1], weights[2], input, out],
                          [rows,cols,q.bits,q.group,tokens,output.rawValue], ((rows+1)/2) * ((tokens+3)/4) * 32)

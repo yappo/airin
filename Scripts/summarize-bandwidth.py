@@ -68,6 +68,25 @@ def sampled_bandwidth(samples, overlap_seconds, peak_gb_s, states=()):
     return result
 
 
+def decode_budget(tokens, gpu_bytes, target_tok_s, peak_gb_s, gpu_seconds, target_seconds, positions):
+    """Conditional limits for the observed work mix, independent of hardware occupancy."""
+    seconds_available = tokens / target_tok_s
+    budget = {"wall_ms_per_confirmed_token": 1000 / target_tok_s}
+    if peak_gb_s is not None:
+        byte_budget = peak_gb_s * seconds_available * 1e9
+        budget["shared_dram_GB_available_per_token_at_rated_peak"] = peak_gb_s / target_tok_s
+        budget["fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token"] = gpu_bytes / byte_budget
+    if gpu_seconds is not None and gpu_seconds > 0:
+        # Even assigning the entire wall-time budget to serial GPU commands,
+        # commands alone can exceed the time available to deliver the target.
+        budget["minimum_fraction_of_gpu_command_time_to_remove"] = max(0.0, 1 - seconds_available / gpu_seconds)
+    if positions and target_seconds is not None and target_seconds > 0:
+        # Hold the same block widths and target/state-commit execution time fixed.
+        # A perfect proposer could confirm every position evaluated in these rounds.
+        budget["tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted"] = positions / target_seconds
+    return budget
+
+
 def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
     times = [row["uptime"] for row in samples]
     if len(times) < 2 or any(a >= b for a, b in zip(times, times[1:])):
@@ -100,6 +119,8 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
     proposal = history = 0.0
     phase_rounds = rounds = 0
     target_positions = proposal_rounds = 0
+    offered_positions = 0
+    batch_counts = {}
     by_width = {}
     previous_end = None
     for row in windows:
@@ -119,9 +140,18 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
         if (drafts := row.get("proposedDraftTokens")) is not None:
             if type(drafts) is not int or 1 + drafts < row["confirmedTokens"]:
                 raise ValueError("Invalid draft count for the confirmed round")
-            target_positions += 1 + drafts
+            widths = row.get("targetBatchWidths", [1 + drafts])
+            if (not isinstance(widths, list) or not widths or
+                    any(type(w) is not int or w < 1 for w in widths)):
+                raise ValueError("Invalid target batch widths")
+            width = sum(widths)
+            if not row["confirmedTokens"] <= width <= 1 + drafts:
+                raise ValueError("Evaluated position count outside confirmed and offered bounds")
+            for batch_width in widths:
+                batch_counts[batch_width] = batch_counts.get(batch_width, 0) + 1
+            offered_positions += 1 + drafts
+            target_positions += width
             proposal_rounds += 1
-            width = 1 + drafts
             bucket = by_width.setdefault(width, dict(rounds=0, tokens=0, seconds=0.0,
                                                       gpu_bytes=0.0, system_bytes=0.0, gpu_seconds=0.0,
                                                       timed=0, target_seconds=0.0, target_timed=0))
@@ -169,6 +199,8 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
     }
     if proposal_rounds == rounds:
         result["evaluated_target_positions"] = target_positions
+        result["offered_positions_including_anchors"] = offered_positions
+        result["target_batches_by_width"] = dict(sorted(batch_counts.items()))
         result["confirmed_fraction_of_target_positions"] = tokens / target_positions
         result["by_evaluated_target_width"] = [
             {
@@ -215,6 +247,19 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
             raise ValueError("Target throughput must be positive and finite")
         result["target_confirmed_tokens_per_second"] = target_tok_s
         result["required_gpu_dram_GB_per_second_at_measured_bytes_per_token"] = result["gpu_dram_GB_per_confirmed_token"] * target_tok_s
+        result["target_budget"] = decode_budget(
+            tokens, gpu_bytes, target_tok_s, peak_gb_s, gpu if not missing else None,
+            max(0.0, gpu - proposal - history) if phase_rounds == rounds else None,
+            target_positions if proposal_rounds == rounds else None,
+        )
+        for row in result.get("by_evaluated_target_width", []):
+            b = by_width[row["width"]]
+            row["target_budget"] = decode_budget(
+                b["tokens"], b["gpu_bytes"], target_tok_s, peak_gb_s,
+                b["gpu_seconds"] if b["timed"] == b["rounds"] else None,
+                b["target_seconds"] if b["target_timed"] == b["rounds"] else None,
+                row["width"] * b["rounds"],
+            )
     result["sampled_bandwidth_during_decode"] = sampled_bandwidth(samples, overlap_seconds, peak_gb_s, states)
     return result
 

@@ -339,7 +339,7 @@ public final class CodingAgent {
                 let id = try sample(logits[...],using:&generator,verified:verified != nil,remember:verified?.draft)
                 if id == end || id == stopText { ended = true; break }
                 let count: Int
-                var proposed: Int?
+                var proposed: Int?, targetBatchWidths: [Int]?
                 if let verified {
                     let limit = min(decoder.remainingTokens, 128 - metrics.generatedTokens % 128, 128 - answer.count % 128)
                     let round = try verified.advance(anchor:id,limit:limit,generator:&generator) { scores,next in
@@ -349,6 +349,7 @@ public final class CodingAgent {
                     logits = round.scores
                     count = round.tokens.count
                     proposed = round.proposed
+                    targetBatchWidths = round.targetBatchWidths
                     if round.proposed > 0 {
                         metrics.verification?.rounds += 1
                         metrics.verification?.proposedTokens += round.proposed
@@ -366,7 +367,8 @@ public final class CodingAgent {
                     let draftTime = gpuSeconds == nil ? nil : previousDraft.flatMap { verified?.draft.gpuTime.since($0) }
                     metrics.decodeMeasurements?.append(DecodeMeasurement(startUptime:start, endUptime:finish,
                                                                        gpuSeconds:gpuSeconds, confirmedTokens:count,
-                                                                       draftGPUTime:draftTime, proposedDraftTokens:proposed))
+                                                                       draftGPUTime:draftTime, proposedDraftTokens:proposed,
+                                                                       targetBatchWidths:targetBatchWidths))
                 }
                 metrics.generatedTokens += count
                 if metrics.generatedTokens.isMultiple(of:128) {

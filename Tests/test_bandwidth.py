@@ -9,6 +9,43 @@ spec.loader.exec_module(bandwidth)
 
 
 class SampledBandwidthTests(unittest.TestCase):
+    def test_rejected_suffix_only_counts_batches_actually_evaluated(self):
+        samples = [{"uptime": t, **{key: t for key in bandwidth.COUNTERS}} for t in (0, 1, 2)]
+        windows = [{"startUptime": 0, "endUptime": 1, "confirmedTokens": 2,
+                    "proposedDraftTokens": 7, "targetBatchWidths": [3]},
+                   {"startUptime": 1, "endUptime": 2, "confirmedTokens": 4,
+                    "proposedDraftTokens": 4, "targetBatchWidths": [3, 2]}]
+        report = bandwidth.summarize(samples, windows)
+        self.assertEqual(report["offered_positions_including_anchors"], 13)
+        self.assertEqual(report["evaluated_target_positions"], 8)
+        self.assertEqual(report["target_batches_by_width"], {2: 1, 3: 2})
+        self.assertEqual(report["confirmed_fraction_of_target_positions"], 6/8)
+        for widths in [[], [0, 3], [1], [3, 6], [True, 2]]:
+            with self.assertRaises(ValueError):
+                bandwidth.summarize(samples, [dict(windows[0], targetBatchWidths=widths)])
+
+    def test_target_budget_uses_confirmed_tokens_and_actual_verification_width(self):
+        samples = [{"uptime": t, "GFX DCS RD": t * 20 * 10**9, "GFX DCS WR": 0,
+                    "DCS RD": t * 24 * 10**9, "DCS WR": 0} for t in (0, 1, 2)]
+        windows = [{"startUptime": 0, "endUptime": 1, "confirmedTokens": 2,
+                    "proposedDraftTokens": 3, "gpuSeconds": 0.8,
+                    "draftGPUTime": {"proposing": 0.2, "updatingHistory": 0.1}},
+                   {"startUptime": 1, "endUptime": 2, "confirmedTokens": 1,
+                    "proposedDraftTokens": 0}]
+        report = bandwidth.summarize(samples, windows, peak_gb_s=120, target_tok_s=10)
+        budget = report["target_budget"]
+        self.assertEqual(budget["wall_ms_per_confirmed_token"], 100)
+        self.assertEqual(budget["shared_dram_GB_available_per_token_at_rated_peak"], 12)
+        self.assertAlmostEqual(budget["fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token"], 40/36)
+        self.assertNotIn("minimum_fraction_of_gpu_command_time_to_remove", budget)
+        one, four = report["by_evaluated_target_width"]
+        self.assertNotIn("minimum_fraction_of_gpu_command_time_to_remove", one["target_budget"])
+        self.assertAlmostEqual(four["target_budget"]["minimum_fraction_of_gpu_command_time_to_remove"], 0.75)
+        self.assertAlmostEqual(four["target_budget"]["tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted"], 8)
+        simple = bandwidth.summarize(samples, windows[:1], target_tok_s=1)["target_budget"]
+        self.assertNotIn("fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token", simple)
+        self.assertEqual(simple["minimum_fraction_of_gpu_command_time_to_remove"], 0)
+
     def test_weights_partial_samples_and_excludes_idle_gaps(self):
         # GPU rates are 20, 120 and 110 GB/s. The last sample spans two seconds.
         samples = [

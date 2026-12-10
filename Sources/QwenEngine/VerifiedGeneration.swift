@@ -47,7 +47,7 @@ final class VerifiedGeneration {
 
     func advance(anchor: Int, limit: Int, generator: inout SamplingGenerator,
                  sample: (ArraySlice<Float>, inout SamplingGenerator) throws -> Int) throws
-        -> (tokens: [Int], scores: [Float], proposed: Int) {
+        -> (tokens: [Int], scores: [Float], proposed: Int, targetBatchWidths: [Int]) {
         let maximum = min(7, limit - 1)
         var guesses = history.continuePrefix([anchor], limit:maximum)
         guesses = Array(guesses.prefix { !stopIDs.contains($0) })
@@ -55,28 +55,45 @@ final class VerifiedGeneration {
             var peek = generator
             guesses = try draft.propose(anchor:anchor,limit:maximum,stops:stopIDs,generator:&peek,history:history)
         }
-        if guesses.isEmpty {
-            let scores = try decoder.step(anchor)
-            try observe([anchor][...])
-            return ([anchor],scores,0)
-        }
-
         let block = [anchor] + guesses
-        try decoder.beginVerification(length:block.count)
-        let allScores = try decoder.prefillChunk(block[...],logits:true,allScores:true)
-        let vocabulary = allScores.count / block.count
-        var confirmed = [anchor]
-        for (i,guess) in guesses.enumerated() {
-            var next = generator
-            let scores = allScores[i*vocabulary..<(i+1)*vocabulary]
-            guard try sample(scores,&next) == guess else { break }
-            generator = next
-            confirmed.append(guess)
-        }
+        var confirmed = [Int](), lastScores = [Float](), widths = [Int]()
+        // The final score of the first batch can reject the next guess before
+        // its position or any following position goes through the target.
+        for batch in [block.prefix(3), block.dropFirst(3)] where !batch.isEmpty {
+            if !confirmed.isEmpty {
+                var next = generator
+                guard try sample(lastScores[...], &next) == batch[batch.startIndex] else { break }
+                generator = next
+            }
 
-        try decoder.commitVerification(confirmed,of:block.count)
-        try observe(confirmed[...])
-        let last = (confirmed.count-1) * vocabulary
-        return (confirmed,Array(allScores[last..<last+vocabulary]),guesses.count)
+            let scores: [Float]
+            if batch.count == 1 {
+                scores = try decoder.step(batch[batch.startIndex])
+            } else {
+                try decoder.beginVerification(length:batch.count)
+                scores = try decoder.prefillChunk(batch, logits:true, allScores:true)
+            }
+            widths.append(batch.count)
+            let vocabulary = scores.count / batch.count
+            var accepted = 1
+            for guess in batch.dropFirst() {
+                var next = generator
+                let start = (accepted - 1) * vocabulary
+                guard try sample(scores[start..<start + vocabulary], &next) == guess else { break }
+                generator = next
+                accepted += 1
+            }
+
+            let prefix = batch.prefix(accepted)
+            if batch.count > 1 {
+                try decoder.commitVerification(Array(prefix), of:batch.count)
+            }
+            try observe(prefix)
+            confirmed.append(contentsOf:prefix)
+            let start = (accepted - 1) * vocabulary
+            lastScores = scores.count == vocabulary ? scores : Array(scores[start..<start + vocabulary])
+            if accepted < batch.count { break }
+        }
+        return (confirmed, lastScores, guesses.count, widths)
     }
 }

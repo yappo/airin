@@ -763,17 +763,19 @@ kernel void draft_rows(device const uchar *weights, device const uchar *scales, 
 
 // One threadgroup handles a single 8,192-column Q8 row. Split independent
 // octets over four SIMD groups, then restore the scalar decoder's sum order.
-kernel void stream_down_single(device const uchar *weights, device const uchar *scales, device const uchar *biases,
-                               device const float *input, device float *output, constant uint *params,
-                               uint row [[threadgroup_position_in_grid]], uint group [[simdgroup_index_in_threadgroup]],
-                               uint lane [[thread_index_in_simdgroup]]) {
+kernel void stream_projection_8192(device const uchar *weights, device const uchar *scales, device const uchar *biases,
+                                   device const float *input, device float *output, constant uint *params,
+                                   uint item [[threadgroup_position_in_grid]], uint group [[simdgroup_index_in_threadgroup]],
+                                   uint lane [[thread_index_in_simdgroup]]) {
     threadgroup float partials[32][32];
-    weights += (params[1] & ~3u) + row * 8192;
-    scales += params[2] + row * 256;
-    biases += params[3] + row * 256;
+    uint row = item % params[1];
+    input += (item / params[1]) * 8192;
+    weights += (params[2] & ~3u) + row * 8192;
+    scales += params[3] + row * 256;
+    biases += params[4] + row * 256;
     for (uint step = group; step < 32; step += 4) {
         uint column = (step * 32 + lane) * 8;
-        uint2 codes = packed_words<8>(weights + column, params[1] & 3u);
+        uint2 codes = packed_words<8>(weights + column, params[2] & 3u);
         float dot = 0, inputSum = 0;
         for (uint j = 0; j < 8; ++j) {
             float code = float((codes[j / 4] >> (8 * (j % 4))) & 255);
@@ -787,7 +789,7 @@ kernel void stream_down_single(device const uchar *weights, device const uchar *
         float sum = 0;
         for (uint step = 0; step < 32; ++step) sum += partials[step][lane];
         sum = simd_sum(sum);
-        if (lane == 0) output[row] = projection_output(sum, params[0]);
+        if (lane == 0) output[item] = projection_output(sum, params[0]);
     }
 }
 
