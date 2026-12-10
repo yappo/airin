@@ -69,7 +69,8 @@ def sampled_bandwidth(samples, overlap_seconds, peak_gb_s, states=()):
     return result
 
 
-def decode_budget(tokens, gpu_bytes, target_tok_s, peak_gb_s, gpu_seconds, target_seconds, positions):
+def decode_budget(tokens, gpu_bytes, target_tok_s, peak_gb_s, gpu_seconds, target_seconds, positions,
+                  system_bytes, decode_seconds):
     """Conditional limits for the observed work mix, independent of hardware occupancy."""
     seconds_available = tokens / target_tok_s
     budget = {"wall_ms_per_confirmed_token": 1000 / target_tok_s}
@@ -77,6 +78,14 @@ def decode_budget(tokens, gpu_bytes, target_tok_s, peak_gb_s, gpu_seconds, targe
         byte_budget = peak_gb_s * seconds_available * 1e9
         budget["shared_dram_GB_available_per_token_at_rated_peak"] = peak_gb_s / target_tok_s
         budget["fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token"] = gpu_bytes / byte_budget
+        # AMC's system counters already include the GPU. Keep the remaining
+        # traffic at its observed rate when projecting load at the target speed.
+        if system_bytes >= gpu_bytes:
+            other_rate = (system_bytes - gpu_bytes) / decode_seconds / 1e9
+            total_rate = gpu_bytes / seconds_available / 1e9 + other_rate
+            budget["observed_non_gpu_dram_GB_per_second"] = other_rate
+            budget["system_GB_per_second_at_target_and_observed_non_gpu_rate"] = total_rate
+            budget["fraction_of_shared_peak_at_target_and_observed_non_gpu_rate"] = total_rate / peak_gb_s
     if gpu_seconds is not None and gpu_seconds > 0:
         # Even assigning the entire wall-time budget to serial GPU commands,
         # commands alone can exceed the time available to deliver the target.
@@ -252,6 +261,7 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
             tokens, gpu_bytes, target_tok_s, peak_gb_s, gpu if not missing else None,
             max(0.0, gpu - proposal - history) if phase_rounds == rounds else None,
             target_positions if proposal_rounds == rounds else None,
+            system_bytes, seconds,
         )
         for row in result.get("by_evaluated_target_width", []):
             b = by_width[row["width"]]
@@ -260,6 +270,7 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
                 b["gpu_seconds"] if b["timed"] == b["rounds"] else None,
                 b["target_seconds"] if b["target_timed"] == b["rounds"] else None,
                 row["width"] * b["rounds"],
+                b["system_bytes"], b["seconds"],
             )
     result["sampled_bandwidth_during_decode"] = sampled_bandwidth(samples, overlap_seconds, peak_gb_s, states)
     return result

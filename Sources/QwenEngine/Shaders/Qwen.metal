@@ -893,3 +893,90 @@ kernel void grouped_expert_down(device const uchar *w, device const uchar *s, de
                                 constant uint *p, uint tid [[thread_position_in_grid]]) {
     dispatch_expert_slots<false>(w,s,b,w,s,b,input,order,output,p,tid);
 }
+
+// The checkpoint's two six-byte octets occupy three 32-bit planes. Each
+// SIMD group reads consecutive words of the same plane over its 32 lanes.
+inline uint2 vocabulary_codes(uint first, uint middle, uint last, uint row) {
+    if (row == 0) return uint2(first & 0xffffffu, (first >> 24) | ((middle & 65535u) << 8));
+    return uint2((middle >> 16) | ((last & 255u) << 16), last >> 8);
+}
+
+inline float vocabulary_octet(uint2 words, float4 lo, float4 hi) {
+    float dot = 0;
+    for (uint j = 0; j < 4; ++j) dot = fma(float((words.x >> (6 * j)) & 63u), lo[j], dot);
+    for (uint j = 0; j < 4; ++j) dot = fma(float((words.y >> (6 * j)) & 63u), hi[j], dot);
+    return dot;
+}
+
+inline float vocabulary_input_sum(float4 lo, float4 hi) {
+    float sum = 0;
+    for (uint j = 0; j < 4; ++j) sum += lo[j];
+    for (uint j = 0; j < 4; ++j) sum += hi[j];
+    return sum;
+}
+
+template<uint positions>
+inline void vocabulary_tile(device const uint *tiles, device const float4 *x, device float *out,
+                            constant uint *p, uint pair, uint start, uint lane) {
+    uint rows = p[0], columns = p[1], blocks = columns / 256;
+    tiles += pair * blocks * 104;
+    float sums[2][positions] = {};
+    for (uint block = 0; block < blocks; ++block) {
+        device const uint *tile = tiles + block * 104;
+        uint a = tile[lane], b = tile[32 + lane], c = tile[64 + lane];
+        uint2 metadata = reinterpret_cast<device const uint2 *>(tile + 96)[lane / 8];
+        float4 lo[positions], hi[positions];
+        float totals[positions];
+        for (uint t = 0; t < positions; ++t) {
+            uint offset = (start + t) * (columns / 4) + (block * 32 + lane) * 2;
+            lo[t] = x[offset];
+            hi[t] = x[offset + 1];
+            totals[t] = vocabulary_input_sum(lo[t], hi[t]);
+        }
+        for (uint row = 0; row < 2; ++row) {
+            uint2 codes = vocabulary_codes(a, b, c, row);
+            float scale = as_type<float>(metadata[row] << 16);
+            float bias = as_type<float>(metadata[row] & 0xffff0000u);
+            for (uint t = 0; t < positions; ++t) {
+                float dot = vocabulary_octet(codes, lo[t], hi[t]);
+                sums[row][t] += fma(dot, scale, totals[t] * bias);
+            }
+        }
+    }
+    for (uint row = 0; row < 2; ++row) {
+        for (uint t = 0; t < positions; ++t) {
+            float score = simd_sum(sums[row][t]);
+            if (!lane) out[(start + t) * rows + 2 * pair + row] = projection_output(score, p[3]);
+        }
+    }
+}
+
+kernel void vocabulary_projection(device const uint *tiles, device const float4 *x, device float *out,
+                                  constant uint *p, uint tid [[thread_position_in_grid]]) {
+    uint pairs = p[0] / 2, pair = (tid / 32) % pairs, start = (tid / 32 / pairs) * 4, lane = tid % 32;
+    switch (min(4u, p[2] - start)) {
+    case 1: vocabulary_tile<1>(tiles, x, out, p, pair, start, lane); break;
+    case 2: vocabulary_tile<2>(tiles, x, out, p, pair, start, lane); break;
+    case 3: vocabulary_tile<3>(tiles, x, out, p, pair, start, lane); break;
+    default: vocabulary_tile<4>(tiles, x, out, p, pair, start, lane); break;
+    }
+}
+
+kernel void vocabulary_candidates(device const uint *tiles, device const float4 *x, device const uint *ids,
+                                  device float *out, constant uint *p, uint tid [[thread_position_in_grid]]) {
+    uint row = ids[tid / 32], lane = tid % 32, blocks = p[0] / 256;
+    tiles += (row / 2) * blocks * 104;
+    float sum = 0;
+    for (uint block = 0; block < blocks; ++block) {
+        device const uint *tile = tiles + block * 104;
+        uint middle = tile[32 + lane];
+        uint2 codes = (row & 1) ? vocabulary_codes(0, middle, tile[64 + lane], 1)
+                                : vocabulary_codes(tile[lane], middle, 0, 0);
+        float4 lo = x[(block * 32 + lane) * 2], hi = x[(block * 32 + lane) * 2 + 1];
+        uint metadata = tile[96 + (lane / 8) * 2 + (row & 1)];
+        sum += fma(vocabulary_octet(codes, lo, hi), as_type<float>(metadata << 16),
+                   vocabulary_input_sum(lo, hi) * as_type<float>(metadata & 0xffff0000u));
+    }
+    sum = simd_sum(sum);
+    if (!lane) out[tid / 32] = activation(sum);
+}

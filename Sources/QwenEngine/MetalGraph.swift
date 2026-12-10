@@ -51,6 +51,8 @@ final class MetalGraph {
         var mapped: [Slice]?
     }
     private var matrices: [String: Matrix] = [:]
+    private var tiledVocabulary: Slice?
+    private var checkedVocabularyLayout = false
     private var pipelines: [String: MTLComputePipelineState] = [:]
     var activeStageProfiler: MetalStageProfiler?
     private var command: MTLCommandBuffer?
@@ -238,8 +240,36 @@ final class MetalGraph {
         return matrix
     }
 
+    /// Bind one representation for both full target scores and MTP row lookups.
+    private func vocabularyTiles() throws -> Slice? {
+        if checkedVocabularyLayout { return tiledVocabulary }
+        if expertWeightMode == .mapped {
+            let name = "language_model.lm_head"
+            let head = try matrix(name, mapped: false)
+            if head.rank == 2, head.rows == 248320, head.columns == 2048,
+               head.quantization?.bits == 6, head.quantization?.group == 64,
+               let storage = device.makeBuffer(length: head.rows / 2 * (head.columns / 256) * 416,
+                                               options: .storageModeShared) {
+                let source = try head.weights.map(checkpoint.tensor)
+                let tiles = Slice(buffer: storage, offset: 0)
+                packVocabulary(weights: source[0].address, scales: source[1].address,
+                               biases: source[2].address, into: tiles.pointer, rows: head.rows, columns: head.columns)
+                tiledVocabulary = tiles
+            }
+        }
+        checkedVocabularyLayout = true
+        return tiledVocabulary
+    }
+
     func linear(_ name: String, _ input: Slice, route: ExpertRoute? = nil, perExpert: Bool = false,
                 output: ProjectionOutput = .activation, tokens: Int = 1) throws -> Slice {
+        if name == "language_model.lm_head", route == nil, let tiles = try vocabularyTiles() {
+            let rows = 248320, columns = 2048
+            let out = try temporary(rows * tokens)
+            try dispatch("vocabulary_projection", [tiles, input, out], [rows, columns, tokens, output.rawValue],
+                         rows / 2 * ((tokens + 3) / 4) * 32)
+            return out
+        }
         let matrix = try matrix(name, mapped: route?.selected == nil)
         guard matrix.rank == (route == nil ? 2 : 3) else { throw EngineError("Invalid matrix rank: " + name) }
         if let selected = route?.selected, selected.count != 8 {
@@ -280,8 +310,14 @@ final class MetalGraph {
     // The proposer may inspect a subset of the vocabulary. Target logits always
     // use the complete existing projection and sampling rules.
     func draftVocabulary(_ hidden: Slice, ids: Slice, count: Int) throws -> Slice {
+        guard count > 0 else { throw EngineError("Invalid draft vocabulary projection") }
+        if let tiles = try vocabularyTiles() {
+            let out = try temporary(count)
+            try dispatch("vocabulary_candidates", [tiles, hidden, ids, out], [2048], count * 32)
+            return out
+        }
         let head = try matrix("language_model.lm_head",mapped:true)
-        guard let w=head.mapped, let q=head.quantization, head.rank==2, count>0 else {
+        guard let w=head.mapped, let q=head.quantization, head.rank==2 else {
             throw EngineError("Invalid draft vocabulary projection")
         }
         let out = try temporary(count)

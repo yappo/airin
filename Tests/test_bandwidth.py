@@ -54,8 +54,12 @@ class SampledBandwidthTests(unittest.TestCase):
         self.assertEqual(budget["wall_ms_per_confirmed_token"], 100)
         self.assertEqual(budget["shared_dram_GB_available_per_token_at_rated_peak"], 12)
         self.assertAlmostEqual(budget["fraction_of_shared_peak_needed_at_measured_gpu_bytes_per_token"], 40/36)
+        self.assertEqual(budget["observed_non_gpu_dram_GB_per_second"], 4)
+        self.assertAlmostEqual(budget["system_GB_per_second_at_target_and_observed_non_gpu_rate"], 400/3 + 4)
+        self.assertAlmostEqual(budget["fraction_of_shared_peak_at_target_and_observed_non_gpu_rate"], (400/3 + 4)/120)
         self.assertNotIn("minimum_fraction_of_gpu_command_time_to_remove", budget)
         one, four = report["by_evaluated_target_width"]
+        self.assertEqual(four["target_budget"]["system_GB_per_second_at_target_and_observed_non_gpu_rate"], 104)
         self.assertNotIn("minimum_fraction_of_gpu_command_time_to_remove", one["target_budget"])
         self.assertAlmostEqual(four["target_budget"]["minimum_fraction_of_gpu_command_time_to_remove"], 0.75)
         self.assertAlmostEqual(four["target_budget"]["tok_s_if_every_position_confirmed_and_only_target_gpu_time_counted"], 8)

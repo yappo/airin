@@ -233,3 +233,52 @@ func specializedProjectionsMatchCanonicalRows() throws {
         }
     }
 }
+
+@Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+func packedVocabularyPreservesFullScoresAndDraftRows() throws {
+    try withSmallGraph { graph in
+        let rows = 18, columns = 512, width = 8
+        let inputs = try graph.allocate(width * columns)
+        let ids = try graph.allocate(5)
+        let candidates: [UInt32] = [17, 2, 0, 15, 2]
+        for (i, id) in candidates.enumerated() { ids.pointer.assumingMemoryBound(to: UInt32.self)[i] = id }
+        for i in 0..<width * columns {
+            inputs.pointer.assumingMemoryBound(to: Float.self)[i] = Float(i * 71 % 237 - 118) / 19
+        }
+        for inset in [0, 3] {
+            let size = rows * columns * 6 / 8, count = rows * columns / 64
+            let bytes = try graph.allocateBytes(size + 16)
+            let scales = try graph.allocateBytes(count * 2 + 16), biases = try graph.allocateBytes(count * 2 + 16)
+            let w = Slice(buffer: bytes.buffer, offset: inset, fileBacked: true)
+            let s = Slice(buffer: scales.buffer, offset: inset + 1, fileBacked: true)
+            let b = Slice(buffer: biases.buffer, offset: inset + 2, fileBacked: true)
+            for i in 0..<size { w.pointer.storeBytes(of: UInt8(truncatingIfNeeded: i * 43 + i / 7), toByteOffset: i, as: UInt8.self) }
+            for i in 0..<count {
+                var scale = UInt16(truncatingIfNeeded: (Float(i % 7 + 1) / 256).bitPattern >> 16)
+                var bias = UInt16(truncatingIfNeeded: (Float(i % 11 - 5) / 32).bitPattern >> 16)
+                memcpy(s.pointer + i * 2, &scale, 2)
+                memcpy(b.pointer + i * 2, &bias, 2)
+            }
+            let tiles = try graph.allocateBytes(rows / 2 * (columns / 256) * 416)
+            packVocabulary(weights: w.pointer, scales: s.pointer, biases: b.pointer, into: tiles.pointer,
+                           rows: rows, columns: columns)
+            let baseline = try graph.allocate(rows * width), result = try graph.allocate(rows * width)
+            for n in 1...width {
+                try graph.begin()
+                try graph.dispatch("vocabulary_projection", [tiles, inputs, result], [rows, columns, n, 2],
+                                   rows / 2 * ((n + 3) / 4) * 32)
+                for t in 0..<n {
+                    try graph.dispatch("affine_mv", [w, s, b, inputs.advanced(t * columns * 4), baseline.advanced(t * rows * 4), ids],
+                                       [rows, columns, 6, 64, 0, 0, 2], rows * 32)
+                }
+                try graph.finish()
+                #expect(memcmp(baseline.pointer, result.pointer, n * rows * 4) == 0)
+            }
+            try graph.begin()
+            try graph.dispatch("vocabulary_candidates", [tiles, inputs, ids, result], [columns], candidates.count * 32)
+            try graph.dispatch("draft_rows", [w, s, b, inputs, ids, baseline], [columns, 6, 64], candidates.count * 32)
+            try graph.finish()
+            #expect(memcmp(baseline.pointer, result.pointer, candidates.count * 4) == 0)
+        }
+    }
+}

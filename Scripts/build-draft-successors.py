@@ -43,7 +43,7 @@ def main():
                         following[anchor][successor] += 1
     rows = []
     for token in sorted(most_frequent(frequencies, 4096)):
-        if following[token].total() >= 8:
+        if sum(following[token].values()) >= 8:
             successors = most_frequent(following[token], 64)
             rows.append(f'  "{token}":' + json.dumps(successors, separators=(",", ":")))
     args.output.write_text("{\n" + ",\n".join(rows) + "\n}\n")
