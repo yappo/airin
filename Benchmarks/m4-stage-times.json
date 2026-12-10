@@ -985,6 +985,20 @@
         },
         "dominant_state_minimum_residency": 0.9
       }
+    },
+    "late_width_8": {
+      "width": 8,
+      "rounds": 68,
+      "confirmed_tokens": 353,
+      "decode_seconds": 15.724368458235404,
+      "confirmed_tokens_per_round": 5.1911764705882355,
+      "confirmed_tokens_per_second": 22.44923228157513,
+      "gpu_dram_GB_per_second": 32.5953244999456,
+      "system_dram_GB_per_second": 35.00261423549364,
+      "gpu_dram_GB_per_confirmed_token": 1.4519572024161251,
+      "gpu_command_time_fraction": 0.9213987404678582,
+      "target_gpu_ms_per_evaluated_position": 25.111629442750093,
+      "perfect_acceptance_positions_per_second_at_observed_target_cost": 39.822186858874154
     }
   },
   "half_matrix": {
@@ -1064,6 +1078,343 @@
         "scores_checked_per_fixture": 16384,
         "mean_recomputed_fraction": 0.0867919921875,
         "eligible_octet_fraction": 0.68603515625
+      }
+    ]
+  },
+  "mapped_metadata": {
+    "method": "On the mappings actually cached after reading the prefix, select affine scales and biases at most 1 MiB each. Reuse a Metal buffer for contiguous or overlapping virtual memory pages of the same mapped shard, with a 4 MiB cap per span. No tensor data copied. Prepare both sets of buffer views before generating, switch at 128-token boundaries and run twice in reversed order. The monitoring guard is identical in both modes. Both A/B sets of handles coexist during the trial.",
+    "views": [
+      {
+        "new_buffers": 312,
+        "peak_metal_bytes": 21970157568,
+        "extra_view_bytes": 96632832,
+        "replaced": 1016,
+        "original_cached_weights": 2529
+      },
+      {
+        "replaced": 1016,
+        "extra_view_bytes": 96632832,
+        "peak_metal_bytes": 21970157568,
+        "original_cached_weights": 2529,
+        "new_buffers": 312
+      }
+    ],
+    "means": [
+      {
+        "mode": 0,
+        "confirmed": 512,
+        "positions": 911,
+        "rounds": 207,
+        "tok_s": 19.036820450161727,
+        "GPU_GB_s": 39.94259575258712,
+        "system_GB_s": 42.3996062975392,
+        "GPU_GB_per_token": 2.098175788186718,
+        "target_GPU_ms_per_position": 24.820117316274974,
+        "command_fraction": 0.8986258698534221,
+        "P15": 0.33356252107141465
+      },
+      {
+        "mode": 1,
+        "confirmed": 512,
+        "positions": 911,
+        "rounds": 207,
+        "tok_s": 19.670248013560613,
+        "GPU_GB_s": 41.241877979877614,
+        "system_GB_s": 43.69622461866979,
+        "GPU_GB_per_token": 2.0966628357428734,
+        "target_GPU_ms_per_position": 23.90015477494901,
+        "command_fraction": 0.8926272795144975,
+        "P15": 0.34420357748919045
+      }
+    ],
+    "runs": [
+      {
+        "tag": "0110",
+        "blocks": [
+          {
+            "end_id": 128,
+            "mode": 0,
+            "seconds": 5.9591569582989905,
+            "confirmed": 128,
+            "rounds": 61,
+            "positions": 220,
+            "target_GPU_ms_per_position": 20.74006818187296,
+            "GPU_read_write_GB_s": 47.23420878923291,
+            "system_GB_s": 49.695565904880816,
+            "command_fraction": 0.8173944374903769,
+            "P15": 0.8735071290942695
+          },
+          {
+            "end_id": 256,
+            "mode": 1,
+            "seconds": 5.8449469165934715,
+            "confirmed": 128,
+            "rounds": 51,
+            "positions": 233,
+            "target_GPU_ms_per_position": 19.738174176998758,
+            "GPU_read_write_GB_s": 46.58036871111808,
+            "system_GB_s": 49.15073195613953,
+            "command_fraction": 0.8416999096156313,
+            "P15": 0.7793612235380825
+          },
+          {
+            "end_id": 384,
+            "mode": 1,
+            "seconds": 5.682822833477985,
+            "confirmed": 128,
+            "rounds": 50,
+            "positions": 226,
+            "target_GPU_ms_per_position": 19.627641224038616,
+            "GPU_read_write_GB_s": 46.23264415274436,
+            "system_GB_s": 48.732002356130316,
+            "command_fraction": 0.8390991835830411,
+            "P15": 0.7746008541133906
+          },
+          {
+            "end_id": 512,
+            "mode": 0,
+            "seconds": 5.350645374972373,
+            "confirmed": 128,
+            "rounds": 45,
+            "positions": 232,
+            "target_GPU_ms_per_position": 19.264419360516857,
+            "GPU_read_write_GB_s": 47.72103780620313,
+            "system_GB_s": 50.091085380875235,
+            "command_fraction": 0.8848430425836346,
+            "P15": 0.7038179980658265
+          }
+        ],
+        "min_memory_free_percent": 18,
+        "swapouts": 0,
+        "peak_thermal_state": 1
+      },
+      {
+        "tag": "1001",
+        "blocks": [
+          {
+            "end_id": 128,
+            "mode": 1,
+            "seconds": 7.1790366250497755,
+            "confirmed": 128,
+            "rounds": 61,
+            "positions": 220,
+            "target_GPU_ms_per_position": 28.202277462299786,
+            "GPU_read_write_GB_s": 39.31611665600383,
+            "system_GB_s": 41.699820960406534,
+            "command_fraction": 0.9233700744667658,
+            "P15": 0.00029043121527537734
+          },
+          {
+            "end_id": 256,
+            "mode": 0,
+            "seconds": 7.529484125087038,
+            "confirmed": 128,
+            "rounds": 51,
+            "positions": 233,
+            "target_GPU_ms_per_position": 28.17157314053053,
+            "GPU_read_write_GB_s": 36.26275349414121,
+            "system_GB_s": 38.52120945096624,
+            "command_fraction": 0.9324816570433355,
+            "P15": 0.0
+          },
+          {
+            "end_id": 384,
+            "mode": 0,
+            "seconds": 8.055961166654015,
+            "confirmed": 128,
+            "rounds": 50,
+            "positions": 226,
+            "target_GPU_ms_per_position": 31.039778945712058,
+            "GPU_read_write_GB_s": 32.821876510185945,
+            "system_GB_s": 35.51900982844395,
+            "command_fraction": 0.9362255128915471,
+            "P15": 0.0
+          },
+          {
+            "end_id": 512,
+            "mode": 1,
+            "seconds": 7.322351958166109,
+            "confirmed": 128,
+            "rounds": 45,
+            "positions": 232,
+            "target_GPU_ms_per_position": 28.162493355168785,
+            "GPU_read_write_GB_s": 34.99528889365665,
+            "system_GB_s": 37.391353746968576,
+            "command_fraction": 0.9446808834263757,
+            "P15": 0.0
+          }
+        ],
+        "min_memory_free_percent": 18,
+        "swapouts": 0,
+        "peak_thermal_state": 1
+      }
+    ]
+  },
+  "centered_group_MMA": {
+    "method": "Diagnostic only. Center the packed Q8 weights, scale inputs to dyadic integers per group of 64, and evaluate one or two half matrix products with FP32 accumulators. Modes 2/4/8/16 are SIMD groups per tile with a single component. Add 100 for an additional residual component. Mode 0 is the shipping kernel. No uncertain-row correction; compare every BF16-rounded output to the stored reference. 512 GPU calls per window, 7 alternating passes including warm-up; exclude pass zero from the median and rates. DRAM rates include encoding window, excluding CPU comparison.",
+    "raw_prefix": ".runs/metal-83ef6ec/grouped-limb-e5d",
+    "measurements": [
+      {
+        "projection": "delta-QKV",
+        "mode": 0,
+        "compared": 65536,
+        "different_scores": 0,
+        "median_GPU_ms": 0.588693237290272,
+        "GPU_GB_s": 60.02066943192514,
+        "system_GB_s": 61.836790562531874
+      },
+      {
+        "projection": "delta-QKV",
+        "mode": 2,
+        "compared": 65536,
+        "different_scores": 1819,
+        "median_GPU_ms": 0.45363118488239706,
+        "GPU_GB_s": 40.329011407628634,
+        "system_GB_s": 42.32362632698031
+      },
+      {
+        "projection": "delta-QKV",
+        "mode": 4,
+        "compared": 65536,
+        "different_scores": 1820,
+        "median_GPU_ms": 0.45039440914251827,
+        "GPU_GB_s": 39.99446644903149,
+        "system_GB_s": 42.0523470155993
+      },
+      {
+        "projection": "delta-QKV",
+        "mode": 8,
+        "compared": 65536,
+        "different_scores": 1819,
+        "median_GPU_ms": 0.4547361653521875,
+        "GPU_GB_s": 39.45795225447362,
+        "system_GB_s": 41.36615944336645
+      },
+      {
+        "projection": "delta-QKV",
+        "mode": 16,
+        "compared": 65536,
+        "different_scores": 1820,
+        "median_GPU_ms": 0.47735717774344266,
+        "GPU_GB_s": 37.80981859937195,
+        "system_GB_s": 39.47764431740838
+      },
+      {
+        "projection": "delta-QKV",
+        "mode": 102,
+        "compared": 65536,
+        "different_scores": 8,
+        "median_GPU_ms": 0.5834405924360908,
+        "GPU_GB_s": 31.60829797788545,
+        "system_GB_s": 33.49443073655326
+      },
+      {
+        "projection": "delta-QKV",
+        "mode": 104,
+        "compared": 65536,
+        "different_scores": 6,
+        "median_GPU_ms": 0.5890102132184438,
+        "GPU_GB_s": 31.131360656500373,
+        "system_GB_s": 33.18388363478286
+      },
+      {
+        "projection": "delta-QKV",
+        "mode": 108,
+        "compared": 65536,
+        "different_scores": 6,
+        "median_GPU_ms": 0.600503621427606,
+        "GPU_GB_s": 30.59227977570676,
+        "system_GB_s": 32.729034128551
+      },
+      {
+        "projection": "delta-QKV",
+        "mode": 116,
+        "compared": 65536,
+        "different_scores": 7,
+        "median_GPU_ms": 0.6161192627018863,
+        "GPU_GB_s": 30.609472022719977,
+        "system_GB_s": 32.51230330041825
+      },
+      {
+        "projection": "delta-output",
+        "mode": 0,
+        "compared": 16384,
+        "different_scores": 0,
+        "median_GPU_ms": 0.31576513669051565,
+        "GPU_GB_s": 49.33291908381948,
+        "system_GB_s": 51.06801762651272
+      },
+      {
+        "projection": "delta-output",
+        "mode": 2,
+        "compared": 16384,
+        "different_scores": 737,
+        "median_GPU_ms": 0.2396256510621697,
+        "GPU_GB_s": 36.52088276728155,
+        "system_GB_s": 39.48563683700222
+      },
+      {
+        "projection": "delta-output",
+        "mode": 4,
+        "compared": 16384,
+        "different_scores": 736,
+        "median_GPU_ms": 0.22908605956217798,
+        "GPU_GB_s": 37.43237864618845,
+        "system_GB_s": 39.05635287210799
+      },
+      {
+        "projection": "delta-output",
+        "mode": 8,
+        "compared": 16384,
+        "different_scores": 737,
+        "median_GPU_ms": 0.22691577149203113,
+        "GPU_GB_s": 38.286373439408905,
+        "system_GB_s": 39.818170581831126
+      },
+      {
+        "projection": "delta-output",
+        "mode": 16,
+        "compared": 16384,
+        "different_scores": 737,
+        "median_GPU_ms": 0.22974243168505382,
+        "GPU_GB_s": 36.91143812594689,
+        "system_GB_s": 38.246013946587276
+      },
+      {
+        "projection": "delta-output",
+        "mode": 102,
+        "compared": 16384,
+        "different_scores": 3,
+        "median_GPU_ms": 0.3047991943105899,
+        "GPU_GB_s": 28.274796155865985,
+        "system_GB_s": 29.899552162491755
+      },
+      {
+        "projection": "delta-output",
+        "mode": 104,
+        "compared": 16384,
+        "different_scores": 2,
+        "median_GPU_ms": 0.29146883136377255,
+        "GPU_GB_s": 29.682461446710732,
+        "system_GB_s": 31.497838479928216
+      },
+      {
+        "projection": "delta-output",
+        "mode": 108,
+        "compared": 16384,
+        "different_scores": 3,
+        "median_GPU_ms": 0.2930509033092221,
+        "GPU_GB_s": 30.008134099879854,
+        "system_GB_s": 32.576695903958964
+      },
+      {
+        "projection": "delta-output",
+        "mode": 116,
+        "compared": 16384,
+        "different_scores": 2,
+        "median_GPU_ms": 0.2966223144369451,
+        "GPU_GB_s": 31.331999333396396,
+        "system_GB_s": 33.85199249276387
       }
     ]
   }
