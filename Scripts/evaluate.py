@@ -180,6 +180,20 @@ def record_m4_counters(monitor, counters, timeout):
                     process.terminate()
 
 
+def default_m4_monitor(output):
+    if sys.platform != "darwin":
+        return None
+    chip = subprocess.run(["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True)
+    if chip.returncode or chip.stdout.strip() != "Apple M4":
+        return None
+    # Build once per series, outside all timed intervals. Keeping the executable
+    # with its recordings also identifies exactly which counter reader was used.
+    monitor = (output / "monitor-bandwidth").resolve()
+    subprocess.run(["xcrun", "clang", "-O2", "-fobjc-arc", "-framework", "Foundation", "-lIOReport",
+                    Path(__file__).with_name("monitor-bandwidth.m"), "-o", monitor], check=True)
+    return monitor
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("model",type=Path)
@@ -191,8 +205,10 @@ def main():
     parser.add_argument("--output",type=Path,default=Path(".runs/evaluation"))
     parser.add_argument("--cli",type=Path,default=Path(".build/release/qwen-agent"))
     parser.add_argument("--desktop",type=Path,help="Launch this model-bundled macOS app for every trial.")
-    parser.add_argument("--m4-gpu-monitor", type=Path, metavar="BINARY",
-                        help="Record M4 GPU DRAM and performance states for every trial with the compiled monitor-bandwidth tool.")
+    monitor = parser.add_mutually_exclusive_group()
+    monitor.add_argument("--m4-gpu-monitor", type=Path, metavar="BINARY",
+                         help="Use this counter reader. On Apple M4 the evaluator builds one by default.")
+    monitor.add_argument("--no-m4-gpu-monitor", action="store_true", help="Run quality trials without GPU profiling.")
     parser.add_argument("--seeds-from",type=Path,help="Replay the recorded sampler seeds from a previous evaluation directory.")
     parser.add_argument("--context-tokens",type=int,choices=[8192,16384,32768,65536],help="Select the agent's total context window.")
     args = parser.parse_args()
@@ -213,6 +229,8 @@ def main():
             parser.error("a built app with the bundled Qwen4 model is required")
     root = args.output / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
     root.mkdir(parents=True)
+    if args.m4_gpu_monitor is None and not args.no_m4_gpu_monitor:
+        args.m4_gpu_monitor = default_m4_monitor(root)
     results = []
     tasks = list(TASKS) if args.task == ["all"] else args.task
     first = args.first_trial - 1

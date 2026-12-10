@@ -53,6 +53,7 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
     if not tokens:
         raise ValueError("No confirmed decode intervals in the requested window")
     gpu_bytes = total["GFX DCS RD"] + total["GFX DCS WR"]
+    system_bytes = total["DCS RD"] + total["DCS WR"]
     result = {
         "confirmed_tokens": tokens,
         "decode_seconds": seconds,
@@ -62,6 +63,7 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
         "dram_GB_per_second": {key: total[key] / seconds / 1e9 for key in COUNTERS},
         "gpu_dram_GB_per_confirmed_token": gpu_bytes / 1e9 / tokens,
         "gpu_dram_GB_per_second": gpu_bytes / 1e9 / seconds,
+        "system_dram_GB_per_second": system_bytes / 1e9 / seconds,
     }
     if states:
         ticks = sum(total[s] for s in states)
@@ -75,6 +77,7 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
             raise ValueError("Peak bandwidth must be positive and finite")
         result["rated_shared_memory_GB_per_second"] = peak_gb_s
         result["gpu_dram_fraction_of_rated_bandwidth"] = result["gpu_dram_GB_per_second"] / peak_gb_s
+        result["system_dram_fraction_of_rated_bandwidth"] = result["system_dram_GB_per_second"] / peak_gb_s
     if target_tok_s is not None:
         if not math.isfinite(target_tok_s) or target_tok_s <= 0:
             raise ValueError("Target throughput must be positive and finite")

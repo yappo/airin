@@ -745,3 +745,134 @@ kernel void draft_rows(device const uchar *weights, device const uchar *scales, 
     v=simd_sum(v);
     if (!lane) out[row]=activation(v);
 }
+
+// One threadgroup handles a single 8,192-column Q8 row. Split independent
+// octets over four SIMD groups, then restore the scalar decoder's sum order.
+kernel void stream_down_single(device const uchar *weights, device const uchar *scales, device const uchar *biases,
+                               device const float *input, device float *output, constant uint *params,
+                               uint row [[threadgroup_position_in_grid]], uint group [[simdgroup_index_in_threadgroup]],
+                               uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float partials[32][32];
+    weights += (params[1] & ~3u) + row * 8192;
+    scales += params[2] + row * 256;
+    biases += params[3] + row * 256;
+    for (uint step = group; step < 32; step += 4) {
+        uint column = (step * 32 + lane) * 8;
+        uint2 codes = packed_words<8>(weights + column, params[1] & 3u);
+        float dot = 0, inputSum = 0;
+        for (uint j = 0; j < 8; ++j) {
+            float code = float((codes[j / 4] >> (8 * (j % 4))) & 255);
+            dot = fma(code, input[column + j], dot);
+            inputSum += input[column + j];
+        }
+        partials[step][lane] = fma(dot, read_bf(scales, column / 64), inputSum * read_bf(biases, column / 64));
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (group == 0) {
+        float sum = 0;
+        for (uint step = 0; step < 32; ++step) sum += partials[step][lane];
+        sum = simd_sum(sum);
+        if (lane == 0) output[row] = projection_output(sum, params[0]);
+    }
+}
+
+// A router run contains slots that chose the same expert. Reuse each Q4
+// code, scale and bias across up to four positions without regrouping sums.
+template<bool gated, uint slots>
+inline void expert_slot_group(device const uchar *weights, device const uchar *scales, device const uchar *biases,
+                              device const uchar *upWeights, device const uchar *upScales, device const uchar *upBiases,
+                              device const float *input, device const uint4 *order, device float *output,
+                              constant uint *params, uint rank, uint expert, uint row, uint lane) {
+    constexpr uint rows = gated ? 512 : 2048, columns = gated ? 2048 : 512;
+    constexpr uint tileRows = gated ? 2 : 4, firstInset = gated ? 5 : 7;
+    uint weightInset = params[firstInset];
+    uint firstRow = expert * rows + row;
+    ulong weightOffset = ulong(firstRow) * (columns / 2);
+    uint metadataOffset = firstRow * (columns / 64 * 2);
+    weights += (weightInset & ~3u) + weightOffset;
+    scales += params[firstInset + 1] + metadataOffset;
+    biases += params[firstInset + 2] + metadataOffset;
+    if constexpr (gated) {
+        upWeights += (params[8] & ~3u) + weightOffset;
+        upScales += params[9] + metadataOffset;
+        upBiases += params[10] + metadataOffset;
+    }
+
+    uint slot[slots];
+    for (uint t = 0; t < slots; ++t) slot[t] = order[rank + t].x;
+    float sums[4][slots] = {};
+    for (uint col = lane * 8; col < columns; col += 256) {
+        float inputs[8][slots], inputSums[slots] = {};
+        for (uint t = 0; t < slots; ++t) {
+            // Gate/up share the token input. Down uses the expert's gated activation.
+            uint inputRow = gated ? slot[t] / 8 : slot[t];
+            device const float4 *values = reinterpret_cast<device const float4 *>(input + inputRow * columns + col);
+            float4 lo = values[0], hi = values[1];
+            for (uint j = 0; j < 8; ++j) {
+                inputs[j][t] = j < 4 ? lo[j] : hi[j - 4];
+                inputSums[t] += inputs[j][t];
+            }
+        }
+        for (uint z = 0; z < 4; ++z) {
+            bool up = gated && z >= tileRows;
+            uint r = up ? z - tileRows : z;
+            device const uchar *packed = (up ? upWeights : weights) + r * (columns / 2) + col / 2;
+            uint word = packed_words<4>(packed, (up ? params[8] : weightInset) & 3u).x;
+            uint meta = r * (columns / 64) + col / 64;
+            float scale = read_bf(up ? upScales : scales, meta);
+            float bias = read_bf(up ? upBiases : biases, meta);
+            float dots[slots] = {};
+            for (uint j = 0; j < 8; ++j) {
+                float code = float((word >> (4 * j)) & 15);
+                for (uint t = 0; t < slots; ++t) dots[t] = fma(code, inputs[j][t], dots[t]);
+            }
+            for (uint t = 0; t < slots; ++t) sums[z][t] += fma(dots[t], scale, inputSums[t] * bias);
+        }
+    }
+    for (uint z = 0; z < 4; ++z)
+        for (uint t = 0; t < slots; ++t) sums[z][t] = simd_sum(sums[z][t]);
+    if (lane == 0) {
+        for (uint t = 0; t < slots; ++t) {
+            device float *dest = output + slot[t] * rows + row;
+            for (uint r = 0; r < tileRows; ++r) {
+                if constexpr (gated) {
+                    float gate = activation(siluf(activation(sums[r][t])));
+                    dest[r] = activation(gate * activation(sums[r + tileRows][t]));
+                } else {
+                    dest[r] = projection_output(sums[r][t], params[6]);
+                }
+            }
+        }
+    }
+}
+
+template<bool gated>
+inline void dispatch_expert_slots(device const uchar *w, device const uchar *s, device const uchar *b,
+                                  device const uchar *up, device const uchar *us, device const uchar *ub,
+                                  device const float *input, device const uint4 *order, device float *output,
+                                  constant uint *p, uint tid) {
+    constexpr uint tiles = gated ? 256 : 512, tileRows = gated ? 2 : 4;
+    uint tile = tid / 32, rank = tile / tiles, row = (tile % tiles) * tileRows, lane = tid % 32;
+    uint4 entry = order[rank];  // original slot, run start, run length, expert ID
+    uint offset = rank - entry.y;
+    if (offset % 4 != 0) return;
+    switch (min(4u, entry.z - offset)) {
+    case 4: expert_slot_group<gated,4>(w,s,b,up,us,ub,input,order,output,p,rank,entry.w,row,lane); break;
+    case 3: expert_slot_group<gated,3>(w,s,b,up,us,ub,input,order,output,p,rank,entry.w,row,lane); break;
+    case 2: expert_slot_group<gated,2>(w,s,b,up,us,ub,input,order,output,p,rank,entry.w,row,lane); break;
+    default: expert_slot_group<gated,1>(w,s,b,up,us,ub,input,order,output,p,rank,entry.w,row,lane); break;
+    }
+}
+
+kernel void grouped_expert_gate(device const uchar *w, device const uchar *s, device const uchar *b,
+                                device const uchar *up, device const uchar *us, device const uchar *ub,
+                                device const float *input, device const uint4 *order, device float *output,
+                                constant uint *p, uint tid [[thread_position_in_grid]]) {
+    dispatch_expert_slots<true>(w,s,b,up,us,ub,input,order,output,p,tid);
+}
+
+kernel void grouped_expert_down(device const uchar *w, device const uchar *s, device const uchar *b,
+                                device const float *input, device float *output, device const uint4 *order,
+                                constant uint *p, uint tid [[thread_position_in_grid]]) {
+    dispatch_expert_slots<false>(w,s,b,w,s,b,input,order,output,p,tid);
+}

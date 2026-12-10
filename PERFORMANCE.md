@@ -59,6 +59,12 @@ Xcodeを開いたM4 Airで、日本語の依頼からタスク管理CLIを作る
 
 先読み候補の評価でも入力の取り方を修正した。RadixArkのDFlash2には、指定された5層の直後に次の注意層へ入る混合済みの入力を渡す。以前の測定では各層の出力にモデル末尾の混合をかけていた。同じ512確定出力で修正後に再計測すると、7候補の木で1回に一致するトークン数はアンカー込みで2.43から3.26に上がった。この候補数で50 tok/sを出すには、候補の作成と本体での検証の合計が平均65.2 ms以下になる必要がある。この試験は先読みの候補採用数を比較したもので、アプリの生成速度は測っていない。[配布元の仕様](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)・[入力の選択を比較した実装者の測定](https://github.com/ggml-org/llama.cpp/pull/33695)・[このMacでの比較](Benchmarks/m4-gpu-scheduling.json)
 
+### 同じ専門家を選んだ4位置で重みを共有した結果
+
+ゲート・上向き投影と下向き投影で、同じ専門家を選んだ最大4位置が量子化済みの重みと係数を共有する。実際のコード課題から取り出した同じ24位置で、検証にかかるGPU時間の中央値は3位置一括で19.90から19.34 ms/位置、8位置一括で15.93から15.37 ms/位置に短縮した。単一位置の残差ストリーム下向き投影では、8,192列を4つのSIMDグループに分け、最後の加算順を保存すると、モデル全体で43.52から41.63 ms/位置になった。すべての比較で24位置×248,320語彙のスコアのハッシュが一致した。[測定値・設定・同一性検査](Benchmarks/m4-projection-updates.json)
+
+両方を組み込んだアプリに空フォルダからタスク管理CLIを作らせると、ビルド・動作確認・外部採点まで240.96秒で合格した。Xcodeを開いたまま2,793出力の確定速度は20.59 tok/s。GPU帯域は37.00 GB/s、システム全体は41.99 GB/sで、公称値の30.8%と35.0%だった。後半の1,220出力では18.01 tok/s、GPU 33.74 GB/s、システム全体36.55 GB/sだった。GPU最高性能状態P15の後半滞在率は0.11%、メモリ余裕指標は全期間で最低18%、メモリ圧迫は平常、スワップアウトは0ページ。直前の同じ課題は2,943出力で20.59 tok/sだった。両試行でツールの応答と生成数が異なり、実作業全体の速度向上は確認できていない。[署名済みアプリの試行結果](Benchmarks/m4-projection-updates.json)
+
 ### 専門家の重みを複数位置で共有する
 
 複数の位置が同じ専門家を選んだときは、その専門家の量子化済み重みをGPUのレジスタに一度読み、2位置の入力に適用する。元のモデルファイルを直接読み、位置ごとの加算順序を保つ。2位置と3位置の密な投影も、その位置数だけ計算する。Xcodeを開いて同じ48位置を各方式3回ずつ交互に処理すると、1位置あたりのGPU時間の中央値は次のようになった。全条件で全語彙スコアのSHA-256が一致した。[各回の実測値](Benchmarks/m4-verified-routing.json)
@@ -79,13 +85,12 @@ Xcodeを開いたM4 Airで、日本語の依頼からタスク管理CLIを作る
 
 ```sh
 swift build -c release --product qwen-agent
-clang -O2 -fobjc-arc -framework Foundation -lIOReport Scripts/monitor-bandwidth.m -o .build/monitor-bandwidth
 QWEN_AGENT_DECODING=verified QWEN_EXPERT_WEIGHTS=mapped QWEN_AGENT_SEED=14297437102453526376 \
   python3 Scripts/evaluate.py .models/Qwen4-35B-A3B-oQ4e-mtp --cli .build/release/qwen-agent \
-  --task tasks --trials 1 --context-tokens 32768 --m4-gpu-monitor .build/monitor-bandwidth
+  --task tasks --trials 1 --context-tokens 32768
 ```
 
-各試行の `trials.jsonl` に、確定tok/s、生成時間に占めるGPUコマンド時間、GPUの各性能状態の滞在率、読み書きのGB/s、確定1トークンの転送量を記録する。全生成と後半の両方を集計し、50 tok/sに必要な帯域を同じ転送量から計算する。このオプションは公称120 GB/sのM4用で、非公開カウンタはベンチマークプロセスだけで使用する。長時間試験では `Scripts/summarize-bandwidth.py --after 900` に同じ起動中のカウンタファイルと各課題のmetricsファイルを渡すと、最初の生成開始から15分以降を再集計できる。
+各試行の `trials.jsonl` に、確定tok/s、生成時間に占めるGPUコマンド時間、GPUの各性能状態の滞在率、読み書きのGB/s、確定1トークンの転送量を記録する。全生成と後半の両方を集計し、50 tok/sに必要な帯域を同じ転送量から計算する。Apple M4では評価開始前にカウンタ読み取りツールをビルドし、GPUとシステム全体それぞれの実転送量を公称120 GB/sと比較する。既存の実行ファイルは `--m4-gpu-monitor PATH` で指定できる。品質だけを検査する場合は `--no-m4-gpu-monitor` で計測を省略できる。非公開カウンタは測定専用プロセスで使用する。長時間試験では `Scripts/summarize-bandwidth.py --after 900` に同じ起動中のカウンタファイルと各課題のmetricsファイルを渡すと、最初の生成開始から15分以降を再集計できる。
 
 ## oQ4e-mtpの実生成50 tok/sを調べた結果
 

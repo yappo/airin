@@ -192,6 +192,7 @@ final class MetalGraph {
         encoder.setComputePipelineState(pipeline)
         let requiresOffsets = name == "affine_mv" || name == "affine_mv_four" || name == "affine_prompt"
             || name == "draft_rows" || name == "canonical_pair_down" || name == "canonical_pair_gate"
+            || name == "stream_down_single" || name == "grouped_expert_down" || name == "grouped_expert_gate"
         withUnsafeTemporaryAllocation(of: UInt32.self, capacity: params.count + buffers.count) { words in
             var appendOffsets = requiresOffsets
             for (index, value) in params.enumerated() { words[index] = UInt32(value) }
@@ -244,7 +245,11 @@ final class MetalGraph {
         let weights: [Slice]
         if route?.selected == nil, let mapped = matrix.mapped { weights = mapped }
         else { weights = try matrix.weights.map { try projectionWeight($0, route: route) } }
-        if let q = matrix.quantization, tokens > 1, route == nil {
+        if tokens == 1, route == nil, rows == 256, cols == 8192,
+           matrix.quantization?.bits == 8, matrix.quantization?.group == 64 {
+            try dispatch("stream_down_single", [weights[0], weights[1], weights[2], input, out],
+                         [output.rawValue], rows * 128)
+        } else if let q = matrix.quantization, tokens > 1, route == nil {
             try dispatch("affine_prompt", [weights[0], weights[1], weights[2], input, out],
                          [rows,cols,q.bits,q.group,tokens,output.rawValue], ((rows+1)/2) * ((tokens+3)/4) * 32)
         } else if let q = matrix.quantization {
@@ -254,7 +259,12 @@ final class MetalGraph {
             let inputLayout = perExpert ? 1 : (tokens > 1 ? 2 : 0)
             let tiled = rows >= 128 && rows.isMultiple(of: 4) && cols.isMultiple(of: 8)
             let paired = tiled && perExpert && q.bits == 4 && q.group == 64 ? route?.ordered : nil
-            let kernel = paired != nil ? "canonical_pair_down" : (tiled ? "affine_mv_four" : "affine_mv")
+            let kernel: String
+            if paired != nil {
+                kernel = rows == 2048 && cols == 512 ? "grouped_expert_down" : "canonical_pair_down"
+            } else {
+                kernel = tiled ? "affine_mv_four" : "affine_mv"
+            }
             try dispatch(kernel, [weights[0], weights[1], weights[2], input, out, paired ?? route?.indices ?? input],
                          [rows,cols,q.bits,q.group,routing,inputLayout,output.rawValue], rows * tokens * slots * (tiled ? 8 : 32))
         } else {
@@ -289,7 +299,13 @@ final class MetalGraph {
            let g = gate.mapped, let u = up.mapped {
             let out = try temporary(count)
             let paired = q.bits == 4 && q.group == 64 ? route?.ordered : nil
-            try dispatch(paired == nil ? "gated_experts" : "canonical_pair_gate",
+            let kernel: String
+            if paired != nil {
+                kernel = gate.rows == 512 && gate.columns == 2048 ? "grouped_expert_gate" : "canonical_pair_gate"
+            } else {
+                kernel = "gated_experts"
+            }
+            try dispatch(kernel,
                          [g[0],g[1],g[2],u[0],u[1],u[2],input,paired ?? route?.indices ?? input,out],
                          [gate.rows,gate.columns,q.bits,q.group,route == nil ? 0 : 1], count*16)
             return out

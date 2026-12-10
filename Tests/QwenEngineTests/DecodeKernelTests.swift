@@ -147,3 +147,76 @@ func groupedAttentionAddressesEveryHeadAndSparseTail() throws {
         }
     }
 }
+
+@Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+func specializedProjectionsMatchCanonicalRows() throws {
+    try withSmallGraph { graph in
+        func packedBytes(_ count: Int, inset: Int, seed: UInt8) throws -> Slice {
+            let slice = try graph.allocateBytes(count + 32)
+            let result = Slice(buffer: slice.buffer, offset: inset, fileBacked: true)
+            let bytes = result.pointer.assumingMemoryBound(to: UInt8.self)
+            for i in 0..<count { bytes[i] = seed &+ UInt8(truncatingIfNeeded: i &* 79 + i / 17) }
+            return result
+        }
+        func metadata(_ count: Int, inset: Int, bias: Bool) throws -> Slice {
+            let slice = try graph.allocateBytes(count * 2 + 32)
+            let result = Slice(buffer: slice.buffer, offset: inset, fileBacked: true)
+            for i in 0..<count {
+                let value = Float(i % 11 + 1) * (bias ? -0.25 : 0.125)
+                let bf = UInt16(value.bitPattern >> 16)
+                result.pointer.storeBytes(of: bf.littleEndian, toByteOffset: 2*i, as: UInt16.self)
+            }
+            return result
+        }
+        func input(_ count: Int) throws -> Slice {
+            let x = try graph.allocate(count)
+            for i in 0..<count {
+                x.pointer.assumingMemoryBound(to: Float.self)[i] = Float((i * 97) % 773 - 385) / 127
+            }
+            return x
+        }
+
+        let rows = 256, cols = 8192
+        let w = try packedBytes(rows * cols, inset: 7, seed: 57)
+        let s = try metadata(rows * cols / 64, inset: 13, bias: false)
+        let b = try metadata(rows * cols / 64, inset: 3, bias: true)
+        let x = try input(cols), reference = try graph.allocate(rows), actual = try graph.allocate(rows)
+        let streamMode = ProjectionOutput.unrounded.rawValue
+        try graph.begin()
+        try graph.dispatch("affine_mv_four", [w,s,b,x,reference,x], [rows,cols,8,64,0,0,streamMode], rows*8)
+        try graph.dispatch("stream_down_single", [w,s,b,x,actual], [streamMode], rows*128)
+        try graph.finish()
+        #expect(memcmp(reference.pointer, actual.pointer, rows*4) == 0)
+
+        // Sliding expert IDs produce runs of 1, 2, 3, 4, and 5 slots.
+        let experts = 12, tokens = 5, slots = tokens*8
+        let ids = try graph.allocate(slots), order = try graph.allocate(slots*4)
+        for i in 0..<slots {
+            ids.pointer.assumingMemoryBound(to: UInt32.self)[i] = UInt32(i/8 + i%8)
+        }
+        for gated in [true, false] {
+            let rows = gated ? 512 : 2048, cols = gated ? 2048 : 512
+            let count = experts * rows * cols
+            let w = try packedBytes(count/2, inset: 5, seed: 17)
+            let s = try metadata(count/64, inset: 9, bias: false)
+            let b = try metadata(count/64, inset: 3, bias: true)
+            let values = try input((gated ? tokens : slots) * cols)
+            let countOut = rows * slots
+            let reference = try graph.allocate(countOut), actual = try graph.allocate(countOut)
+            try graph.begin()
+            try graph.dispatch("order_experts", [ids,order], [slots], slots)
+            if gated {
+                let up = try packedBytes(count/2, inset: 10, seed: 83)
+                let params = [rows,cols,4,64,1]
+                try graph.dispatch("canonical_pair_gate", [w,s,b,up,b,s,values,order,reference], params, countOut*16)
+                try graph.dispatch("grouped_expert_gate", [w,s,b,up,b,s,values,order,actual], params, countOut*16)
+            } else {
+                let params = [rows,cols,4,64,1,1,ProjectionOutput.unrounded.rawValue]
+                try graph.dispatch("canonical_pair_down", [w,s,b,values,reference,order], params, countOut*8)
+                try graph.dispatch("grouped_expert_down", [w,s,b,values,actual,order], params, countOut*8)
+            }
+            try graph.finish()
+            #expect(memcmp(reference.pointer, actual.pointer, countOut*4) == 0)
+        }
+    }
+}
