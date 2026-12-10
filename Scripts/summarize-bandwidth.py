@@ -332,6 +332,42 @@ def target_stage_profile(samples, windows, **options):
     }
 
 
+def resident_timeline(samples, windows, start, end, **options):
+    """Measure sustained decode in five-minute wall-clock bins on the monitor's uptime clock."""
+    if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end):
+        raise ValueError("Expected increasing resident start and end uptimes")
+    if not samples or start < samples[0]["uptime"] or end > samples[-1]["uptime"]:
+        raise ValueError("Counters do not cover the resident interval")
+    resident = [w for w in windows if start <= w["startUptime"] and w["endUptime"] <= end]
+    times = [s["uptime"] for s in samples]
+
+    def summarize_slice(a, b):
+        selected = [w for w in resident if a <= w["startUptime"] < b]
+        row = {"start_wall_seconds": a - start, "end_wall_seconds": b - start,
+               "rounds": len(selected), "confirmed_tokens": 0, "decode_seconds": 0}
+        if not selected:
+            return row
+        left = max(0, bisect_right(times, selected[0]["startUptime"]) - 1)
+        right = bisect_right(times, selected[-1]["endUptime"]) + 1
+        report = summarize(samples[left:right], selected, **options)
+        for key in ("confirmed_tokens", "decode_seconds", "confirmed_tokens_per_second",
+                    "gpu_dram_GB_per_second", "system_dram_GB_per_second",
+                    "gpu_dram_GB_per_confirmed_token", "gpu_command_time_fraction",
+                    "system_gpu_device_utilization_percent", "gpu_reported_state_fraction", "target_budget"):
+            if key in report:
+                row[key] = report[key]
+        return row
+
+    return {
+        "resident_seconds": end - start,
+        "boundary": "Complete resident rounds are assigned to bins by start uptime. Build and tool time count toward wall time.",
+        "after_half_wall_time": summarize_slice(start + (end - start) / 2, end),
+        "last_five_wall_minutes": summarize_slice(max(start, end - 300), end),
+        "five_minute_bins": [summarize_slice(start + offset, min(start + offset + 300, end))
+                             for offset in range(0, math.ceil(end - start), 300)],
+    }
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("counters", type=Path)
@@ -342,6 +378,8 @@ if __name__ == "__main__":
     parser.add_argument("--target-tok-s", type=float, help="Calculate required bandwidth at the observed traffic per confirmed token")
     parser.add_argument("--include-late", action="store_true",
                         help="Also report complete rounds starting after half the cumulative decode time")
+    parser.add_argument("--resident-uptime", nargs=2, type=float, metavar=("START", "END"),
+                        help="Also report five-minute wall-clock bins and the latter half of the model-resident interval")
     args = parser.parse_args()
     try:
         rows = [json.loads(line) for line in args.counters.read_text().splitlines()]
@@ -363,6 +401,8 @@ if __name__ == "__main__":
         stages = target_stage_profile(rows, selected, **options)
         if stages is not None:
             report["target_stage_profile"] = stages
+        if args.resident_uptime:
+            report["resident_timeline"] = resident_timeline(rows, selected, *args.resident_uptime, **options)
         print(json.dumps(report, indent=2))
     except (KeyError, ValueError) as e:
         parser.exit(1, f"Cannot summarize bandwidth: {e}\n")

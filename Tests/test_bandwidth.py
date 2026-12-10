@@ -12,6 +12,20 @@ eval_spec.loader.exec_module(evaluate)
 
 
 class SampledBandwidthTests(unittest.TestCase):
+    def test_resident_late_rate_uses_wall_time_and_complete_rounds(self):
+        samples = [dict.fromkeys(bandwidth.COUNTERS, t * 10**9) | {"uptime": t}
+                   for t in range(0, 1101, 100)]
+        windows = [dict(startUptime=a, endUptime=b, confirmedTokens=count) for a, b, count in
+                   [(90, 101, 150), (110, 120, 100), (399, 401, 10),
+                    (710, 712, 8), (990, 1000, 100), (1000, 1001, 20)]]
+        result = bandwidth.resident_timeline(samples, windows, 100, 1000)
+        self.assertEqual([b["confirmed_tokens"] for b in result["five_minute_bins"]], [110, 0, 108])
+        self.assertEqual(result["after_half_wall_time"]["confirmed_tokens_per_second"], 9)
+        self.assertEqual(result["last_five_wall_minutes"]["decode_seconds"], 12)
+        for a, b in [(100, 100), (-1, 100), (100, 1200)]:
+            with self.assertRaises(ValueError):
+                bandwidth.resident_timeline(samples, windows, a, b)
+
     def test_device_gauge_uses_its_own_clock_and_excludes_gaps(self):
         rows = []
         for t, stamp, value in [(0, 0.01, 5), (1, 1.1, 80), (2, 2.00, 10),
