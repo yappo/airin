@@ -1,0 +1,1824 @@
+{
+  "base_commit": "cf083b2",
+  "model": "mlx-community/Qwen4-35B-A3B-oQ4e-mtp",
+  "revision": "b2ba2a33a33b9885ec2795ad418bcf54735499d1",
+  "host": "MacBook Air M4, 32 GiB; Xcode open, 32,768 context limit",
+  "peak_GB_s": 120,
+  "goal_confirmed_tok_s": 50,
+  "reference": "Actual Swift coding task history, 3587 input tokens; independently sample all 512 confirmed outputs using fixed seed and compare every ID. Kernel fixtures contain original layer 0 inputs and eight real expert routes per position.",
+  "seed": "14297437102453526376",
+  "counter_window_note": "Driver DRAM counters were sampled about every 50 ms. Short individual kernel window bandwidth is interpolated and includes other GPU clients. Metal command timings are measured independently.",
+  "Q4_pixel_ramp": {
+    "packed_words": 65536,
+    "incorrect_before_reversing_components": 65280,
+    "incorrect_after": 0
+  },
+  "texture_micro": {
+    "tag": "texture-projections-swizzle-cf08",
+    "health": {
+      "samples": 10,
+      "seconds": 9.075516291661188,
+      "Xcode_all": true,
+      "safari_closed": true,
+      "min_headroom_percent": 82,
+      "pressure_max": 1,
+      "swapout_pages": 0,
+      "thermal_max": 0
+    },
+    "median_of_passes_after_warmup": 4,
+    "calls_per_pass": 72,
+    "measurements": [
+      {
+        "projection": "delta-QKV",
+        "positions": 2,
+        "variant": "buffer",
+        "median_GPU_ms": 0.17550347203925615,
+        "GPU_dram_GB_s": 99.24491140468967,
+        "system_dram_GB_s": 101.86677935483056,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 2,
+        "variant": "channels",
+        "median_GPU_ms": 0.17337471055927584,
+        "GPU_dram_GB_s": 99.40998636120891,
+        "system_dram_GB_s": 101.85973474006445,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 2,
+        "variant": "normalized",
+        "median_GPU_ms": 0.17487847233294612,
+        "GPU_dram_GB_s": 99.43514657437005,
+        "system_dram_GB_s": 101.87921324493439,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 2,
+        "variant": "word",
+        "median_GPU_ms": 0.17220167824739796,
+        "GPU_dram_GB_s": 100.12543358085038,
+        "system_dram_GB_s": 102.45111935705455,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 3,
+        "variant": "buffer",
+        "median_GPU_ms": 0.1763920718076406,
+        "GPU_dram_GB_s": 95.00105800141932,
+        "system_dram_GB_s": 96.46960766636526,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 24576
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 3,
+        "variant": "channels",
+        "median_GPU_ms": 0.1978211805382873,
+        "GPU_dram_GB_s": 91.97240603739048,
+        "system_dram_GB_s": 93.68390822454897,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 24576
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 3,
+        "variant": "normalized",
+        "median_GPU_ms": 0.20103703678210472,
+        "GPU_dram_GB_s": 93.14761923096837,
+        "system_dram_GB_s": 94.97404157781112,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 24576
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 3,
+        "variant": "word",
+        "median_GPU_ms": 0.18004774311622085,
+        "GPU_dram_GB_s": 93.98726395773062,
+        "system_dram_GB_s": 95.34330592090562,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 24576
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 8,
+        "variant": "buffer",
+        "median_GPU_ms": 0.3888579283536981,
+        "GPU_dram_GB_s": 85.14490101136215,
+        "system_dram_GB_s": 87.61510752125263,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 65536
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 8,
+        "variant": "channels",
+        "median_GPU_ms": 0.4687146991070929,
+        "GPU_dram_GB_s": 83.20467723970191,
+        "system_dram_GB_s": 85.2892417784612,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 65536
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 8,
+        "variant": "normalized",
+        "median_GPU_ms": 0.4722771991509944,
+        "GPU_dram_GB_s": 79.46052087286701,
+        "system_dram_GB_s": 81.62179269681455,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 65536
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 8,
+        "variant": "word",
+        "median_GPU_ms": 0.39423408573687385,
+        "GPU_dram_GB_s": 87.98911784451965,
+        "system_dram_GB_s": 90.33021550791223,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 65536
+      },
+      {
+        "projection": "delta-output",
+        "positions": 2,
+        "variant": "buffer",
+        "median_GPU_ms": 0.09659722208097163,
+        "GPU_dram_GB_s": 61.51653317326043,
+        "system_dram_GB_s": 64.51098994444895,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 4096
+      },
+      {
+        "projection": "delta-output",
+        "positions": 2,
+        "variant": "channels",
+        "median_GPU_ms": 0.08837413204471684,
+        "GPU_dram_GB_s": 63.80091937547108,
+        "system_dram_GB_s": 66.75112557858012,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 4096
+      },
+      {
+        "projection": "delta-output",
+        "positions": 2,
+        "variant": "normalized",
+        "median_GPU_ms": 0.08436284709508377,
+        "GPU_dram_GB_s": 64.14193635489717,
+        "system_dram_GB_s": 67.0999889895191,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 4096
+      },
+      {
+        "projection": "delta-output",
+        "positions": 2,
+        "variant": "word",
+        "median_GPU_ms": 0.08611892351634903,
+        "GPU_dram_GB_s": 64.05562835562824,
+        "system_dram_GB_s": 67.01169513662308,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 4096
+      },
+      {
+        "projection": "delta-output",
+        "positions": 3,
+        "variant": "buffer",
+        "median_GPU_ms": 0.0957717016313432,
+        "GPU_dram_GB_s": 65.27145070080611,
+        "system_dram_GB_s": 68.05879450591631,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 6144
+      },
+      {
+        "projection": "delta-output",
+        "positions": 3,
+        "variant": "channels",
+        "median_GPU_ms": 0.10596122693742574,
+        "GPU_dram_GB_s": 67.09790885082613,
+        "system_dram_GB_s": 69.73160521726673,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 6144
+      },
+      {
+        "projection": "delta-output",
+        "positions": 3,
+        "variant": "normalized",
+        "median_GPU_ms": 0.10407378451620591,
+        "GPU_dram_GB_s": 65.55355977554312,
+        "system_dram_GB_s": 68.28564583319157,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 6144
+      },
+      {
+        "projection": "delta-output",
+        "positions": 3,
+        "variant": "word",
+        "median_GPU_ms": 0.09218113437883504,
+        "GPU_dram_GB_s": 65.58393069089828,
+        "system_dram_GB_s": 68.31978066640163,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 6144
+      },
+      {
+        "projection": "delta-output",
+        "positions": 8,
+        "variant": "buffer",
+        "median_GPU_ms": 0.2148729743364836,
+        "GPU_dram_GB_s": 59.13580541884945,
+        "system_dram_GB_s": 61.89922211007598,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-output",
+        "positions": 8,
+        "variant": "channels",
+        "median_GPU_ms": 0.24390364584784646,
+        "GPU_dram_GB_s": 64.5827083552857,
+        "system_dram_GB_s": 67.6639076819224,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-output",
+        "positions": 8,
+        "variant": "normalized",
+        "median_GPU_ms": 0.24420052068307996,
+        "GPU_dram_GB_s": 60.550796948975616,
+        "system_dram_GB_s": 63.55449671460308,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-output",
+        "positions": 8,
+        "variant": "word",
+        "median_GPU_ms": 0.1963891780986968,
+        "GPU_dram_GB_s": 62.574433901939585,
+        "system_dram_GB_s": 65.7220485880971,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "routed-down",
+        "positions": 2,
+        "variant": "buffer",
+        "median_GPU_ms": 0.10075665502679637,
+        "GPU_dram_GB_s": 73.93222002958423,
+        "system_dram_GB_s": 75.40756132607278,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-down",
+        "positions": 2,
+        "variant": "channels",
+        "median_GPU_ms": 0.08196325224061082,
+        "GPU_dram_GB_s": 73.97550661462024,
+        "system_dram_GB_s": 75.44797066684232,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-down",
+        "positions": 2,
+        "variant": "normalized",
+        "median_GPU_ms": 0.081405960776869,
+        "GPU_dram_GB_s": 73.93458196250367,
+        "system_dram_GB_s": 75.40976626213073,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-down",
+        "positions": 2,
+        "variant": "word",
+        "median_GPU_ms": 0.08537471068039951,
+        "GPU_dram_GB_s": 75.52201530780951,
+        "system_dram_GB_s": 76.8916834646111,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": "buffer",
+        "median_GPU_ms": 0.15109548621694557,
+        "GPU_dram_GB_s": 85.86895208001657,
+        "system_dram_GB_s": 87.1716838841352,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 49152
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": "channels",
+        "median_GPU_ms": 0.12914293963856632,
+        "GPU_dram_GB_s": 86.790104396045,
+        "system_dram_GB_s": 88.28195599917056,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 49152
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": "normalized",
+        "median_GPU_ms": 0.12929166667971814,
+        "GPU_dram_GB_s": 86.48032634432583,
+        "system_dram_GB_s": 87.82885583835156,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 49152
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": "word",
+        "median_GPU_ms": 0.12918287049817284,
+        "GPU_dram_GB_s": 86.16817661616717,
+        "system_dram_GB_s": 87.61802156279832,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 49152
+      },
+      {
+        "projection": "routed-down",
+        "positions": 8,
+        "variant": "buffer",
+        "median_GPU_ms": 0.4005060764029622,
+        "GPU_dram_GB_s": 90.43587991139665,
+        "system_dram_GB_s": 93.16565060879651,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 131072
+      },
+      {
+        "projection": "routed-down",
+        "positions": 8,
+        "variant": "channels",
+        "median_GPU_ms": 0.33388425921051146,
+        "GPU_dram_GB_s": 94.95441180274933,
+        "system_dram_GB_s": 96.67873810373885,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 131072
+      },
+      {
+        "projection": "routed-down",
+        "positions": 8,
+        "variant": "normalized",
+        "median_GPU_ms": 0.33510127306928755,
+        "GPU_dram_GB_s": 90.97277164343164,
+        "system_dram_GB_s": 93.43476203902564,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 131072
+      },
+      {
+        "projection": "routed-down",
+        "positions": 8,
+        "variant": "word",
+        "median_GPU_ms": 0.34024623831404216,
+        "GPU_dram_GB_s": 93.5134586215219,
+        "system_dram_GB_s": 95.93034242664356,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 131072
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 2,
+        "variant": "buffer",
+        "median_GPU_ms": 0.1911953125575868,
+        "GPU_dram_GB_s": 90.04856974990632,
+        "system_dram_GB_s": 92.26554397922196,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 8192
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 2,
+        "variant": "channels",
+        "median_GPU_ms": 0.16238396973575517,
+        "GPU_dram_GB_s": 90.49868740140768,
+        "system_dram_GB_s": 92.69184169511412,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 8192
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 2,
+        "variant": "normalized",
+        "median_GPU_ms": 0.16369097243619357,
+        "GPU_dram_GB_s": 89.96589927173312,
+        "system_dram_GB_s": 92.18599387463536,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 8192
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 2,
+        "variant": "word",
+        "median_GPU_ms": 0.16567563640516408,
+        "GPU_dram_GB_s": 94.3294617447422,
+        "system_dram_GB_s": 96.3011208145395,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 8192
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": "buffer",
+        "median_GPU_ms": 0.2764649883223077,
+        "GPU_dram_GB_s": 91.87632544197096,
+        "system_dram_GB_s": 93.60672027353662,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 12288
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": "channels",
+        "median_GPU_ms": 0.2397317708123915,
+        "GPU_dram_GB_s": 94.6145792565223,
+        "system_dram_GB_s": 96.18902684340414,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 12288
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": "normalized",
+        "median_GPU_ms": 0.24136892352544237,
+        "GPU_dram_GB_s": 92.996863333555,
+        "system_dram_GB_s": 94.86821999907639,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 12288
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": "word",
+        "median_GPU_ms": 0.24046006951215937,
+        "GPU_dram_GB_s": 94.47591113222553,
+        "system_dram_GB_s": 96.02031705680521,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 12288
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 8,
+        "variant": "buffer",
+        "median_GPU_ms": 0.7369618055640279,
+        "GPU_dram_GB_s": 95.2155512559108,
+        "system_dram_GB_s": 97.09901680088082,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 8,
+        "variant": "channels",
+        "median_GPU_ms": 0.6388177084267631,
+        "GPU_dram_GB_s": 102.61544204548653,
+        "system_dram_GB_s": 105.02308832432352,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 8,
+        "variant": "normalized",
+        "median_GPU_ms": 0.6452057291931447,
+        "GPU_dram_GB_s": 91.34065352084843,
+        "system_dram_GB_s": 93.64633783887331,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 8,
+        "variant": "word",
+        "median_GPU_ms": 0.6537899304627597,
+        "GPU_dram_GB_s": 99.6745572804041,
+        "system_dram_GB_s": 101.92735136339371,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      }
+    ]
+  },
+  "linear_view": {
+    "cross": {
+      "means": [
+        {
+          "mode": 0,
+          "confirmed": 512,
+          "positions": 712,
+          "rounds": 207,
+          "tok_s": 28.62194029330559,
+          "GPU_GB_s": 57.83097520772503,
+          "system_GB_s": 62.36678990452967,
+          "GPU_GB_per_token": 2.0205120482782633,
+          "target_GPU_ms_per_position": 20.980750000152707,
+          "command_fraction": 0.9033642097858644,
+          "P15": 0.9493684579554489
+        },
+        {
+          "mode": 1,
+          "confirmed": 512,
+          "positions": 712,
+          "rounds": 207,
+          "tok_s": 28.7892059819629,
+          "GPU_GB_s": 58.14104415696631,
+          "system_GB_s": 62.784537959472644,
+          "GPU_GB_per_token": 2.0195431646636246,
+          "target_GPU_ms_per_position": 21.606195341784893,
+          "command_fraction": 0.9338016082517434,
+          "P15": 0.8900135797271886
+        }
+      ],
+      "runs": [
+        {
+          "tag": "0110",
+          "blocks": [
+            {
+              "end_id": 128,
+              "mode": 0,
+              "seconds": 4.449345791770611,
+              "confirmed": 128,
+              "rounds": 61,
+              "positions": 174,
+              "target_GPU_ms_per_position": 22.047469587949767,
+              "GPU_read_write_GB_s": 60.22675084284892,
+              "system_GB_s": 66.86039959746897,
+              "command_fraction": 0.9308587585272803,
+              "P15": 0.9740671127322721
+            },
+            {
+              "end_id": 256,
+              "mode": 1,
+              "seconds": 4.651723208342446,
+              "confirmed": 128,
+              "rounds": 51,
+              "positions": 185,
+              "target_GPU_ms_per_position": 21.21200562986495,
+              "GPU_read_write_GB_s": 57.4460229036698,
+              "system_GB_s": 63.120945884020806,
+              "command_fraction": 0.9113863243996663,
+              "P15": 0.9534641894237283
+            },
+            {
+              "end_id": 384,
+              "mode": 1,
+              "seconds": 4.437510624935385,
+              "confirmed": 128,
+              "rounds": 50,
+              "positions": 179,
+              "target_GPU_ms_per_position": 21.089789804914062,
+              "GPU_read_write_GB_s": 57.50239908268625,
+              "system_GB_s": 64.5150867526016,
+              "command_fraction": 0.9238149712024103,
+              "P15": 0.9695439930942307
+            },
+            {
+              "end_id": 512,
+              "mode": 0,
+              "seconds": 4.1964875414269045,
+              "confirmed": 128,
+              "rounds": 45,
+              "positions": 174,
+              "target_GPU_ms_per_position": 20.650001676972614,
+              "GPU_read_write_GB_s": 58.86061774887705,
+              "system_GB_s": 63.33988025561017,
+              "command_fraction": 0.919220201934305,
+              "P15": 0.9649939608668746
+            }
+          ],
+          "min_memory_free_percent": 19,
+          "swapouts": 0,
+          "peak_thermal_state": 0
+        },
+        {
+          "tag": "1001",
+          "blocks": [
+            {
+              "end_id": 128,
+              "mode": 1,
+              "seconds": 4.416321750089992,
+              "confirmed": 128,
+              "rounds": 61,
+              "positions": 174,
+              "target_GPU_ms_per_position": 22.268977012196235,
+              "GPU_read_write_GB_s": 59.963102578719,
+              "system_GB_s": 62.31911620131459,
+              "command_fraction": 0.9474646614151842,
+              "P15": 0.9938312211213652
+            },
+            {
+              "end_id": 256,
+              "mode": 0,
+              "seconds": 4.721219666767865,
+              "confirmed": 128,
+              "rounds": 51,
+              "positions": 185,
+              "target_GPU_ms_per_position": 20.637874774999815,
+              "GPU_read_write_GB_s": 56.14050024278245,
+              "system_GB_s": 58.899801896587825,
+              "command_fraction": 0.8768272467631784,
+              "P15": 0.936945900227277
+            },
+            {
+              "end_id": 384,
+              "mode": 0,
+              "seconds": 4.521321958309272,
+              "confirmed": 128,
+              "rounds": 50,
+              "positions": 179,
+              "target_GPU_ms_per_position": 20.619704841548973,
+              "GPU_read_write_GB_s": 56.28288534593062,
+              "system_GB_s": 60.66180781838988,
+              "command_fraction": 0.8893007573012894,
+              "P15": 0.9235318859950086
+            },
+            {
+              "end_id": 512,
+              "mode": 1,
+              "seconds": 4.278887666674564,
+              "confirmed": 128,
+              "rounds": 45,
+              "positions": 174,
+              "target_GPU_ms_per_position": 21.893768198988884,
+              "GPU_read_write_GB_s": 57.67836422815937,
+              "system_GB_s": 61.104486148568675,
+              "command_fraction": 0.9544249739827539,
+              "P15": 0.631403417001706
+            }
+          ],
+          "min_memory_free_percent": 19,
+          "swapouts": 0,
+          "peak_thermal_state": 1
+        }
+      ]
+    },
+    "matched": {
+      "p15_within_ten_percentage_points": [
+        {
+          "specialized": false,
+          "matched_rounds": 168,
+          "confirmed": 391,
+          "tok_s": 28.294408360285416,
+          "GPU_GB_s": 57.834570822320444
+        },
+        {
+          "specialized": true,
+          "matched_rounds": 168,
+          "confirmed": 391,
+          "tok_s": 29.085212239321937,
+          "GPU_GB_s": 59.326691562509076
+        }
+      ],
+      "both_at_least_90_percent_p15": [
+        {
+          "specialized": false,
+          "matched_rounds": 159,
+          "confirmed": 375,
+          "tok_s": 28.393552877692365,
+          "GPU_GB_s": 57.88096605631452
+        },
+        {
+          "specialized": true,
+          "matched_rounds": 159,
+          "confirmed": 375,
+          "tok_s": 29.209161466488975,
+          "GPU_GB_s": 59.42011337639372
+        }
+      ]
+    },
+    "runs": [
+      {
+        "tag": "linear-tex-cf08-0110",
+        "verifiedAgainstRecordedIDs": true,
+        "metalBytes": 21908127744,
+        "textureViews": 123,
+        "health": {
+          "samples": 89,
+          "seconds": 88.74758249998558,
+          "Xcode_all": true,
+          "safari_closed": true,
+          "min_headroom_percent": 19,
+          "pressure_max": 1,
+          "swapout_pages": 0,
+          "thermal_max": 0
+        }
+      },
+      {
+        "tag": "linear-tex-cf08-1001",
+        "metalBytes": 21908127744,
+        "verifiedAgainstRecordedIDs": true,
+        "textureViews": 123,
+        "health": {
+          "samples": 84,
+          "seconds": 83.7303018750099,
+          "Xcode_all": true,
+          "safari_closed": true,
+          "min_headroom_percent": 19,
+          "pressure_max": 1,
+          "swapout_pages": 0,
+          "thermal_max": 1
+        }
+      }
+    ]
+  },
+  "native_full_attempt": {
+    "tag": "texture-full-cf08-native",
+    "result": "Stopped by OS memory-pressure guard before generation",
+    "health": {
+      "samples": 25,
+      "seconds": 24.230412416654872,
+      "Xcode_all": true,
+      "safari_closed": true,
+      "min_headroom_percent": 46,
+      "pressure_max": 2,
+      "swapout_pages": 0,
+      "thermal_max": 1
+    }
+  },
+  "native_completed": [
+    {
+      "tag": "texture-full-cf08-buffer-0",
+      "confirmed": 512,
+      "metalBytes": 21908127744,
+      "conversionSeconds": 0,
+      "textureCount": 0,
+      "sourceContext": 3587,
+      "packed": false,
+      "verifiedAgainstRecordedIDs": true,
+      "convertedBytes": 0,
+      "whole": {
+        "confirmed_tokens": 512,
+        "decode_seconds": 20.196996083279373,
+        "confirmed_tokens_per_second": 25.35030446551767,
+        "gpu_dram_GB_per_second": 51.045904814737575,
+        "system_dram_GB_per_second": 53.92088128316055,
+        "gpu_dram_GB_per_confirmed_token": 2.0136209758021613,
+        "gpu_command_ms_per_confirmed_token": 36.75808707754413,
+        "evaluated_target_positions": 712,
+        "gpu_command_time_fraction": 0.9318286989857544,
+        "P15_fraction": 0.0,
+        "gpu_utilization_median": 96.5,
+        "gpu_percent_nominal_shared": 42.538254012281314
+      },
+      "late": {
+        "confirmed_tokens": 258,
+        "decode_seconds": 10.067419583152514,
+        "confirmed_tokens_per_second": 25.627222335279864,
+        "gpu_dram_GB_per_second": 50.312556152601104,
+        "system_dram_GB_per_second": 53.44286762602479,
+        "gpu_dram_GB_per_confirmed_token": 1.963246562361073,
+        "gpu_command_ms_per_confirmed_token": 35.87576550433354,
+        "evaluated_target_positions": 356,
+        "gpu_command_time_fraction": 0.9193962190279195,
+        "P15_fraction": 0.0,
+        "gpu_utilization_median": 95.0,
+        "gpu_percent_nominal_shared": 41.92713012716759
+      },
+      "health": {
+        "samples": 92,
+        "seconds": 91.8209225833416,
+        "Xcode_all": true,
+        "safari_closed": true,
+        "min_headroom_percent": 19,
+        "pressure_max": 1,
+        "swapout_pages": 0,
+        "thermal_max": 1
+      },
+      "first_round_from_workload_launch_s": 68.05959287498263
+    },
+    {
+      "tag": "texture-full-cf08-native-8",
+      "convertedBytes": 3221225472,
+      "packed": true,
+      "confirmed": 512,
+      "textureCount": 24,
+      "verifiedAgainstRecordedIDs": true,
+      "conversionSeconds": 2.114510041603353,
+      "metalBytes": 21932900352,
+      "sourceContext": 3587,
+      "whole": {
+        "confirmed_tokens": 512,
+        "decode_seconds": 19.270327875070507,
+        "confirmed_tokens_per_second": 26.569345540942265,
+        "gpu_dram_GB_per_second": 53.5902270652496,
+        "system_dram_GB_per_second": 56.2761130491035,
+        "gpu_dram_GB_per_confirmed_token": 2.016994621966479,
+        "gpu_command_ms_per_confirmed_token": 31.6375319826534,
+        "evaluated_target_positions": 712,
+        "gpu_command_time_fraction": 0.8405885193097304,
+        "P15_fraction": 0.9022439148252065,
+        "gpu_utilization_median": 93,
+        "gpu_percent_nominal_shared": 44.65852255437467
+      },
+      "late": {
+        "confirmed_tokens": 262,
+        "decode_seconds": 9.579921958502382,
+        "confirmed_tokens_per_second": 27.34886579816754,
+        "gpu_dram_GB_per_second": 54.271264645965296,
+        "system_dram_GB_per_second": 57.17771457502402,
+        "gpu_dram_GB_per_confirmed_token": 1.9844064118228129,
+        "gpu_command_ms_per_confirmed_token": 31.2553856539396,
+        "evaluated_target_positions": 364,
+        "gpu_command_time_fraction": 0.8547993477195652,
+        "P15_fraction": 0.9156634227648113,
+        "gpu_utilization_median": 94.0,
+        "gpu_percent_nominal_shared": 45.226053871637745
+      },
+      "health": {
+        "samples": 90,
+        "seconds": 89.77350758333341,
+        "Xcode_all": true,
+        "safari_closed": true,
+        "min_headroom_percent": 19,
+        "pressure_max": 1,
+        "swapout_pages": 0,
+        "thermal_max": 1
+      },
+      "first_round_from_workload_launch_s": 66.57417620831984
+    },
+    {
+      "tag": "texture-full-cf08-opt-8",
+      "sourceContext": 3587,
+      "textureCount": 24,
+      "convertedBytes": 3221225472,
+      "packed": true,
+      "conversionSeconds": 4.58237383334199,
+      "metalBytes": 21932900352,
+      "confirmed": 512,
+      "verifiedAgainstRecordedIDs": true,
+      "whole": {
+        "confirmed_tokens": 512,
+        "decode_seconds": 21.795613999885973,
+        "confirmed_tokens_per_second": 23.49096474192829,
+        "gpu_dram_GB_per_second": 47.38112284777628,
+        "system_dram_GB_per_second": 49.91602211542158,
+        "gpu_dram_GB_per_confirmed_token": 2.016993485295527,
+        "gpu_command_ms_per_confirmed_token": 36.36418563002053,
+        "evaluated_target_positions": 712,
+        "gpu_command_time_fraction": 0.8542298025037476,
+        "P15_fraction": 0.0738549253661984,
+        "gpu_utilization_median": 93.0,
+        "gpu_percent_nominal_shared": 39.48426903981356
+      },
+      "late": {
+        "confirmed_tokens": 257,
+        "decode_seconds": 10.85761595814256,
+        "confirmed_tokens_per_second": 23.670021208225315,
+        "gpu_dram_GB_per_second": 46.38863086963421,
+        "system_dram_GB_per_second": 49.011051052230634,
+        "gpu_dram_GB_per_confirmed_token": 1.9598052093639104,
+        "gpu_command_ms_per_confirmed_token": 36.74946660445441,
+        "evaluated_target_positions": 354,
+        "gpu_command_time_fraction": 0.8698606539184038,
+        "P15_fraction": 0.0,
+        "gpu_utilization_median": 94,
+        "gpu_percent_nominal_shared": 38.657192391361846
+      },
+      "health": {
+        "samples": 105,
+        "seconds": 104.853355750005,
+        "Xcode_all": true,
+        "safari_closed": true,
+        "min_headroom_percent": 19,
+        "pressure_max": 1,
+        "swapout_pages": 0,
+        "thermal_max": 1
+      },
+      "first_round_from_workload_launch_s": 79.02346533333184
+    }
+  ],
+  "alignment_micro": {
+    "tag": "aligned-tex-cf08",
+    "health": {
+      "samples": 8,
+      "seconds": 7.058288083324442,
+      "Xcode_all": true,
+      "safari_closed": true,
+      "min_headroom_percent": 81,
+      "pressure_max": 1,
+      "swapout_pages": 0,
+      "thermal_max": 0
+    },
+    "median_of_passes_after_warmup": 4,
+    "calls_per_pass": 72,
+    "measurements": [
+      {
+        "projection": "routed-down",
+        "positions": 2,
+        "variant": "aligned_buffer",
+        "median_GPU_ms": 0.09412008087868648,
+        "GPU_dram_GB_s": 74.13661358174868,
+        "system_dram_GB_s": 77.47691741129952,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-down",
+        "positions": 2,
+        "variant": "array",
+        "median_GPU_ms": 0.08582812511627304,
+        "GPU_dram_GB_s": 72.28935482037451,
+        "system_dram_GB_s": 75.6172979410423,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-down",
+        "positions": 2,
+        "variant": "array_gpu_layout",
+        "median_GPU_ms": 0.08586284719866752,
+        "GPU_dram_GB_s": 69.66543061919103,
+        "system_dram_GB_s": 72.61720418362836,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-down",
+        "positions": 2,
+        "variant": "mapped_inset",
+        "median_GPU_ms": 0.09916116889346288,
+        "GPU_dram_GB_s": 68.73916247731265,
+        "system_dram_GB_s": 71.99585411319006,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": "aligned_buffer",
+        "median_GPU_ms": 0.1433107639362182,
+        "GPU_dram_GB_s": 83.99614928399646,
+        "system_dram_GB_s": 86.02397492751288,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 49152
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": "array",
+        "median_GPU_ms": 0.1289091433136491,
+        "GPU_dram_GB_s": 84.05879103220612,
+        "system_dram_GB_s": 86.09397100586922,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 49152
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": "array_gpu_layout",
+        "median_GPU_ms": 0.13000694424489564,
+        "GPU_dram_GB_s": 83.94534434197752,
+        "system_dram_GB_s": 85.8674982618811,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 49152
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": "mapped_inset",
+        "median_GPU_ms": 0.15333912031362867,
+        "GPU_dram_GB_s": 83.9188167063204,
+        "system_dram_GB_s": 85.85967285792195,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 49152
+      },
+      {
+        "projection": "routed-down",
+        "positions": 8,
+        "variant": "aligned_buffer",
+        "median_GPU_ms": 0.3741921296346441,
+        "GPU_dram_GB_s": 89.90652614828076,
+        "system_dram_GB_s": 93.23621884134825,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 131072
+      },
+      {
+        "projection": "routed-down",
+        "positions": 8,
+        "variant": "array",
+        "median_GPU_ms": 0.3443136574787786,
+        "GPU_dram_GB_s": 92.20552594702667,
+        "system_dram_GB_s": 95.61392296506581,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 131072
+      },
+      {
+        "projection": "routed-down",
+        "positions": 8,
+        "variant": "array_gpu_layout",
+        "median_GPU_ms": 0.3424053817677001,
+        "GPU_dram_GB_s": 86.26507829340126,
+        "system_dram_GB_s": 90.34618219148035,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 131072
+      },
+      {
+        "projection": "routed-down",
+        "positions": 8,
+        "variant": "mapped_inset",
+        "median_GPU_ms": 0.4015231481591602,
+        "GPU_dram_GB_s": 88.74406280440509,
+        "system_dram_GB_s": 91.47553755958322,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 131072
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 2,
+        "variant": "aligned_buffer",
+        "median_GPU_ms": 0.18494097215201086,
+        "GPU_dram_GB_s": 89.13399705515384,
+        "system_dram_GB_s": 95.74295148109115,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 8192
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 2,
+        "variant": "array",
+        "median_GPU_ms": 0.17046354171018013,
+        "GPU_dram_GB_s": 90.30332494062002,
+        "system_dram_GB_s": 96.36225358091214,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 8192
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 2,
+        "variant": "array_gpu_layout",
+        "median_GPU_ms": 0.17365219921177616,
+        "GPU_dram_GB_s": 90.40009298171186,
+        "system_dram_GB_s": 95.87955183750742,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 8192
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 2,
+        "variant": "mapped_inset",
+        "median_GPU_ms": 0.19887384284326495,
+        "GPU_dram_GB_s": 89.58509473881861,
+        "system_dram_GB_s": 95.51857935447266,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 8192
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": "aligned_buffer",
+        "median_GPU_ms": 0.2610781250243437,
+        "GPU_dram_GB_s": 90.7368143487742,
+        "system_dram_GB_s": 93.695236911017,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 12288
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": "array",
+        "median_GPU_ms": 0.24706336807867046,
+        "GPU_dram_GB_s": 92.20258385552928,
+        "system_dram_GB_s": 94.84948646883952,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 12288
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": "array_gpu_layout",
+        "median_GPU_ms": 0.24737789357863627,
+        "GPU_dram_GB_s": 91.30099604932033,
+        "system_dram_GB_s": 93.77949234647828,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 12288
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": "mapped_inset",
+        "median_GPU_ms": 0.28150665497782434,
+        "GPU_dram_GB_s": 90.46369486296916,
+        "system_dram_GB_s": 93.12817725652437,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 12288
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 8,
+        "variant": "aligned_buffer",
+        "median_GPU_ms": 0.6796779513630705,
+        "GPU_dram_GB_s": 97.07670285142203,
+        "system_dram_GB_s": 98.67799935053475,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 8,
+        "variant": "array",
+        "median_GPU_ms": 0.6334855323883757,
+        "GPU_dram_GB_s": 101.04789503911367,
+        "system_dram_GB_s": 102.45528073347735,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 8,
+        "variant": "array_gpu_layout",
+        "median_GPU_ms": 0.6367225115455868,
+        "GPU_dram_GB_s": 98.80578566743502,
+        "system_dram_GB_s": 100.12284566528814,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 8,
+        "variant": "mapped_inset",
+        "median_GPU_ms": 0.7220468750246154,
+        "GPU_dram_GB_s": 94.47306393581303,
+        "system_dram_GB_s": 95.96471452210989,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      }
+    ]
+  },
+  "lane_sharing_micro": {
+    "tag": "shuffle-weights-cf08",
+    "health": {
+      "samples": 11,
+      "seconds": 10.08009558331105,
+      "Xcode_all": true,
+      "safari_closed": true,
+      "min_headroom_percent": 84,
+      "pressure_max": 1,
+      "swapout_pages": 0,
+      "thermal_max": 0
+    },
+    "median_of_passes_after_warmup": 4,
+    "calls_per_pass": 72,
+    "measurements": [
+      {
+        "projection": "delta-QKV",
+        "positions": 2,
+        "variant": "buffer",
+        "median_GPU_ms": 0.17629542809219048,
+        "GPU_dram_GB_s": 91.13778181534254,
+        "system_dram_GB_s": 92.51820856758937,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 2,
+        "variant": "packedbytes",
+        "median_GPU_ms": 0.17378819453976274,
+        "GPU_dram_GB_s": 91.79453396273406,
+        "system_dram_GB_s": 93.226682353726,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 2,
+        "variant": "quad",
+        "median_GPU_ms": 0.18821556699953768,
+        "GPU_dram_GB_s": 92.11365757967862,
+        "system_dram_GB_s": 93.51391592020195,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 2,
+        "variant": "simd",
+        "median_GPU_ms": 0.18728356493132498,
+        "GPU_dram_GB_s": 96.3703368407735,
+        "system_dram_GB_s": 97.78931896437913,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 3,
+        "variant": "buffer",
+        "median_GPU_ms": 0.1767907987313164,
+        "GPU_dram_GB_s": 91.73227349223289,
+        "system_dram_GB_s": 93.1373572793251,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 24576
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 3,
+        "variant": "packedbytes",
+        "median_GPU_ms": 0.17360387735405108,
+        "GPU_dram_GB_s": 91.44596322922986,
+        "system_dram_GB_s": 92.83352813269848,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 24576
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 3,
+        "variant": "quad",
+        "median_GPU_ms": 0.20961284725571103,
+        "GPU_dram_GB_s": 91.30598412890416,
+        "system_dram_GB_s": 92.6461885203216,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 24576
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 3,
+        "variant": "simd",
+        "median_GPU_ms": 0.2092193287050274,
+        "GPU_dram_GB_s": 91.43971324502013,
+        "system_dram_GB_s": 92.8247862283368,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 24576
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 8,
+        "variant": "buffer",
+        "median_GPU_ms": 0.3858700808147356,
+        "GPU_dram_GB_s": 90.15547199733412,
+        "system_dram_GB_s": 92.5818518944106,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 65536
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 8,
+        "variant": "packedbytes",
+        "median_GPU_ms": 0.3586467013923943,
+        "GPU_dram_GB_s": 88.75365949888581,
+        "system_dram_GB_s": 91.37160042701917,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 65536
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 8,
+        "variant": "quad",
+        "median_GPU_ms": 0.4502161460146049,
+        "GPU_dram_GB_s": 84.55968161054071,
+        "system_dram_GB_s": 87.24116105574329,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 65536
+      },
+      {
+        "projection": "delta-QKV",
+        "positions": 8,
+        "variant": "simd",
+        "median_GPU_ms": 0.449929976942561,
+        "GPU_dram_GB_s": 84.10726209714427,
+        "system_dram_GB_s": 86.75783104850112,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 65536
+      },
+      {
+        "projection": "delta-output",
+        "positions": 2,
+        "variant": "buffer",
+        "median_GPU_ms": 0.08210532420586485,
+        "GPU_dram_GB_s": 80.00627788171113,
+        "system_dram_GB_s": 84.23560179622375,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 4096
+      },
+      {
+        "projection": "delta-output",
+        "positions": 2,
+        "variant": "packedbytes",
+        "median_GPU_ms": 0.08046296291771189,
+        "GPU_dram_GB_s": 84.9426998121948,
+        "system_dram_GB_s": 89.07405196026849,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 4096
+      },
+      {
+        "projection": "delta-output",
+        "positions": 2,
+        "variant": "quad",
+        "median_GPU_ms": 0.08159982644428965,
+        "GPU_dram_GB_s": 86.1009769340236,
+        "system_dram_GB_s": 90.37978639169506,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 4096
+      },
+      {
+        "projection": "delta-output",
+        "positions": 2,
+        "variant": "simd",
+        "median_GPU_ms": 0.08086342576360847,
+        "GPU_dram_GB_s": 86.08591739874738,
+        "system_dram_GB_s": 90.36122888276127,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 4096
+      },
+      {
+        "projection": "delta-output",
+        "positions": 3,
+        "variant": "buffer",
+        "median_GPU_ms": 0.08563339118457709,
+        "GPU_dram_GB_s": 80.72765394438805,
+        "system_dram_GB_s": 83.54659371076329,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 6144
+      },
+      {
+        "projection": "delta-output",
+        "positions": 3,
+        "variant": "packedbytes",
+        "median_GPU_ms": 0.08154658543288759,
+        "GPU_dram_GB_s": 80.50363653735441,
+        "system_dram_GB_s": 83.26344218930143,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 6144
+      },
+      {
+        "projection": "delta-output",
+        "positions": 3,
+        "variant": "quad",
+        "median_GPU_ms": 0.09130063679347383,
+        "GPU_dram_GB_s": 80.52611232990375,
+        "system_dram_GB_s": 83.33917626577677,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 6144
+      },
+      {
+        "projection": "delta-output",
+        "positions": 3,
+        "variant": "simd",
+        "median_GPU_ms": 0.09035329862348994,
+        "GPU_dram_GB_s": 80.51014204935052,
+        "system_dram_GB_s": 83.28536306003254,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 6144
+      },
+      {
+        "projection": "delta-output",
+        "positions": 8,
+        "variant": "buffer",
+        "median_GPU_ms": 0.20757147002667706,
+        "GPU_dram_GB_s": 70.88584499242313,
+        "system_dram_GB_s": 72.61153865462126,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-output",
+        "positions": 8,
+        "variant": "packedbytes",
+        "median_GPU_ms": 0.18859461811694522,
+        "GPU_dram_GB_s": 64.22525611786777,
+        "system_dram_GB_s": 67.25975794965419,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-output",
+        "positions": 8,
+        "variant": "quad",
+        "median_GPU_ms": 0.2162314815197735,
+        "GPU_dram_GB_s": 70.88432948403724,
+        "system_dram_GB_s": 72.60927200829337,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "delta-output",
+        "positions": 8,
+        "variant": "simd",
+        "median_GPU_ms": 0.21267621539461995,
+        "GPU_dram_GB_s": 70.7306292900996,
+        "system_dram_GB_s": 72.43743632927931,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 16384
+      },
+      {
+        "projection": "routed-down",
+        "positions": 2,
+        "variant": "buffer",
+        "median_GPU_ms": 0.10276822912500291,
+        "GPU_dram_GB_s": 61.8303497707919,
+        "system_dram_GB_s": 63.95040041817194,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-down",
+        "positions": 2,
+        "variant": "packedbytes",
+        "median_GPU_ms": 0.08356047449827504,
+        "GPU_dram_GB_s": 63.47520186047067,
+        "system_dram_GB_s": 65.39703705285187,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-down",
+        "positions": 2,
+        "variant": "quad",
+        "median_GPU_ms": 0.10816145833006077,
+        "GPU_dram_GB_s": 61.82510711621051,
+        "system_dram_GB_s": 63.94683984319352,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-down",
+        "positions": 2,
+        "variant": "simd",
+        "median_GPU_ms": 0.10680063658380984,
+        "GPU_dram_GB_s": 65.17315021485264,
+        "system_dram_GB_s": 67.2084708072071,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": "buffer",
+        "median_GPU_ms": 0.15456944452631027,
+        "GPU_dram_GB_s": 78.45841003461943,
+        "system_dram_GB_s": 80.88463022276395,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 49152
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": "packedbytes",
+        "median_GPU_ms": 0.1255075229791045,
+        "GPU_dram_GB_s": 79.35610989297086,
+        "system_dram_GB_s": 81.58359706883788,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 49152
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": "quad",
+        "median_GPU_ms": 0.15907725699232994,
+        "GPU_dram_GB_s": 79.24209047910738,
+        "system_dram_GB_s": 81.47468679417068,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 49152
+      },
+      {
+        "projection": "routed-down",
+        "positions": 3,
+        "variant": "simd",
+        "median_GPU_ms": 0.16061082189682768,
+        "GPU_dram_GB_s": 78.06702983423865,
+        "system_dram_GB_s": 80.54258236161809,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 49152
+      },
+      {
+        "projection": "routed-down",
+        "positions": 8,
+        "variant": "buffer",
+        "median_GPU_ms": 0.4070781249336303,
+        "GPU_dram_GB_s": 85.78116839743711,
+        "system_dram_GB_s": 88.1957408662958,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 131072
+      },
+      {
+        "projection": "routed-down",
+        "positions": 8,
+        "variant": "packedbytes",
+        "median_GPU_ms": 0.3357835646764013,
+        "GPU_dram_GB_s": 74.81061262628694,
+        "system_dram_GB_s": 79.47036974149567,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 131072
+      },
+      {
+        "projection": "routed-down",
+        "positions": 8,
+        "variant": "quad",
+        "median_GPU_ms": 0.42105555581252296,
+        "GPU_dram_GB_s": 81.77621903419895,
+        "system_dram_GB_s": 83.91015488252941,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 131072
+      },
+      {
+        "projection": "routed-down",
+        "positions": 8,
+        "variant": "simd",
+        "median_GPU_ms": 0.4182659144539179,
+        "GPU_dram_GB_s": 82.33582036523084,
+        "system_dram_GB_s": 84.55555362742484,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 131072
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 2,
+        "variant": "buffer",
+        "median_GPU_ms": 0.1919612269476703,
+        "GPU_dram_GB_s": 80.34196639615017,
+        "system_dram_GB_s": 84.70604772410478,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 8192
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 2,
+        "variant": "packedbytes",
+        "median_GPU_ms": 0.17164409716012113,
+        "GPU_dram_GB_s": 79.99508966608663,
+        "system_dram_GB_s": 84.16525287020784,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 8192
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 2,
+        "variant": "quad",
+        "median_GPU_ms": 0.20852719919477952,
+        "GPU_dram_GB_s": 82.14934215795179,
+        "system_dram_GB_s": 86.93472507289961,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 8192
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 2,
+        "variant": "simd",
+        "median_GPU_ms": 0.20576822902916725,
+        "GPU_dram_GB_s": 83.2209435004106,
+        "system_dram_GB_s": 87.97560216469782,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 8192
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": "buffer",
+        "median_GPU_ms": 0.27370109940723825,
+        "GPU_dram_GB_s": 84.99548586612084,
+        "system_dram_GB_s": 86.60852858874418,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 12288
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": "packedbytes",
+        "median_GPU_ms": 0.24627922458522436,
+        "GPU_dram_GB_s": 86.27869407934011,
+        "system_dram_GB_s": 87.81720382875005,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 12288
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": "quad",
+        "median_GPU_ms": 0.2943747106958957,
+        "GPU_dram_GB_s": 84.68742754423006,
+        "system_dram_GB_s": 86.51400733737984,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 12288
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 3,
+        "variant": "simd",
+        "median_GPU_ms": 0.29296209484325825,
+        "GPU_dram_GB_s": 83.65903051118406,
+        "system_dram_GB_s": 85.50567639331928,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 12288
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 8,
+        "variant": "buffer",
+        "median_GPU_ms": 0.7212812500559569,
+        "GPU_dram_GB_s": 90.90202206022502,
+        "system_dram_GB_s": 92.10327252748054,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 8,
+        "variant": "packedbytes",
+        "median_GPU_ms": 0.644766492971232,
+        "GPU_dram_GB_s": 88.45168707361233,
+        "system_dram_GB_s": 89.92659249483461,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 8,
+        "variant": "quad",
+        "median_GPU_ms": 0.7758833912197991,
+        "GPU_dram_GB_s": 87.54365424268943,
+        "system_dram_GB_s": 89.02386938057977,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      },
+      {
+        "projection": "routed-gate-and-up",
+        "positions": 8,
+        "variant": "simd",
+        "median_GPU_ms": 0.7721987848425569,
+        "GPU_dram_GB_s": 85.28890312912884,
+        "system_dram_GB_s": 86.75071203700665,
+        "measured_windows": 4,
+        "max_BF16_mismatches": 0,
+        "compared": 32768
+      }
+    ]
+  },
+  "matched_native": [
+    {
+      "names": [
+        "texture-full-cf08-buffer-0",
+        "texture-full-cf08-native-8"
+      ],
+      "max_P15_difference": 0.1,
+      "result": [
+        {
+          "rounds": 0,
+          "confirmed": 0,
+          "tok_s": null
+        },
+        {
+          "rounds": 0,
+          "confirmed": 0,
+          "tok_s": null
+        }
+      ]
+    },
+    {
+      "names": [
+        "texture-full-cf08-buffer-0",
+        "texture-full-cf08-opt-8"
+      ],
+      "max_P15_difference": 0.1,
+      "result": [
+        {
+          "rounds": 170,
+          "confirmed": 436,
+          "tok_s": 24.98528473235928
+        },
+        {
+          "rounds": 170,
+          "confirmed": 436,
+          "tok_s": 23.133293951461155
+        }
+      ]
+    }
+  ],
+  "apple_sources": [
+    "https://developer.apple.com/documentation/metal/mtlbuffer/maketexture(descriptor:offset:bytesperrow:)",
+    "https://developer.apple.com/documentation/metal/optimizing-texture-data",
+    "https://support.apple.com/en-la/122209"
+  ],
+  "alignment_note": "In the layer-0 fixtures the expert down, gate, up and recurrent out tensor data begin at byte 9 modulo 16; recurrent QKV begins at byte 3. The aligned buffer copies just the U32 weights, retaining the original scales, biases and input.",
+  "native_note": "Whole process ran with one representation per expert tensor. The 8-layer trials changed only the first eight target layers and used the existing buffer path for the other 32 layers and the MTP head. These three standalone trials ran in the order native, buffer, GPU-optimized native; the highest GPU performance state varied sharply. In all cases 512 target token IDs were verified.",
+  "linear_note": "Zero-copy R32Uint views over the page-aligned buffers of 120 target expert tensors and three MTP tensors. Baseline and candidate alternated every 128 outputs; a second independent process reversed their order. The first on-window includes initial resource/pipeline setup.",
+  "cold_projection_comparison_note": "Layers and activations are real. Each standalone kernel window repeats the same layer with warm weights; code generation streams all layers and incurs other work. Per-kernel GPU speedups are not output token rates."
+}
