@@ -17,10 +17,13 @@ struct AttentionState {
     }
 
     func apply(_ x: Slice, name: String, graph g: MetalGraph, position: Int, tokens: Int = 1, sums: Slice? = nil) throws -> Slice {
-        let queries = try g.linear(name+".q_proj",x,tokens:tokens)
-        let keys = try g.linear(name+".k_proj",x,tokens:tokens)
-        let values = try g.linear(name+".v_proj",x,tokens:tokens)
-        let index = contextLength > 2048 ? try g.linear(name+".indexer.index_qk_proj",x,tokens:tokens) : nil
+        let usesIndexer = contextLength > 2048
+        let (queries, keys, values, index) = try g.independentProjections(enabled: usesIndexer && (2...8).contains(tokens)) {
+            (try g.linear(name+".q_proj",x,tokens:tokens),
+             try g.linear(name+".k_proj",x,tokens:tokens),
+             try g.linear(name+".v_proj",x,tokens:tokens),
+             usesIndexer ? try g.linear(name+".indexer.index_qk_proj",x,tokens:tokens) : nil)
+        }
         let outputs = try g.temporary(tokens*4096)
         for t in 0..<tokens {
             try attend(queries.advanced(t*8192*4), key:keys.advanced(t*512*4), value:values.advanced(t*512*4),

@@ -109,6 +109,27 @@ final class MetalGraph {
     }
     func resetScratch() { used = 0 }
 
+    /// The closure may only read existing inputs and write disjoint new projections.
+    /// Ending this encoder orders those writes before the next serial consumer.
+    func independentProjections<Result>(enabled: Bool, _ encode: () throws -> Result) throws -> Result {
+        guard enabled, activeStageProfiler == nil else { return try encode() }
+        guard let command, let current = encoder else { throw EngineError("No active GPU work") }
+        current.endEncoding()
+        encoder = command.makeComputeCommandEncoder(dispatchType: .concurrent)
+        guard let parallel = encoder else { throw EngineError("Cannot begin independent projections") }
+        let result: Result
+        do {
+            result = try encode()
+        } catch {
+            discard()
+            throw error
+        }
+        parallel.endEncoding()
+        encoder = command.makeComputeCommandEncoder()
+        guard encoder != nil else { throw EngineError("Cannot resume serial GPU work") }
+        return result
+    }
+
     func expertRoute(_ indices: Slice, layer: Int, tokens: Int = 1) throws -> ExpertRoute {
         guard expertWeightMode == .selected || (expertWeightMode == .hybrid && layer % 4 == 3) else {
             if tokens > 1 {

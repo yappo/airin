@@ -15,9 +15,12 @@ extension MetalGraph {
     func recurrent(_ x: Slice, _ name: String, _ history: Slice, _ matrix: Slice, position: Int, tokens: Int = 1,
                    historySlots: Int = 3, tape: DeltaTape? = nil, pending: Int = 0, recording: Bool = false, foldBase: Bool = false) throws -> Slice {
         let g = self
-        let packed = try g.linear(name+".in_proj_qkv",x,tokens:tokens)
-        let gate = try g.linear(name+".in_proj_z",x,tokens:tokens)
-        let a = try g.linear(name+".in_proj_a",x,tokens:tokens), b = try g.linear(name+".in_proj_b",x,tokens:tokens)
+        let (packed, gate, a, b) = try g.independentProjections(enabled: (2...8).contains(tokens)) {
+            (try g.linear(name+".in_proj_qkv",x,tokens:tokens),
+             try g.linear(name+".in_proj_z",x,tokens:tokens),
+             try g.linear(name+".in_proj_a",x,tokens:tokens),
+             try g.linear(name+".in_proj_b",x,tokens:tokens))
+        }
         let qkv = try g.temporary(tokens*8192)
         try g.dispatch("convolution",[packed,g.weight(name+".conv1d.weight"),history,qkv],[8192,1,position,tokens,historySlots],8192)
         let coefficients = try g.temporary(tokens*32*2)
