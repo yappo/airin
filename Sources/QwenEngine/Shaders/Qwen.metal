@@ -73,8 +73,8 @@ kernel void affine_mv(device const uchar *weights, device const uchar *scales,
     if (!lane) output[row] = projection_output(sum,p[6]);
 }
 
-// The file may start a tensor between words. The caller passes a word-aligned
-// base plus the byte inset. Read only words intersecting the packed eight values.
+// The caller supplies a word-aligned base and the byte inset of this octet.
+// A packed byte vector can start at any byte in the mapped checkpoint.
 template<uint bits>
 inline uint2 packed_words(device const uchar *aligned, uint inset) {
     uint low = 0, high = 0;
@@ -82,17 +82,16 @@ inline uint2 packed_words(device const uchar *aligned, uint inset) {
         device const uchar *p = aligned + inset;
         low = uint(p[0]) | (uint(p[1]) << 8) | (uint(p[2]) << 16);
         high = uint(p[3]) | (uint(p[4]) << 8) | (uint(p[5]) << 16);
+    } else if (inset) {
+        device const packed_uchar4 *p = reinterpret_cast<device const packed_uchar4 *>(aligned + inset);
+        low = as_type<uint>(p[0]);
+        if constexpr (bits == 8) high = as_type<uint>(p[1]);
     } else {
         device const uint *p = reinterpret_cast<device const uint *>(aligned);
         low = p[0];
         if constexpr (bits == 8) high = p[1];
-        if (inset) {
-            uint shift = inset * 8;
-            low = (low >> shift) | (p[1] << (32 - shift));
-            if constexpr (bits == 8) high = (high >> shift) | (p[2] << (32 - shift));
-        }
-        if constexpr (bits == 4) high = low >> 16;
     }
+    if constexpr (bits == 4) high = low >> 16;
     return uint2(low, high);
 }
 
