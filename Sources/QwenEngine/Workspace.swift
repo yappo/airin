@@ -62,6 +62,7 @@ final class CodingWorkspace {
     private let manager = FileManager.default
     private var builtSources: [String: Data]?
     private var projectImage: URL?
+    private(set) var lastProjectRunner: String?
     var hasBuiltChanges: Bool { builtSources?.keys.contains(where: changed.contains) == true }
     private var verifiedBinary: Data?
     private var swiftToolchain: (compiler: URL, sdk: URL)?
@@ -277,7 +278,17 @@ final class CodingWorkspace {
     private func sourceDigests(all: Bool = false) throws -> [String: Data] {
         var digests = [String: Data]()
         for file in try files() where all || file.hasSuffix(".swift") {
-            digests[file] = Data(SHA256.hash(data: try Data(contentsOf: path(file))))
+            let url = try path(file)
+            var hash = SHA256()
+            if all {
+                let attributes = try manager.attributesOfItem(atPath:url.path)
+                guard let mode = attributes[.posixPermissions] as? NSNumber else { throw EngineError("Cannot read workspace file permissions") }
+                hash.update(data:Data([UInt8(truncatingIfNeeded:mode.intValue >> 8), UInt8(truncatingIfNeeded:mode.intValue)]))
+            }
+            let handle = try FileHandle(forReadingFrom:url)
+            defer { try? handle.close() }
+            while let bytes = try handle.read(upToCount:1_048_576), !bytes.isEmpty { hash.update(data:bytes) }
+            digests[file] = Data(hash.finalize())
         }
         return digests
     }
@@ -312,6 +323,7 @@ final class CodingWorkspace {
         lastRunPassed = false
         builtSources = nil
         projectImage = nil
+        lastProjectRunner = nil
         verifiedBinary = nil
         let sources = try sourceDigests()
         guard !sources.isEmpty else { throw EngineError("Supply the project build command and arguments. The no-argument build compiles Swift sources.") }
@@ -337,6 +349,7 @@ final class CodingWorkspace {
         builtSources = nil
         verifiedBinary = nil
         projectImage = nil
+        lastProjectRunner = nil
         let sources = try sourceDigests(all:true)
         guard !sources.isEmpty else { throw EngineError("Build needs workspace files") }
         let stage = temp.appendingPathComponent("project-" + UUID().uuidString)
@@ -380,11 +393,12 @@ final class CodingWorkspace {
         guard try verified() else { throw EngineError("Build the current source files before running") }
         let result: ProcessResult
         if let image = projectImage {
-            guard let command else { throw EngineError("Supply the built executable or interpreter in run_program.command") }
+            guard let command = command ?? lastProjectRunner else { throw EngineError("Supply the built executable or interpreter in run_program.command") }
             let copy = temp.appendingPathComponent("run-" + UUID().uuidString)
             try manager.copyItem(at:image,to:copy)
             defer { try? manager.removeItem(at:copy) }
             result = try projectProcess(command, args, directory:copy, input:stdin, compiling:false)
+            if result.status == expectedExit { lastProjectRunner = command }
         } else {
             guard command == nil else { throw EngineError("Omit command to run the built Swift executable") }
             result = try process(binary.path, args, input: stdin, compiling: false)

@@ -28,7 +28,12 @@ struct ToolTurns {
             let id = UUID().uuidString
             var result: AgentEvent
             do {
-                let call = try AgentTools.parse(tokenizer.decode(Array(body[..<finish])))
+                var call = try AgentTools.parse(tokenizer.decode(Array(body[..<finish])))
+                if call.name == "run_program", call.arguments["command"] == nil, let runner = ws.lastProjectRunner {
+                    var arguments = call.arguments
+                    arguments["command"] = runner
+                    call = ToolCall(name:call.name,arguments:arguments)
+                }
                 let intent = AgentEvent(operation:"start",message:call.summary,success:true,callID:id,arguments:call.arguments)
                 try ws.record(intent); event(intent)
                 if ws.stop.hasInstructions {

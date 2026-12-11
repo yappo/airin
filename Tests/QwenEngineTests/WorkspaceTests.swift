@@ -217,12 +217,19 @@ private func withWorkspace(_ body: (CodingWorkspace) throws -> Void) throws {
 @Test func projectCommandsBuildAndRunSourcesWithoutAnExtensionFilter() throws {
     try withWorkspace { ws in
         try ws.write("convert",content:"import sys\nprint(int(sys.stdin.read()) * 3)")
-        let build = try ws.buildProject("python3",arguments:["-m","py_compile","convert"])
-        try #require(build.status == 0,"\(build.output)")
+        let build = try AgentTools.execute(ToolCall(name:"build",arguments:["arguments":#"["python3","-m","py_compile","convert"]"#]), in:ws)
+        try #require(build.success,"\(build.message)")
         #expect(ws.hasBuiltChanges)
         let run = try ws.run(["convert"],stdin:"-4",command:"python3")
         #expect(run.status == 0 && run.output == "-12\n","\(run.output)")
         #expect(ws.lastRunPassed)
+        let next = try ws.run(["convert"],stdin:"8")
+        #expect(next.status == 0 && next.output == "24\n")
+        try FileManager.default.setAttributes([.posixPermissions:0o755],ofItemAtPath:ws.root.appendingPathComponent("convert").path)
+        #expect(try !ws.verified())
+        let rebuilt = try ws.buildProject("python3",arguments:["-m","py_compile","convert"])
+        try #require(rebuilt.status == 0)
+        #expect(throws:EngineError.self) { try ws.run(["convert"],stdin:"8") }
         try ws.write("convert",content:"print(1)")
         #expect(try !ws.verified())
         #expect(throws:EngineError.self) { try ws.run(["convert"],stdin:"",command:"python3") }
@@ -254,6 +261,16 @@ private func withWorkspace(_ body: (CodingWorkspace) throws -> Void) throws {
         try #require(build.status == 0,"\(build.output)")
         let run = try ws.run(["main.js","ok"],stdin:"",command:"node")
         #expect(run.status == 0 && run.output == "OK\n","\(run.output)")
+    }
+}
+
+@Test func installedXcodeCompilerShimCanReadLicenseReceipt() throws {
+    try withWorkspace { ws in
+        try ws.write("main.c",content:"int main(void) { return 0; }")
+        let result = try ws.buildProject("gcc",arguments:["main.c","-o","check"])
+        try #require(result.status == 0,"\(result.output)")
+        let run = try ws.run([],stdin:"",command:"./check")
+        #expect(run.status == 0)
     }
 }
 

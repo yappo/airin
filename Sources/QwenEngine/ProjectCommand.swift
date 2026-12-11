@@ -68,6 +68,7 @@ enum ProjectCommand {
       (subpath "/opt/homebrew/opt") (subpath "/opt/homebrew/bin") (subpath "/opt/homebrew/lib")
       (subpath "/usr/local/Cellar") (subpath "/usr/local/opt") (subpath "/usr/local/bin") (subpath "/usr/local/lib")
       (subpath (param "PROJECT")) (subpath (param "TEMP")) (literal (param "EXE")))
+    (allow file-read* (literal "/Library/Preferences/com.apple.dt.Xcode.plist"))
     (allow file-read* (literal "/opt/homebrew/etc/openssl@3/openssl.cnf") (literal "/usr/local/etc/openssl@3/openssl.cnf") (literal "/private/etc/ssl/openssl.cnf"))
     (allow file-read* (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random") (literal "/dev/zero")
       (literal "/private/var/db/timezone/zoneinfo.default") (subpath "/private/var/db/timezone"))

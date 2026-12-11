@@ -32,7 +32,7 @@ enum AgentTools {
         Definition(name: "edit_file", description: "Replace one unique passage in a previously read file.", parameters: [("path","Relative file path."),("old_text","Exact existing text."),("new_text","Replacement text.")]),
         Definition(name: "build", description: "Build or syntax-check this project in a clean workspace copy. Pass the project compiler or interpreter and its arguments. Omit both for a plain Swift CLI.", parameters: [("command","Installed tool or relative executable."),("arguments","JSON array of arguments, one string per argument.")], optional:["command","arguments"]),
         Definition(name: "run_command", description: "Run mkdir, ls, cat, sort, wc, cmp, diff, test, or ln -s TARGET LINK inside the workspace.", parameters:[("command","Utility name."),("arguments","JSON array of argument strings."),("stdin","Standard input text.")], optional:["arguments","stdin"]),
-        Definition(name: "run_program", description: "Run the current build or its tests. For an explicit build command, supply the executable (such as ./app) or interpreter and its arguments.", parameters: [("command","Project executable or installed test runner or interpreter."),("arguments","A JSON array of argument strings."),("stdin","Literal standard input text. Omit it for zero bytes."),("line_ending","Optional line breaks for stdin: as_is (default), lf, or crlf."),("expected_exit","Expected exit code, default 0. Use the specified code when testing an error case.")], optional:["command","arguments","stdin","line_ending","expected_exit"])
+        Definition(name: "run_program", description: "Run the current build or its tests. Supply the executable or interpreter and its arguments. Within the same build, omitting command repeats the last successful runner.", parameters: [("command","Project executable or installed test runner or interpreter."),("arguments","A JSON array of argument strings."),("stdin","Literal standard input text. Omit it for zero bytes."),("line_ending","Optional line breaks for stdin: as_is (default), lf, or crlf."),("expected_exit","Expected exit code, default 0. Use the specified code when testing an error case.")], optional:["command","arguments","stdin","line_ending","expected_exit"])
     ]
     static let system = """
     Implement the requested software in the workspace. Follow the language, interface, and build system requested by the user or established by the project. Keep test fixtures separate from the product interface.
@@ -131,8 +131,11 @@ enum AgentTools {
                 if let command = args["command"] {
                     result = try workspace.buildProject(command, arguments:argv)
                 } else {
-                    guard argv.isEmpty else { throw EngineError("Supply a build command for these arguments") }
-                    result = try workspace.build()
+                    if let program = argv.first {
+                        result = try workspace.buildProject(program, arguments:Array(argv.dropFirst()))
+                    } else {
+                        result = try workspace.build()
+                    }
                 }
             } else {
                 if call.name == "run_command" { result = try workspace.utility(args["command"]!,arguments:argv,input:args["stdin"] ?? "") }
