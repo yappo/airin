@@ -213,3 +213,56 @@ private func withWorkspace(_ body: (CodingWorkspace) throws -> Void) throws {
     }
 }
 
+
+@Test func projectCommandsBuildAndRunSourcesWithoutAnExtensionFilter() throws {
+    try withWorkspace { ws in
+        try ws.write("convert",content:"import sys\nprint(int(sys.stdin.read()) * 3)")
+        let build = try ws.buildProject("python3",arguments:["-m","py_compile","convert"])
+        try #require(build.status == 0,"\(build.output)")
+        #expect(ws.hasBuiltChanges)
+        let run = try ws.run(["convert"],stdin:"-4",command:"python3")
+        #expect(run.status == 0 && run.output == "-12\n","\(run.output)")
+        #expect(ws.lastRunPassed)
+        try ws.write("convert",content:"print(1)")
+        #expect(try !ws.verified())
+        #expect(throws:EngineError.self) { try ws.run(["convert"],stdin:"",command:"python3") }
+    }
+}
+
+@Test func nativeProjectBuildProducesARunnableArtifactAndProtectsTheSession() throws {
+    try withWorkspace { ws in
+        let source = "#include <stdio.h>\nint main(int n,char **args){FILE *p=fopen(args[1],\"w\");if(p){fclose(p);return 2;}puts(\"ok\");return 0;}"
+        try ws.write("main.c",content:source)
+        let built = try ws.buildProject("clang",arguments:["main.c","-o","check"])
+        try #require(built.status == 0,"\(built.output)")
+        let outside = ws.state.appendingPathComponent("unexpected")
+        let ran = try ws.run([outside.path],stdin:"",command:"./check")
+        #expect(ran.status == 0 && ran.output == "ok\n","\(ran.output)")
+        #expect(!FileManager.default.fileExists(atPath:outside.path))
+        #expect(throws:EngineError.self) { try ws.run([],stdin:"",command:"../check") }
+        let receipt = try #require(built.artifact)
+        try Data("replaced".utf8).write(to:ws.state.appendingPathComponent(receipt).appendingPathComponent("check"))
+        #expect(try !ws.verified())
+    }
+}
+
+@Test func installedNodeChecksAndExecutesAProject() throws {
+    try withWorkspace { ws in
+        guard (try? ProjectCommand.executable("node",in:ws.root)) != nil else { return }
+        try ws.write("main.js",content:"console.log(process.argv[2].toUpperCase());")
+        let build = try ws.buildProject("node",arguments:["--check","main.js"])
+        try #require(build.status == 0,"\(build.output)")
+        let run = try ws.run(["main.js","ok"],stdin:"",command:"node")
+        #expect(run.status == 0 && run.output == "OK\n","\(run.output)")
+    }
+}
+
+@Test func compilerReceivesItsSelectedDriverName() throws {
+    try withWorkspace { ws in
+        try ws.write("main.swift",content:"print(37)")
+        let result = try ws.buildProject("swiftc",arguments:["main.swift","-o","selected-driver"])
+        try #require(result.status == 0,"\(result.output)")
+        let run = try ws.run([],stdin:"",command:"./selected-driver")
+        #expect(run.output == "37\n","\(run.output)")
+    }
+}

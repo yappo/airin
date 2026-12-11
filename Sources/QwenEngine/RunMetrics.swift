@@ -21,6 +21,7 @@ struct DecodeMeasurement: Encodable {
     let gpuSeconds: Double?
     let confirmedTokens: Int
     var draftGPUTime: DraftGPUTime?
+    var outputKind: String?
     var proposedDraftTokens: Int?
     var targetBatchWidths: [Int]?
     var targetBatchProfiles: [TargetBatchProfile]?

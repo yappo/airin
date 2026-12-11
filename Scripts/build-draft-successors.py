@@ -1,4 +1,4 @@
-"""Build the bundled draft token frequencies from three local Git checkouts."""
+"""Reproduce the historical Swift-only draft frequencies from three local Git checkouts."""
 import argparse
 from collections import Counter, defaultdict
 from io import BytesIO

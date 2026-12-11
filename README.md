@@ -1,6 +1,8 @@
 # Local Coding Agent
 
-M4 MacBook Air 上で Qwen4-35B-A3B-oQ4e-mtp を動かし、Swift のコマンドラインプログラムを作る macOS アプリ。CLI と SwiftUI アプリが同じ推論エンジン、ツール、実行記録を使う。
+M4 MacBook Air 上で Qwen4-35B-A3B-oQ4e-mtp を動かし、依頼された言語でソースを書き、ビルドと動作確認を行う macOS アプリ。CLI と SwiftUI アプリは自前の Swift＋Metal 推論エンジン、ツール、実行記録を共有する。
+
+ビルドと実行には、プロジェクトのコマンド名と引数を渡せる。たとえば Python なら `python3 -m py_compile main.py` で構文を確認し、`python3 main.py` に入力を渡して検証する。コンパイラやインタープリタは Mac に導入済みのものを使う。明示したコマンドは作業ファイルのコピー上で動き、ビルド成功時のファイルは作業フォルダの `.qwen-agent/build-…/` に保存される。
 
 ## 初版の受け入れ結果
 
@@ -42,8 +44,8 @@ CLI の例。
 ```sh
 workspace="$(mktemp -d)"
 .build/release/qwen-agent implement "$model" "$workspace" \
-  '第1引数のディレクトリ内のファイルを拡張子ごとに数え、JSONで返すSwiftのCLIを作って、実行確認してください。'
-"$workspace/.qwen-agent/program" "$workspace"
+  '第1引数のディレクトリ内のファイルを拡張子ごとに数え、JSONで返すPythonプログラム count.py を作って実行確認してください。'
+python3 "$workspace/count.py" "$workspace"
 ```
 
 各作業フォルダの `.qwen-agent/` に依頼、生成設定、ツールの引数と結果、変更差分、ビルド・実行の出力、最後にビルドできた実行ファイルを保存する。アプリで実行中に「指示を送る」と、作業済みファイルを引き継いで次の操作に反映する。中断後は同じフォルダで `qwen-agent resume "$model" "$workspace" ''` を実行する。最後の引数に追加の指示も渡せる。

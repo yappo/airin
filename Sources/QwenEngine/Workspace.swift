@@ -25,8 +25,8 @@ struct ToolCall: Equatable {
     let arguments: [String: String]
     var summary: String {
         if let path = arguments["path"] { return name + " " + path }
-        if name == "run_program" || name == "run_command" {
-            return (arguments["command"] ?? name) + " " + (arguments["arguments"] ?? "[]") +
+        if name == "run_program" || name == "run_command" || (name == "build" && arguments["command"] != nil) {
+            return name + (arguments["command"].map { " " + $0 } ?? "") + " " + (arguments["arguments"] ?? "[]") +
                 (arguments["line_ending"].map { " line_ending=" + $0 } ?? "") +
                 (arguments["expected_exit"].map { " expected_exit=" + $0 } ?? "") +
                 (arguments["stdin"].flatMap { $0.isEmpty ? nil : " stdin=" + String($0.prefix(180)) } ?? "")
@@ -51,6 +51,7 @@ struct ProcessResult {
     let status: Int32
     let output: String
     let logs: [String:String]
+    var artifact: String? = nil
 }
 
 final class CodingWorkspace {
@@ -60,6 +61,8 @@ final class CodingWorkspace {
     let stop: StopToken
     private let manager = FileManager.default
     private var builtSources: [String: Data]?
+    private var projectImage: URL?
+    var hasBuiltChanges: Bool { builtSources?.keys.contains(where: changed.contains) == true }
     private var verifiedBinary: Data?
     private var swiftToolchain: (compiler: URL, sdk: URL)?
     private var observed = [String: Data]()
@@ -114,7 +117,7 @@ final class CodingWorkspace {
         let history = (try? String(contentsOf:journal,encoding:.utf8)) ?? ""
         var recent = [String]()
         var runs = [String:ToolCall]()
-        struct Input: Hashable { let arguments: [String]; let stdin: Data }
+        struct Input: Hashable { let command: String?; let arguments: [String]; let stdin: Data }
         var failures = [(Input,String)]()
         for line in history.split(separator:"\n") {
             guard let event = try? JSONDecoder().decode(AgentEvent.self,from:Data(line.utf8)) else { continue }
@@ -127,7 +130,7 @@ final class CodingWorkspace {
                 let args = call.arguments
                 if let argv = try? JSONDecoder().decode([String].self,from:Data((args["arguments"] ?? "[]").utf8)),
                    let input = try? AgentTools.standardInput(args["stdin"] ?? "",lineEnding:args["line_ending"] ?? "as_is") {
-                    let key = Input(arguments:argv,stdin:Data(input.utf8))
+                    let key = Input(command:args["command"],arguments:argv,stdin:Data(input.utf8))
                     failures.removeAll { $0.0 == key }
                     if !event.success {
                         failures.append((key,call.summary + " -> " + String(event.message.prefix(320))))
@@ -271,9 +274,9 @@ final class CodingWorkspace {
               current.range(of:old,options:[.literal,.backwards]) == match else { throw EngineError("The passage must occur exactly once") }
         return try write(name,content:current.replacingCharacters(in:match,with:new))
     }
-    private func sourceDigests() throws -> [String: Data] {
+    private func sourceDigests(all: Bool = false) throws -> [String: Data] {
         var digests = [String: Data]()
-        for file in try files() where file.hasSuffix(".swift") {
+        for file in try files() where all || file.hasSuffix(".swift") {
             digests[file] = Data(SHA256.hash(data: try Data(contentsOf: path(file))))
         }
         return digests
@@ -308,9 +311,10 @@ final class CodingWorkspace {
         try stop.check()
         lastRunPassed = false
         builtSources = nil
+        projectImage = nil
         verifiedBinary = nil
         let sources = try sourceDigests()
-        guard !sources.isEmpty else { throw EngineError("No Swift source files") }
+        guard !sources.isEmpty else { throw EngineError("Supply the project build command and arguments. The no-argument build compiles Swift sources.") }
         let candidate = temp.appendingPathComponent("build-" + UUID().uuidString)
         let args = try sources.keys.sorted().map { try path($0).path }
         let tools = try toolchain()
@@ -327,15 +331,64 @@ final class CodingWorkspace {
         }
         return result
     }
+    func buildProject(_ command: String, arguments: [String]) throws -> ProcessResult {
+        try stop.check()
+        lastRunPassed = false
+        builtSources = nil
+        verifiedBinary = nil
+        projectImage = nil
+        let sources = try sourceDigests(all:true)
+        guard !sources.isEmpty else { throw EngineError("Build needs workspace files") }
+        let stage = temp.appendingPathComponent("project-" + UUID().uuidString)
+        try manager.createDirectory(at:stage,withIntermediateDirectories:false)
+        defer { try? manager.removeItem(at:stage) }
+        for name in sources.keys {
+            let destination = stage.appendingPathComponent(name)
+            try manager.createDirectory(at:destination.deletingLastPathComponent(),withIntermediateDirectories:true)
+            try manager.copyItem(at:path(name),to:destination)
+        }
+        var result = try projectProcess(command,arguments,directory:stage,input:"",compiling:true)
+        if result.status == 0 {
+            guard try sources == sourceDigests(all:true) else { throw EngineError("Workspace changed during the build") }
+            let image = state.appendingPathComponent("build-" + UUID().uuidString)
+            let fingerprint = try ProjectCommand.fingerprint(stage)
+            try manager.moveItem(at:stage,to:image)
+            verifiedBinary = fingerprint
+            result.artifact = image.lastPathComponent
+            projectImage = image
+            builtSources = sources
+        }
+        return result
+    }
+
+    private func projectProcess(_ name: String, _ arguments: [String], directory: URL,
+                                input: String, compiling: Bool) throws -> ProcessResult {
+        let executable = try ProjectCommand.executable(name,in:directory)
+        return try process(executable.path,arguments,input:input,compiling:compiling,projectDirectory:directory)
+    }
+
     func verified() throws -> Bool {
+        if let projectImage, let builtSources, let verifiedBinary {
+            return try manager.fileExists(atPath:projectImage.path) && builtSources == sourceDigests(all:true) && verifiedBinary == ProjectCommand.fingerprint(projectImage)
+        }
         guard let verifiedBinary, let builtSources else { return false }
         return try builtSources == sourceDigests() && verifiedBinary == Data(SHA256.hash(data: Data(contentsOf: binary)))
     }
-    func run(_ args: [String], stdin: String, expectedExit: Int32 = 0) throws -> ProcessResult {
+    func run(_ args: [String], stdin: String, expectedExit: Int32 = 0, command: String? = nil) throws -> ProcessResult {
         let alreadyRanSuccessfully = lastRunPassed
         lastRunPassed = false
         guard try verified() else { throw EngineError("Build the current source files before running") }
-        let result = try process(binary.path, args, input: stdin, compiling: false)
+        let result: ProcessResult
+        if let image = projectImage {
+            guard let command else { throw EngineError("Supply the built executable or interpreter in run_program.command") }
+            let copy = temp.appendingPathComponent("run-" + UUID().uuidString)
+            try manager.copyItem(at:image,to:copy)
+            defer { try? manager.removeItem(at:copy) }
+            result = try projectProcess(command, args, directory:copy, input:stdin, compiling:false)
+        } else {
+            guard command == nil else { throw EngineError("Omit command to run the built Swift executable") }
+            result = try process(binary.path, args, input: stdin, compiling: false)
+        }
         lastRunPassed = result.status == expectedExit && (result.status == 0 || alreadyRanSuccessfully)
         return result
     }
@@ -371,12 +424,13 @@ final class CodingWorkspace {
         try out.write(contentsOf: JSONEncoder().encode(event) + [10])
     }
 
-    private func process(_ command: String, _ args: [String], input: String, compiling: Bool) throws -> ProcessResult {
+    private func process(_ command: String, _ args: [String], input: String, compiling: Bool, projectDirectory: URL? = nil) throws -> ProcessResult {
         try stop.check()
         let id = UUID().uuidString
-        let processTemp = compiling ? temp : temp.deletingLastPathComponent().appendingPathComponent("qwen-run-" + id)
-        if !compiling { try manager.createDirectory(at:processTemp,withIntermediateDirectories:false) }
-        defer { if !compiling { try? manager.removeItem(at:processTemp) } }
+        let privateTemp = !compiling || projectDirectory != nil
+        let processTemp = !privateTemp ? temp : temp.deletingLastPathComponent().appendingPathComponent("qwen-run-" + id)
+        if privateTemp { try manager.createDirectory(at:processTemp,withIntermediateDirectories:false) }
+        defer { if privateTemp { try? manager.removeItem(at:processTemp) } }
         let inputURL = processTemp.appendingPathComponent(id + ".in")
         try Data(input.utf8).write(to: inputURL)
         func logHandle(_ suffix: String) throws -> FileHandle {
@@ -416,13 +470,23 @@ final class CodingWorkspace {
         p.arguments = ["-D","ROOT=" + canonical(root),"-D","TEMP=" + canonical(processTemp),"-D","STATE=" + canonical(state),
                        "-D","GIT=" + canonical(root.appendingPathComponent(".git")),
                        "-D","EXE=" + canonical(URL(fileURLWithPath:command)),"-D","USERHOME=" + canonical(manager.homeDirectoryForCurrentUser),
-                       "-p","(version 1)\n" + (compiling ? compilerPolicy : programPolicy),command] + args
-        p.currentDirectoryURL = root
+                       "-D","PROJECT=" + canonical(projectDirectory ?? root),
+                       "-p","(version 1)\n" + (projectDirectory != nil ? ProjectCommand.policy : (compiling ? compilerPolicy : programPolicy)),command] + args
+        p.currentDirectoryURL = projectDirectory ?? root
         // Foundation uses Darwin's per-user temporary directory for atomic saves.
         // TMPDIR alone does not redirect its item-replacement directories.
         p.environment = ["PATH":"/usr/bin:/bin","HOME":processTemp.path,"TMPDIR":processTemp.path,"LC_CTYPE":"UTF-8",
                          "DIRHELPER_USER_DIR_SUFFIX":processTemp.lastPathComponent,
                          "CLANG_MODULE_CACHE_PATH":temp.appendingPathComponent("modules").path]
+        if projectDirectory != nil {
+            p.environment?["PATH"] = ProjectCommand.searchPath.joined(separator:":")
+            if let sdk = try? toolchain().sdk.path { p.environment?["SDKROOT"] = sdk }
+            p.environment?["CLANG_MODULE_CACHE_PATH"] = processTemp.appendingPathComponent("modules").path
+            p.environment?["GOCACHE"] = processTemp.appendingPathComponent("go-cache").path
+            p.environment?["GOPROXY"] = "off"
+            p.environment?["GOTOOLCHAIN"] = "local"
+            p.environment?["PYTHONDONTWRITEBYTECODE"] = "1"
+        }
         p.standardInput = stdin; p.standardOutput = stdout; p.standardError = stderr
         try p.run()
         let deadline = ContinuousClock.now.advanced(by: .seconds(compiling ? 120 : 20))

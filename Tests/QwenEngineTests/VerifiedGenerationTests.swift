@@ -2,15 +2,6 @@ import Foundation
 import Testing
 @testable import QwenEngine
 
-@Test func bundledDraftSuccessorsContainDistinctOrdinaryTokenIDs() {
-    let rows = NativeDraft.swiftSuccessors
-    #expect(rows.count == 4096)
-    #expect(rows.keys.allSatisfy { (0..<248044).contains($0) })
-    #expect(rows.values.allSatisfy {
-        !$0.isEmpty && $0.count <= NativeDraft.maxSuccessors && Set($0).count == $0.count
-    })
-}
-
 @Test func vocabularyScanPreservesFiniteScoresAndTokenOrder() {
     let special: [Float] = [.nan, .infinity, -.infinity, -0.0, 0.0, 1, 1, 3, 2]
     let values = (0..<156).map { special[($0 * 7 + $0 / 13) % special.count] }

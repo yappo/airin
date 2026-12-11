@@ -1,13 +1,15 @@
 #!/bin/zsh
 set -eu
 cd "$(dirname "$0")/.."
-swift build -c release --product LocalCodingAgent
-bin="$(swift build -c release --show-bin-path)"
 name="Local Coding Agent.app"
 if (( $# == 0 )); then name="Local Coding Agent (Development).app"; fi
 destination="$PWD/.build/$name"
+mkdir -p "$PWD/.build"
 staging="$(mktemp -d "$PWD/.build/.agent-package.XXXXXXXX")"
 trap '/bin/rm -rf "$staging"' EXIT
+# A clean resource bundle also drops resources removed since the last release.
+swift build -c release --scratch-path "$staging/build" --product LocalCodingAgent
+bin="$(swift build -c release --scratch-path "$staging/build" --show-bin-path)"
 app="$staging/$name"
 contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"

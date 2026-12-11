@@ -79,3 +79,44 @@ public final class QwenTokenizer {
     }
 }
 
+
+extension QwenTokenizer {
+    // Label measured output after the turn, outside the decode timer. A round spanning
+    // different roles is reported separately instead of allocating its time by guesswork.
+    func measurementKinds(_ ids: [Int], thinking: Bool) -> [String] {
+        var role = thinking ? "reasoning" : "answer"
+        var kinds = [String](repeating:role,count:ids.count)
+        var start: Int?
+        func classifyTool(_ range: Range<Int>) {
+            var body = Data(), offsets = [0]
+            for i in range { body.append(tokens[ids[i]]); offsets.append(body.count) }
+            let opens = ["content","new_text"].map { Data(("<parameter=" + $0 + ">").utf8) }
+            let close = Data("</parameter>".utf8)
+            for tag in opens {
+                var cursor = 0
+                while cursor < body.count, let open = body.range(of:tag,in:cursor..<body.count),
+                      let end = body.range(of:close,in:open.upperBound..<body.count) {
+                    var lo = open.upperBound
+                    if lo < end.lowerBound && body[lo] == 13 { lo += 1 }
+                    if lo < end.lowerBound && body[lo] == 10 { lo += 1 }
+                    for j in 0..<range.count where offsets[j] >= lo && offsets[j+1] <= end.lowerBound {
+                        kinds[range.lowerBound+j] = "source"
+                    }
+                    cursor = end.upperBound
+                }
+            }
+        }
+        for (i,id) in ids.enumerated() {
+            if id == specials["</think>"] { kinds[i] = "boundary"; role = "answer"; continue }
+            if id == specials["<tool_call>"] { role = "tool"; start = i+1 }
+            kinds[i] = role
+            if id == specials["</tool_call>"], let begin = start {
+                classifyTool(begin..<i)
+                start = nil
+                role = "answer"
+            }
+        }
+        if let start { classifyTool(start..<ids.count) }
+        return kinds
+    }
+}

@@ -46,7 +46,7 @@ struct ToolTurns {
         }
         if results.isEmpty {
             if ws.stop.hasInstructions { return .next([]) }
-            if ws.lastRunPassed, ws.changed.contains(where: { $0.hasSuffix(".swift") }), try ws.verified() {
+            if ws.lastRunPassed, ws.hasBuiltChanges, try ws.verified() {
                 let summary = tokenizer.decode(Array(visible)).trimmingCharacters(in:.whitespacesAndNewlines)
                 let done = AgentEvent(operation:"complete",message:summary,success:true)
                 try ws.record(done); event(done)

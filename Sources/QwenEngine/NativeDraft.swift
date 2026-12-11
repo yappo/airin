@@ -8,15 +8,6 @@ final class NativeDraft {
   private let embeddings, inputHidden, outputHidden, lastHidden: Slice
   private let idsBuffer: Slice
   private static let historyCapacity = 4096
-  static let maxSuccessors = 64
-  static let swiftSuccessors: [Int: [Int]] = {
-    guard let url = Bundle.module.url(forResource: "swift-successors", withExtension: "json"),
-          let data = try? Data(contentsOf: url),
-          let rows = try? JSONDecoder().decode([Int: [Int]].self, from: data),
-          rows.values.allSatisfy({ $0.count <= maxSuccessors && $0.allSatisfy { (0..<248044).contains($0) } })
-    else { return [:] }
-    return rows
-  }()
   private var ids = [Int](), known = Set<Int>(), replaceSlot = 256
   func remember(_ id: Int) {
     guard known.insert(id).inserted else { return }
@@ -45,7 +36,7 @@ final class NativeDraft {
     inputHidden = try graph.allocate(16 * 8192)
     outputHidden = try graph.allocate(16 * 8192)
     lastHidden = try graph.allocate(8192)
-    idsBuffer = try graph.allocate(Self.historyCapacity + Self.maxSuccessors)
+    idsBuffer = try graph.allocate(Self.historyCapacity)
     for id in 0..<256 { remember(id) }
   }
   func reset() {
@@ -79,31 +70,27 @@ final class NativeDraft {
     graph.resetScratch()
     let name = "mtp.layers.0"
     let (a, gate) = try graph.mix(name + ".attn_hyper_connection", streams: outputHidden, tokens: n)
-    let v = try attention.apply(
-      a, name: name + ".self_attn", graph: graph, position: count, tokens: n)
-    try graph.dispatch("inject_streams", [outputHidden, v, gate!, outputHidden], [], n * 8192)
-    graph.resetScratch()
-    let (z, second) = try graph.mix(
-      name + ".mlp_hyper_connection", streams: outputHidden, tokens: n)
-    let mlp = try graph.feedForward(z, name + ".mlp", layer: 0, tokens: n).output
-    try graph.dispatch("inject_streams", [outputHidden, mlp, second!, outputHidden], [], n * 8192)
-    graph.resetScratch()
-    var result: Slice?
-    var candidateCount = ids.count
+    let candidateCount = ids.count
+    let result: Slice?
     if predict {
+      let v = try attention.apply(
+        a, name: name + ".self_attn", graph: graph, position: count, tokens: n)
+      try graph.dispatch("inject_streams", [outputHidden, v, gate!, outputHidden], [], n * 8192)
+      graph.resetScratch()
+      let (z, second) = try graph.mix(
+        name + ".mlp_hyper_connection", streams: outputHidden, tokens: n)
+      let mlp = try graph.feedForward(z, name + ".mlp", layer: 0, tokens: n).output
+      try graph.dispatch("inject_streams", [outputHidden, mlp, second!, outputHidden], [], n * 8192)
+      graph.resetScratch()
       let (r, _) = try graph.mix(
         "mtp.hyper_connection_mixer", streams: outputHidden.advanced((n - 1) * 8192 * 4),
         final: true)
-      // Transient successors follow the history in the same buffer. A rejected
-      // proposal must never enter the persistent history or evict a known ID.
-      let candidateIDs = idsBuffer.pointer.assumingMemoryBound(to: UInt32.self)
-      if let last = tokens.last, let successors = Self.swiftSuccessors[last] {
-        for id in successors where !known.contains(id) {
-          candidateIDs[candidateCount] = UInt32(id)
-          candidateCount += 1
-        }
-      }
       result = try graph.draftVocabulary(r, ids: idsBuffer, count: candidateCount)
+    } else {
+      // The next proposal starts from the actual target hidden state. Only the
+      // attention cache of these committed tokens survives to that proposal.
+      try attention.observe(a,name:name+".self_attn",graph:graph,position:count,tokens:n)
+      result = nil
     }
     try graph.finish()
     if graph.measuresDecodeGPU {

@@ -73,3 +73,40 @@ func withSmallGraph(_ run: (MetalGraph) throws -> Void) throws {
         }
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["QWEN_ATTENTION_PARITY_CHECKPOINT"] != nil))
+func committedHistoryPreservesFutureAttentionExactly() throws {
+    let url = URL(fileURLWithPath:try #require(ProcessInfo.processInfo.environment["QWEN_ATTENTION_PARITY_CHECKPOINT"]))
+    let graph = try MetalGraph(Checkpoint(url))
+    let name = QwenDecoder.root + ".layers.3.self_attn"
+    let input = try graph.allocate(16*2048)
+    let ptr = input.pointer.assumingMemoryBound(to:Float.self)
+    for i in 0..<16*2048 { ptr[i] = Float((i*19)%229-114)/128 }
+    for capacity in [128,2080] {
+        let full = try AttentionState(graph:graph,contextLength:capacity)
+        let partial = try AttentionState(graph:graph,contextLength:capacity)
+        for state in [full, partial] {
+            for x in [state.keys,state.values,state.blockKeys,state.sum] { memset(x.pointer,0,x.buffer.length) }
+        }
+        var position = capacity > 2048 ? 2037 : 0
+        for width in [1,3,8,16] {
+            try graph.begin()
+            _ = try full.apply(input,name:name,graph:graph,position:position,tokens:width)
+            try graph.finish()
+            try graph.begin()
+            try partial.observe(input,name:name,graph:graph,position:position,tokens:width)
+            try graph.finish()
+            position += width
+            for (a,b) in [(full.keys,partial.keys),(full.values,partial.values),(full.sum,partial.sum),(full.blockKeys,partial.blockKeys)] {
+                #expect(memcmp(a.pointer,b.pointer,a.buffer.length)==0)
+            }
+        }
+        func next(_ state: AttentionState) throws -> Data {
+            try graph.begin()
+            let output = try state.apply(input,name:name,graph:graph,position:position)
+            try graph.finish()
+            return Data(bytes:output.pointer,count:2048*4)
+        }
+        #expect(try next(full)==next(partial))
+    }
+}
