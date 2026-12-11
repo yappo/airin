@@ -68,7 +68,7 @@ struct AttentionState {
         }
         try g.dispatch("score_keys",[rotated,keys,scores,blocks],[width,n],4*width*32)
         if n > 2048 {
-            try g.dispatch("sparse_softmax_rows",[scores,blocks],[width,n],16*32)
+            try g.dispatch("sparse_softmax_rows",[scores,blocks],[width,n],16*128)
         } else {
             try g.dispatch("softmax_rows",[scores],[width],16*32)
         }

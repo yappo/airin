@@ -46,7 +46,8 @@ func withSmallGraph(_ run: (MetalGraph) throws -> Void) throws {
 
 @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) func compactSoftmaxPreservesDenseLaneRounding() throws {
     try withSmallGraph { graph in
-        for n in [2049,2050,2051,32768,65535] {
+        // At length 16,387 all selected block indices have the same residue modulo eight.
+        for n in [2049,2050,2051,16387,32768,65535] {
             let width = 2048 + n % 4
             let selected = (0..<512).map { UInt32($0 * (n/4) / 512) }
             let positions = selected.flatMap { b in (0..<4).map { Int(b)*4 + $0 } } + Array((n-n%4)..<n)
@@ -63,7 +64,7 @@ func withSmallGraph(_ run: (MetalGraph) throws -> Void) throws {
             }
             try graph.begin()
             try graph.dispatch("softmax_rows",[dense],[n],16*32)
-            try graph.dispatch("sparse_softmax_rows",[compact,ids],[width,n],16*32)
+            try graph.dispatch("sparse_softmax_rows",[compact,ids],[width,n],16*128)
             try graph.finish()
             let equal = (0..<16).allSatisfy { head in
                 positions.enumerated().allSatisfy { slot,t in a[head*n+t].bitPattern == b[head*width+slot].bitPattern }

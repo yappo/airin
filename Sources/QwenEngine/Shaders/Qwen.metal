@@ -638,32 +638,49 @@ kernel void softmax_rows(device float *scores, constant uint *p, uint tid [[thre
     s=simd_sum(s);
     for(uint i=lane;i<p[0];i+=32) v[i]/=s;
 }
-// Preserve the full row's FP32 summation order. Each lane still accumulates
-// positions t where t % 32 == lane, in ascending order. Masked weights are zero.
 kernel void sparse_softmax_rows(device float *scores, device const uint *blocks, constant uint *p,
-                                uint tid [[thread_position_in_grid]]) {
-    uint h=tid/32, lane=tid%32, width=p[0], length=p[1];
-    device float *v=scores+h*width;
-    float m=-INFINITY;
-    for(uint i=lane;i<width;i+=32) m=max(m,v[i]);
-    m=simd_max(m);
-    float s=0;
-    for(uint b=0;b<512;++b) {
-        if((blocks[b]&7)==lane/4) {
-            uint i=b*4+lane%4;
-            v[i]=exp(v[i]-m);
-            s+=v[i];
+                                uint head [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {
+    threadgroup uint masks[16][8];
+    threadgroup float values[2051];
+    threadgroup float maxima[4], denominator;
+    const uint lane = tid % 32, group = tid / 32, width = p[0], length = p[1];
+    device float *row = scores + head * width;
+    float localMax = -INFINITY;
+    for (uint i = tid; i < width; i += 128) localMax = max(localMax, row[i]);
+    float groupMax = simd_max(localMax);
+    if (lane == 0) maxima[group] = groupMax;
+    // In mask r, bit k is set when the kth compact block in this chunk
+    // has an original block index congruent to r modulo eight.
+    for (uint part = group; part < 16; part += 4) {
+        uint residue = blocks[part * 32 + lane] & 7;
+        for (uint r = 0; r < 8; ++r) {
+            uint mask = simd_or(residue == r ? (1u << lane) : 0);
+            if (lane == r) masks[part][r] = mask;
         }
     }
-    uint tailStart=length-length%4;
-    if(lane>=tailStart%32 && lane-tailStart%32<length%4) {
-        uint i=2048+lane-tailStart%32;
-        v[i]=exp(v[i]-m);
-        s+=v[i];
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float maximum = max(max(maxima[0], maxima[1]), max(maxima[2], maxima[3]));
+    for (uint i = tid; i < width; i += 128) values[i] = exp(row[i] - maximum);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    // Match the dense kernel's FP32 order. Lane L sums original positions
+    // t % 32 == L in chronological order, then participates in simd_sum.
+    if (group == 0) {
+        float subtotal = 0;
+        for (uint part = 0; part < 16; ++part) {
+            uint remaining = masks[part][lane / 4];
+            while (remaining) {
+                uint slot = (part * 32 + ctz(remaining)) * 4 + lane % 4;
+                subtotal += values[slot];
+                remaining &= remaining - 1;
+            }
+        }
+        uint tail = length % 4, firstLane = (length - tail) % 32;
+        if (lane >= firstLane && lane - firstLane < tail) subtotal += values[2048 + lane - firstLane];
+        float sum = simd_sum(subtotal);
+        if (lane == 0) denominator = sum;
     }
-    s=simd_sum(s);
-    simdgroup_barrier(mem_flags::mem_device);
-    for(uint i=lane;i<width;i+=32) v[i]/=s;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    for (uint i = tid; i < width; i += 128) row[i] = values[i] / denominator;
 }
 
 kernel void attend(device const float *scores, device const bfloat *values, device const float *gate,
