@@ -1109,6 +1109,185 @@
         },
         "minimum_headroom_percent": 19
       }
+    },
+    "matched_gpu_states_and_traffic": {
+      "method": "Compare matching per-round confirmation counts, proposal counts and verification widths before and after the annotation, pairing the nearest three trials by distance in trial order. The system DRAM rate minus GPU DRAM rate estimates non-GPU traffic. Per-round performance-state fractions come from linear interpolation of host counters sampled about every 50 ms. Similarity requires total variation <= 0.10 and, where indicated, non-GPU traffic within 2 decimal GB/s. These are observational comparisons, in chronological order, without chip-temperature measurements or randomization.",
+      "trial_pairs": [
+        [
+          "trial-007",
+          "trial-008"
+        ],
+        [
+          "trial-006",
+          "trial-009"
+        ],
+        [
+          "trial-005",
+          "trial-010"
+        ]
+      ],
+      "all": [
+        {
+          "rounds": 714,
+          "confirmed": 2421,
+          "tok_s": 24.657203351375834,
+          "GPU_GB_s": 45.61823986517178,
+          "other_system_GB_s": 3.7945593161376023,
+          "GPU_ms_per_token": 37.27539952598472,
+          "mean_GPU_state_time_fractions": {
+            "P12": 0.0,
+            "P6": 0.0,
+            "P3": 0.14639152211806805,
+            "P7": 0.33783577323482245,
+            "P4": 0.0,
+            "P11": 0.000723346075007264,
+            "P13": 0.0,
+            "P8": 0.0,
+            "P15": 0.0,
+            "OFF": 0.031033716754491174,
+            "P1": 0.004616894319695383,
+            "P5": 0.38500088167476,
+            "P9": 0.06537346409194603,
+            "P2": 0.029024401731209404,
+            "P10": 0.0,
+            "P14": 0.0
+          }
+        },
+        {
+          "rounds": 714,
+          "confirmed": 2421,
+          "tok_s": 30.08579096590163,
+          "GPU_GB_s": 55.34270627729389,
+          "other_system_GB_s": 2.8859886262625,
+          "GPU_ms_per_token": 31.305132830719003,
+          "mean_GPU_state_time_fractions": {
+            "P12": 0.0,
+            "P6": 0.0,
+            "P3": 3.623802198549968e-05,
+            "P7": 0.23871629068091343,
+            "P4": 0.0,
+            "P11": 0.12630695156423388,
+            "P13": 0.04944355766961454,
+            "P8": 0.0,
+            "P15": 0.0015284373162874493,
+            "OFF": 0.009982892239530453,
+            "P1": 0.001142775832179007,
+            "P5": 0.02722648700761595,
+            "P9": 0.5456163696676395,
+            "P2": 0.0,
+            "P10": 0.0,
+            "P14": 0.0
+          }
+        }
+      ],
+      "similar_state": [
+        {
+          "rounds": 5,
+          "confirmed": 21,
+          "tok_s": 27.955446784247645,
+          "GPU_GB_s": 49.299118740681216,
+          "other_system_GB_s": 3.4159447840669444,
+          "GPU_ms_per_token": 33.18065080037784,
+          "mean_GPU_state_time_fractions": {
+            "P12": 0.0,
+            "P6": 0.0,
+            "P3": 0.007531089705440605,
+            "P7": 0.6438641126470848,
+            "P4": 0.0,
+            "P11": 0.0,
+            "P13": 0.0,
+            "P8": 0.0,
+            "P15": 0.0,
+            "OFF": 0.025118845583327037,
+            "P1": 0.0010758725022574332,
+            "P5": 0.23843035040117805,
+            "P9": 0.08397972916071214,
+            "P2": 0.0,
+            "P10": 0.0,
+            "P14": 0.0
+          }
+        },
+        {
+          "rounds": 5,
+          "confirmed": 21,
+          "tok_s": 28.496272076197315,
+          "GPU_GB_s": 50.555089196567444,
+          "other_system_GB_s": 3.3083783019790953,
+          "GPU_ms_per_token": 32.998458336805925,
+          "mean_GPU_state_time_fractions": {
+            "P12": 0.0,
+            "P6": 0.0,
+            "P3": 0.0,
+            "P7": 0.6277536351740224,
+            "P4": 0.0,
+            "P11": 0.0,
+            "P13": 0.0,
+            "P8": 0.0,
+            "P15": 0.0,
+            "OFF": 0.014645137722622052,
+            "P1": 0.0009899098699697605,
+            "P5": 0.2390087618672928,
+            "P9": 0.1176025553660929,
+            "P2": 0.0,
+            "P10": 0.0,
+            "P14": 0.0
+          }
+        }
+      ],
+      "similar_state_and_other_traffic": [
+        {
+          "rounds": 4,
+          "confirmed": 20,
+          "tok_s": 29.073965137471845,
+          "GPU_GB_s": 48.30105009632892,
+          "other_system_GB_s": 3.101095268770277,
+          "GPU_ms_per_token": 31.867612506903242,
+          "mean_GPU_state_time_fractions": {
+            "P12": 0.0,
+            "P6": 0.0,
+            "P3": 0.00822403495442823,
+            "P7": 0.6499013213831788,
+            "P4": 0.0,
+            "P11": 0.0,
+            "P13": 0.0,
+            "P8": 0.0,
+            "P15": 0.0,
+            "OFF": 0.027386605837028427,
+            "P1": 0.0011292567035708944,
+            "P5": 0.25111403912689234,
+            "P9": 0.062244741994901424,
+            "P2": 0.0,
+            "P10": 0.0,
+            "P14": 0.0
+          }
+        },
+        {
+          "rounds": 4,
+          "confirmed": 20,
+          "tok_s": 29.654911356356457,
+          "GPU_GB_s": 49.58075471513577,
+          "other_system_GB_s": 3.255517274444801,
+          "GPU_ms_per_token": 31.67958125268342,
+          "mean_GPU_state_time_fractions": {
+            "P12": 0.0,
+            "P6": 0.0,
+            "P3": 0.0,
+            "P7": 0.6315741754901412,
+            "P4": 0.0,
+            "P11": 0.0,
+            "P13": 0.0,
+            "P8": 0.0,
+            "P15": 0.0,
+            "OFF": 0.015930802825132345,
+            "P1": 0.0010321327320237466,
+            "P5": 0.25733150282577955,
+            "P9": 0.09413138612692322,
+            "P2": 0.0,
+            "P10": 0.0,
+            "P14": 0.0
+          }
+        }
+      ]
     }
   },
   "total_tool_calls": 297,
