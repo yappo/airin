@@ -1,0 +1,999 @@
+{
+  "base_commit": "ac945b23044c1d5951d487205ad429e402e29f01",
+  "model": "Qwen4-35B-A3B-oQ4e-mtp",
+  "hardware": "M4 Air 32 GiB; Xcode open; mapped all-GPU; 120 decimal GB/s shared",
+  "seed": "14297437102453526376",
+  "transcript_sha256": "8d77c884d27a0c9602ba76a09b50313515977d1a4a34dbf45c94c146cbc3f9af",
+  "real_mixer": {
+    "modes": {
+      "0": {
+        "rounds": 112,
+        "confirmed": 384,
+        "positions": 495,
+        "seconds": 11.148692624963587,
+        "tokens_s": 34.443500499795526,
+        "GPU_ms_per_token": 24.916371309245733,
+        "GPU_GB_s": 61.37709207673212,
+        "system_GB_s": 64.29563775769466,
+        "GPU_GB_per_token": 1.7819644108791,
+        "active_state_percent": 92.60727369392887
+      },
+      "1": {
+        "rounds": 112,
+        "confirmed": 384,
+        "positions": 495,
+        "seconds": 11.30084737497964,
+        "tokens_s": 33.97975277944074,
+        "GPU_ms_per_token": 24.919128906731203,
+        "GPU_GB_s": 60.30519715937192,
+        "system_GB_s": 62.81223425162951,
+        "GPU_GB_per_token": 1.7747391380628068,
+        "active_state_percent": 91.69486475712043
+      }
+    },
+    "runs": [
+      {
+        "tag": "mixer-ac945b2-engine-0110",
+        "health": {
+          "all_samples_have_xcode": true,
+          "maximum_pressure_level": 1,
+          "minimum_OS_free_percent": 18,
+          "max_thermal_state": 0,
+          "swapout_pages": 0,
+          "metal_bytes": 21907947520
+        },
+        "raw_sha256": {
+          "log": "e65bef09549e351232ca5cdd6e74623eb9530b0a77def763b3f759fbf8bc9fc5",
+          "system": "df8fa3c556ef723b7817ff06ac89800643284553519a2bd5b10a285634f84bfa",
+          "counters": "0d7df1dff24b8a1efc837a1240533adf80ccf5348fab4233fca7ae77a37dfe51"
+        }
+      },
+      {
+        "tag": "mixer-ac945b2-engine-1001",
+        "health": {
+          "all_samples_have_xcode": true,
+          "maximum_pressure_level": 1,
+          "minimum_OS_free_percent": 18,
+          "max_thermal_state": 0,
+          "swapout_pages": 0,
+          "metal_bytes": 21907947520
+        },
+        "raw_sha256": {
+          "log": "c819d2933cac0139c338a9fc29535412d3ca39cc6ff2d105f71fe2e63ac52712",
+          "system": "a54fff83f1964b10973b69853ad6f7f7b2961d138ee349b4a0cd1e12ec4581b8",
+          "counters": "7aacf76abfb871a2c305fa6877123b69d0a64ea825c1559c0f09289a4f2fbd93"
+        }
+      }
+    ],
+    "comparable_GPU_and_background_traffic": {
+      "1": {
+        "rounds": 87,
+        "confirmed": 317,
+        "positions": 405,
+        "seconds": 9.110587791656144,
+        "tokens_s": 34.79468144638503,
+        "GPU_ms_per_token": 24.609263144266038,
+        "GPU_GB_s": 60.8939858293185,
+        "system_GB_s": 63.32209143415298,
+        "GPU_GB_per_token": 1.750094649469626,
+        "active_state_percent": 92.40073747539714
+      },
+      "0": {
+        "rounds": 87,
+        "confirmed": 317,
+        "positions": 405,
+        "seconds": 9.077610750013264,
+        "tokens_s": 34.92108317153132,
+        "GPU_ms_per_token": 24.59678114992302,
+        "GPU_GB_s": 61.465527264627994,
+        "system_GB_s": 64.18825638576557,
+        "GPU_GB_per_token": 1.7601265963805062,
+        "active_state_percent": 92.71516142669286
+      }
+    }
+  },
+  "diagnostic": {
+    "modes": {
+      "0": {
+        "rounds": 37,
+        "confirmed": 128,
+        "positions": 162,
+        "seconds": 4.531305375014199,
+        "tokens_s": 28.24793065278654,
+        "GPU_ms_per_token": 31.874029297114248,
+        "GPU_GB_s": 49.387378422903666,
+        "system_GB_s": 52.71858397181965,
+        "GPU_GB_per_token": 1.748353853949716,
+        "active_state_percent": 95.62288188711611
+      },
+      "4": {
+        "rounds": 37,
+        "confirmed": 128,
+        "positions": 162,
+        "seconds": 3.7005600832926575,
+        "tokens_s": 34.5893586697582,
+        "GPU_ms_per_token": 25.53230501462167,
+        "GPU_GB_s": 55.07015343859155,
+        "system_GB_s": 59.119730820077095,
+        "GPU_GB_per_token": 1.592112590591045,
+        "active_state_percent": 95.41243755682235
+      },
+      "8": {
+        "rounds": 37,
+        "confirmed": 128,
+        "positions": 162,
+        "seconds": 3.1973423749150243,
+        "tokens_s": 40.033247926225556,
+        "GPU_ms_per_token": 21.56694238419732,
+        "GPU_GB_s": 48.50986447899893,
+        "system_GB_s": 52.24053670344242,
+        "GPU_GB_per_token": 1.2117394164069406,
+        "active_state_percent": 94.17534042627129
+      },
+      "12": {
+        "rounds": 37,
+        "confirmed": 128,
+        "positions": 162,
+        "seconds": 2.4704024583334103,
+        "tokens_s": 51.81341994225172,
+        "GPU_ms_per_token": 16.560394208681828,
+        "GPU_GB_s": 52.91090996783187,
+        "system_GB_s": 57.45003750044856,
+        "GPU_GB_per_token": 1.0211815785717937,
+        "active_state_percent": 95.13821243255214
+      },
+      "15": {
+        "rounds": 37,
+        "confirmed": 128,
+        "positions": 162,
+        "seconds": 1.4336622083792463,
+        "tokens_s": 89.28184006796404,
+        "GPU_ms_per_token": 8.721797853695534,
+        "GPU_GB_s": 30.924558962847616,
+        "system_GB_s": 35.08319282367053,
+        "GPU_GB_per_token": 0.34637008981117445,
+        "active_state_percent": 93.28722512500019
+      }
+    },
+    "runs": [
+      {
+        "tag": "mixer-ac945b2-ceiling-0-4-8-12-15",
+        "health": {
+          "all_samples_have_xcode": true,
+          "maximum_pressure_level": 1,
+          "minimum_OS_free_percent": 17,
+          "max_thermal_state": 1,
+          "swapout_pages": 0,
+          "metal_bytes": 22208380928
+        },
+        "raw_sha256": {
+          "log": "3d3ca56cd9794841ab0c3c47a4fd8cda116ac7f7eb6f9fcd2dacb6794d83d370",
+          "system": "056a08500d9ba8fed64ee796da3f893b623a78a6b9de521b6fd2877f449b2e6d",
+          "counters": "cef86d9f9c863169f7781a2ae66d22e178f0423758333c159658d4b3ad4f353f"
+        }
+      },
+      {
+        "tag": "mixer-ac945b2-ceiling-12-15-0-4-8",
+        "health": {
+          "all_samples_have_xcode": true,
+          "maximum_pressure_level": 1,
+          "minimum_OS_free_percent": 17,
+          "max_thermal_state": 1,
+          "swapout_pages": 0,
+          "metal_bytes": 22208380928
+        },
+        "raw_sha256": {
+          "log": "abd4f1fbef0325ebbe551c146a1b4e3d0c6ff2a1544083696dc2addcd26333af",
+          "system": "cba609cab1751800de4906c3e735d806985a395b367da7c941c8883394216da7",
+          "counters": "cd6c9b942a790f99a8648e2af2cc295125ad17413321421f27990d21c34c7aa8"
+        }
+      },
+      {
+        "tag": "mixer-ac945b2-ceiling-15-0-4-8-12",
+        "health": {
+          "all_samples_have_xcode": true,
+          "maximum_pressure_level": 1,
+          "minimum_OS_free_percent": 17,
+          "max_thermal_state": 1,
+          "swapout_pages": 0,
+          "metal_bytes": 22208380928
+        },
+        "raw_sha256": {
+          "log": "94ddd92d196daee7a0caf6cb4b8eab686b1e535161d2fe3b4700a77cf1bf9f51",
+          "system": "d476e218b7a98986f2ac140ef9bfa128c2b3272f8d616425ef85687a6bd89267",
+          "counters": "732ec0cf941ed47cbcb296452ac28a582a420f8221cdbb7585404276fe927e82"
+        }
+      },
+      {
+        "tag": "mixer-ac945b2-ceiling-4-8-12-15-0",
+        "health": {
+          "all_samples_have_xcode": true,
+          "maximum_pressure_level": 1,
+          "minimum_OS_free_percent": 17,
+          "max_thermal_state": 1,
+          "swapout_pages": 0,
+          "metal_bytes": 22208380928
+        },
+        "raw_sha256": {
+          "log": "7dd312b929a2dcbe9398e0516bfd8cc10e9fbb7ecc2448dce39cfeae16ae26a2",
+          "system": "7e2fedfa18c2c718fa8dddf81138529339463bd71c6b6291c47180874097c8db",
+          "counters": "48244693bdfaba89b31f09eff9cda75336c37ecaada0d9c7e94c6009ab5e2f2a"
+        }
+      },
+      {
+        "tag": "mixer-ac945b2-ceiling-8-12-15-0-4",
+        "health": {
+          "all_samples_have_xcode": true,
+          "maximum_pressure_level": 1,
+          "minimum_OS_free_percent": 17,
+          "max_thermal_state": 1,
+          "swapout_pages": 0,
+          "metal_bytes": 22208380928
+        },
+        "raw_sha256": {
+          "log": "365f444d750c0d8f385535fae6430ef5b387946f3f5e6780e3cbde05c47a7f8e",
+          "system": "cac2d8b76f88596a3d15ca0009c9c5160dce0ba735953c6dd1971cf35bf261f3",
+          "counters": "d3a3d8d0239e60ab96d1ffb18b7d6a80852a095473e36c91e52a72f50a0b3e41"
+        }
+      }
+    ],
+    "stored_bytes": 300430592,
+    "mask": {
+      "1": "30 recurrent blocks, QKV/Z/output projections",
+      "2": "full vocabulary projection",
+      "4": "81 target residual mixers including gate",
+      "8": "40 target mixture-of-experts blocks including selected ids"
+    },
+    "method": "Capture all four families using the unmodified computations, then change which sets are restored every four verification rounds. Five cyclic schedules visit the same 37 rounds once per mode. Native draft and canonical target sampling remain live. Record and check scores for every vocabulary entry at every round end. Replay requires the exact same trace and gives a diagnostic timing only.",
+    "modeled_reduction_to_reach_20ms": {
+      "4": null,
+      "8": null,
+      "12": 23.001779717905873,
+      "15": 2.750190209082456
+    }
+  },
+  "distinct_prefixes": {
+    "expert_gate_up": {
+      "samples": 60,
+      "bits": 4,
+      "rows": 8192,
+      "distinct_prefix_fraction_by_digit": [
+        0.001953125,
+        0.031146240234375,
+        0.31935221354166665,
+        0.8362813313802083,
+        0.9824361165364583,
+        0.998468017578125,
+        0.9998291015625,
+        0.9999796549479166
+      ],
+      "maximum_fraction_of_eight_FMAs_saved_by_exact_prefix_sharing": 0.35381927490234377,
+      "most_common_256_prefix4_coverage": 0.09419148763020833
+    },
+    "expert_down": {
+      "samples": 60,
+      "bits": 4,
+      "rows": 2048,
+      "distinct_prefix_fraction_by_digit": [
+        0.0078125,
+        0.1181884765625,
+        0.6416097005208333,
+        0.9524576822916667,
+        0.9958333333333333,
+        0.9997233072916667,
+        0.9999674479166667,
+        0.9999918619791667
+      ],
+      "maximum_fraction_of_eight_FMAs_saved_by_exact_prefix_sharing": 0.28555196126302074,
+      "most_common_256_prefix4_coverage": 0.17254231770833334
+    },
+    "mix_down": {
+      "samples": 60,
+      "bits": 8,
+      "rows": 256,
+      "distinct_prefix_fraction_by_digit": [
+        0.5386067708333333,
+        0.9954427083333334,
+        0.9999348958333333,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "maximum_fraction_of_eight_FMAs_saved_by_exact_prefix_sharing": 0.05825195312499998,
+      "most_common_256_prefix4_coverage": null
+    },
+    "mix_up": {
+      "samples": 60,
+      "bits": 8,
+      "rows": 8192,
+      "distinct_prefix_fraction_by_digit": [
+        0.030796305338541666,
+        0.84779052734375,
+        0.99837646484375,
+        0.9999755859375,
+        0.9999979654947917,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "maximum_fraction_of_eight_FMAs_saved_by_exact_prefix_sharing": 0.1403828938802083,
+      "most_common_256_prefix4_coverage": null
+    },
+    "rec_qkv": {
+      "samples": 24,
+      "bits": 8,
+      "rows": 8192,
+      "distinct_prefix_fraction_by_digit": [
+        0.031178792317708332,
+        0.8756663004557291,
+        0.9989827473958334,
+        0.9999847412109375,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "maximum_fraction_of_eight_FMAs_saved_by_exact_prefix_sharing": 0.13677342732747388,
+      "most_common_256_prefix4_coverage": null
+    },
+    "rec_out": {
+      "samples": 24,
+      "bits": 8,
+      "rows": 2048,
+      "distinct_prefix_fraction_by_digit": [
+        0.11806233723958333,
+        0.9679361979166666,
+        0.9997762044270834,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "maximum_fraction_of_eight_FMAs_saved_by_exact_prefix_sharing": 0.11427815755208326,
+      "most_common_256_prefix4_coverage": null
+    }
+  },
+  "integer_identity": {
+    "pairs_checked": 17203,
+    "coefficient_pairs_each": 256,
+    "exact_matches": 4403968
+  },
+  "name_passages": {
+    "first_code": {
+      "modes": {
+        "0": {
+          "rounds": 224,
+          "confirmed": 768,
+          "positions": 990,
+          "seconds": 27.404316958563868,
+          "tokens_s": 28.02478168535412,
+          "GPU_ms_per_token": 32.23256836103398,
+          "GPU_GB_s": 50.063607327507064,
+          "system_GB_s": 52.77093722732119,
+          "GPU_GB_per_token": 1.7864049001199014,
+          "active_state_percent": 95.49032705295922
+        },
+        "1": {
+          "rounds": 228,
+          "confirmed": 768,
+          "positions": 998,
+          "seconds": 27.78611712460406,
+          "tokens_s": 27.639702105766734,
+          "GPU_ms_per_token": 34.061608018608545,
+          "GPU_GB_s": 49.62360743980794,
+          "system_GB_s": 52.46591902566125,
+          "GPU_GB_per_token": 1.7953741776925483,
+          "active_state_percent": 98.51791087590193
+        }
+      },
+      "runs": [
+        {
+          "tag": "name-passage-ac945b2-10a",
+          "health": {
+            "all_samples_have_xcode": true,
+            "maximum_pressure_level": 1,
+            "minimum_OS_free_percent": 18,
+            "max_thermal_state": 1,
+            "swapout_pages": 0,
+            "metal_bytes": 21907947520
+          },
+          "raw_sha256": {
+            "log": "724ea7646ed8ad02390e615b9283bbd7c3fe26391642e864b7b9040f3e70cc42",
+            "system": "01ab6d900cb2684cab7f5561fa63b754cc5cfbe2b6318094f97cec935ed75d85",
+            "counters": "91d98074bbe8be3b1f6b77d99fa8546e6f0cfef0d8eec08a027bf1350c65c04c"
+          }
+        },
+        {
+          "tag": "name-passage-ac945b2-10b",
+          "health": {
+            "all_samples_have_xcode": true,
+            "maximum_pressure_level": 1,
+            "minimum_OS_free_percent": 18,
+            "max_thermal_state": 1,
+            "swapout_pages": 0,
+            "metal_bytes": 21907947520
+          },
+          "raw_sha256": {
+            "log": "b21142a454208ab5f02aece31c6022305dc37603b55b5105c921b3699532aa2d",
+            "system": "c230cd52b2f1f4e3edd5ee19b3b42e1069ef552194c128989ed3e66a88c26c1b",
+            "counters": "2cc2ffd2b835cd9fa2e7100e994c8d646ea3e6a72f6cc885c8455b7890a207e0"
+          }
+        },
+        {
+          "tag": "name-passage-ac945b2-11a",
+          "health": {
+            "all_samples_have_xcode": true,
+            "maximum_pressure_level": 1,
+            "minimum_OS_free_percent": 18,
+            "max_thermal_state": 1,
+            "swapout_pages": 0,
+            "metal_bytes": 21907947520
+          },
+          "raw_sha256": {
+            "log": "53337ee31573fc2142be775601ad7a85c2079f5aa2af3fa8b3c1a0ed47032763",
+            "system": "fdbd8a81b5b7ef29edec0108babd68b6abc8563311168c2cfd9d594ffdde0b7c",
+            "counters": "40395285b8e7a42902f11a9c0e0bc083041fe16009b9b352c70cec1d63f8676b"
+          }
+        },
+        {
+          "tag": "name-passage-ac945b2-11b",
+          "health": {
+            "all_samples_have_xcode": true,
+            "maximum_pressure_level": 1,
+            "minimum_OS_free_percent": 18,
+            "max_thermal_state": 1,
+            "swapout_pages": 0,
+            "metal_bytes": 21907947520
+          },
+          "raw_sha256": {
+            "log": "bd9c2634c3692f65d9387bb9720ddcebb5c17519c7bd193d50874ea99ac0336b",
+            "system": "9cf283c48cf1aa8141fa275919f416c0881f17db280d9895aa1656a77d23d998",
+            "counters": "7c7acb5624899da43f06493e2bc3844422db22dd75c151ab7b7377a7fde5053e"
+          }
+        }
+      ],
+      "per_launch": [
+        {
+          "tag": "name-passage-ac945b2-10a",
+          "offers": 3,
+          "proposed": 0,
+          "accepted": 0,
+          "rounds": 112,
+          "confirmed": 384,
+          "positions": 495,
+          "seconds": 14.283496541873319,
+          "tokens_s": 26.884173554722434,
+          "GPU_ms_per_token": 31.721538738262705,
+          "GPU_GB_s": 48.34784857543118,
+          "system_GB_s": 51.277185747532634,
+          "GPU_GB_per_token": 1.7983758539952763,
+          "active_state_percent": 91.58213824560352
+        },
+        {
+          "tag": "name-passage-ac945b2-10b",
+          "offers": 3,
+          "proposed": 0,
+          "accepted": 0,
+          "rounds": 112,
+          "confirmed": 384,
+          "positions": 495,
+          "seconds": 13.120820416690549,
+          "tokens_s": 29.26646259951296,
+          "GPU_ms_per_token": 32.74359798380525,
+          "GPU_GB_s": 51.93140472307158,
+          "system_GB_s": 54.397054605533086,
+          "GPU_GB_per_token": 1.7744339462445249,
+          "active_state_percent": 99.74483245292969
+        },
+        {
+          "tag": "name-passage-ac945b2-11a",
+          "offers": 3,
+          "proposed": 21,
+          "accepted": 2,
+          "rounds": 114,
+          "confirmed": 384,
+          "positions": 499,
+          "seconds": 13.897434583166614,
+          "tokens_s": 27.63099892300434,
+          "GPU_ms_per_token": 33.37738921413802,
+          "GPU_GB_s": 49.74612335906938,
+          "system_GB_s": 52.74799271526903,
+          "GPU_GB_per_token": 1.8003736852833419,
+          "active_state_percent": 97.24355444592084
+        },
+        {
+          "tag": "name-passage-ac945b2-11b",
+          "offers": 3,
+          "proposed": 21,
+          "accepted": 2,
+          "rounds": 114,
+          "confirmed": 384,
+          "positions": 499,
+          "seconds": 13.888682541437447,
+          "tokens_s": 27.648410772895158,
+          "GPU_ms_per_token": 34.745826823079064,
+          "GPU_GB_s": 49.501014316359985,
+          "system_GB_s": 52.18366758552213,
+          "GPU_GB_per_token": 1.7903746701017553,
+          "active_state_percent": 99.79307034970083
+        }
+      ],
+      "bitwise_equal_full_vocabulary_at_shared_round_endpoints": 112
+    },
+    "last_reply": {
+      "modes": {
+        "0": {
+          "rounds": 142,
+          "confirmed": 384,
+          "positions": 534,
+          "seconds": 16.91654366668081,
+          "tokens_s": 22.6996724370082,
+          "GPU_ms_per_token": 42.38623947465688,
+          "GPU_GB_s": 44.09763219593186,
+          "system_GB_s": 46.95330726089464,
+          "GPU_GB_per_token": 1.9426550016659136,
+          "active_state_percent": 99.57032433971372
+        },
+        "1": {
+          "rounds": 142,
+          "confirmed": 384,
+          "positions": 533,
+          "seconds": 17.2467162082321,
+          "tokens_s": 22.265108056727424,
+          "GPU_ms_per_token": 39.573195855837184,
+          "GPU_GB_s": 43.04258141528388,
+          "system_GB_s": 45.782493869877854,
+          "GPU_GB_per_token": 1.933185381612308,
+          "active_state_percent": 92.31881950414893
+        }
+      },
+      "runs": [
+        {
+          "tag": "name-passage-ac945b2-00a",
+          "health": {
+            "all_samples_have_xcode": true,
+            "maximum_pressure_level": 1,
+            "minimum_OS_free_percent": 18,
+            "max_thermal_state": 1,
+            "swapout_pages": 0,
+            "metal_bytes": 21908127744
+          },
+          "raw_sha256": {
+            "log": "40e96b674cb6b1004f1f4bc306636f9832418e6076526644f528f10072cf8bee",
+            "system": "22456f5c94ddb5e5411266060680d0458429b6c1382c991b438839c303bbd578",
+            "counters": "e1ade3d109ff042e296ea997337e1a22fb48f6c7e8f3d04bfe0e5cc8811508fd"
+          }
+        },
+        {
+          "tag": "name-passage-ac945b2-01a",
+          "health": {
+            "all_samples_have_xcode": true,
+            "maximum_pressure_level": 1,
+            "minimum_OS_free_percent": 18,
+            "max_thermal_state": 1,
+            "swapout_pages": 0,
+            "metal_bytes": 21908127744
+          },
+          "raw_sha256": {
+            "log": "fb6510bcbca0ac79d42b810aef098b8c29340c08d33061a0447598259f761522",
+            "system": "824da15617704556b98d043fd89dbe388e535e94557d9416ff193978a15b38ba",
+            "counters": "67a111bf068b7e67c00919740318067059e5eaa56d5982ec3e2a1acd136b821c"
+          }
+        }
+      ],
+      "per_launch": [
+        {
+          "tag": "name-passage-ac945b2-00a",
+          "offers": 1,
+          "proposed": 0,
+          "accepted": 0,
+          "rounds": 142,
+          "confirmed": 384,
+          "positions": 534,
+          "seconds": 16.91654366668081,
+          "tokens_s": 22.6996724370082,
+          "GPU_ms_per_token": 42.38623947465688,
+          "GPU_GB_s": 44.09763219593186,
+          "system_GB_s": 46.95330726089464,
+          "GPU_GB_per_token": 1.9426550016659136,
+          "active_state_percent": 99.57032433971372
+        },
+        {
+          "tag": "name-passage-ac945b2-01a",
+          "offers": 1,
+          "proposed": 7,
+          "accepted": 2,
+          "rounds": 142,
+          "confirmed": 384,
+          "positions": 533,
+          "seconds": 17.2467162082321,
+          "tokens_s": 22.265108056727424,
+          "GPU_ms_per_token": 39.573195855837184,
+          "GPU_GB_s": 43.04258141528388,
+          "system_GB_s": 45.782493869877854,
+          "GPU_GB_per_token": 1.933185381612308,
+          "active_state_percent": 92.31881950414893
+        }
+      ],
+      "bitwise_equal_full_vocabulary_at_shared_round_endpoints": 141
+    }
+  },
+  "integer_pair_kernels": [
+    {
+      "stage": "routed-down",
+      "width": 3,
+      "mode": 0,
+      "median_GPU_ms": 0.13013044924536432,
+      "packed_fraction": 0.7459309895833334,
+      "output_values_bitwise_checked_per_window": 49152,
+      "measured_windows": 6
+    },
+    {
+      "stage": "routed-down",
+      "width": 3,
+      "mode": 1,
+      "median_GPU_ms": 0.3027816901820769,
+      "packed_fraction": 0.7459309895833334,
+      "output_values_bitwise_checked_per_window": 49152,
+      "measured_windows": 6
+    },
+    {
+      "stage": "routed-down",
+      "width": 8,
+      "mode": 0,
+      "median_GPU_ms": 0.3359497861730723,
+      "packed_fraction": 0.75262451171875,
+      "output_values_bitwise_checked_per_window": 131072,
+      "measured_windows": 6
+    },
+    {
+      "stage": "routed-down",
+      "width": 8,
+      "mode": 1,
+      "median_GPU_ms": 0.7718708554704634,
+      "packed_fraction": 0.75262451171875,
+      "output_values_bitwise_checked_per_window": 131072,
+      "measured_windows": 6
+    },
+    {
+      "stage": "routed-gate-and-up",
+      "width": 3,
+      "mode": 0,
+      "median_GPU_ms": 0.25298050552163365,
+      "packed_fraction": 0.5852864583333334,
+      "output_values_bitwise_checked_per_window": 12288,
+      "measured_windows": 6
+    },
+    {
+      "stage": "routed-gate-and-up",
+      "width": 3,
+      "mode": 1,
+      "median_GPU_ms": 0.64344406879685,
+      "packed_fraction": 0.5852864583333334,
+      "output_values_bitwise_checked_per_window": 12288,
+      "measured_windows": 6
+    },
+    {
+      "stage": "routed-gate-and-up",
+      "width": 8,
+      "mode": 0,
+      "median_GPU_ms": 1.2247751059196674,
+      "packed_fraction": 0.6405029296875,
+      "output_values_bitwise_checked_per_window": 32768,
+      "measured_windows": 6
+    },
+    {
+      "stage": "routed-gate-and-up",
+      "width": 8,
+      "mode": 1,
+      "median_GPU_ms": 3.0529105900280196,
+      "packed_fraction": 0.6405029296875,
+      "output_values_bitwise_checked_per_window": 32768,
+      "measured_windows": 6
+    }
+  ],
+  "kernel_fixture_sha256": {
+    "routed-gate-and-up.expected": "ae0a72c9aaff0e183bd154f2499820bc622fa7eabc72fa07c0753db48eb996b3",
+    "routed-down.ids": "ba2ff794fd8e23cee1275c2317759b4bfe60634c90342a70f45f97e62fc97ada",
+    "routed-down.order": "97f272e83ffdf738ea98c79645f71df25eb293359e6faae1800512d30aa3c4ba",
+    "routed-gate-and-up.ids": "ba2ff794fd8e23cee1275c2317759b4bfe60634c90342a70f45f97e62fc97ada",
+    "manifest.json": "edf84fb68d913449a902f803c4d818e3cd1fa46c9fb1ad12873bac06d860267e",
+    "routed-gate-and-up.input": "6795fd9d655d5de4464a3c612d886935d0b7a84d46ff811b78f4f11b57dfb77e",
+    "routed-down.expected": "a404e5c9fee58b1fe282675ed171c56580a0b08ff7c6c4a022435088d7481154",
+    "routed-down.input": "ae0a72c9aaff0e183bd154f2499820bc622fa7eabc72fa07c0753db48eb996b3",
+    "routed-gate-and-up.order": "97f272e83ffdf738ea98c79645f71df25eb293359e6faae1800512d30aa3c4ba"
+  },
+  "kernel_raw_sha256": {
+    "log": "9e3a4329fd9ce0d3db64ef7dbe098d5a135ad8521ac561108b9086b6fc7a36fa",
+    "system": "9a50a5896977e071a1b8f9c77f58c4cef7f3c6e02a4051b2658c5441606fea01",
+    "counters": "795ec3e42c49e37191dc91f90a2e77800a27b059a3ce4253b1922dc63f6947ad"
+  },
+  "research_commit": "ded1bc02c7f6b0ddc6b04b82e23b10d89b6dcd09",
+  "read_through": {
+    "separate": {
+      "modes": {
+        "0": {
+          "rounds": 37,
+          "confirmed": 128,
+          "positions": 162,
+          "seconds": 3.6706312917522155,
+          "tokens_s": 34.871385826087106,
+          "GPU_ms_per_token": 25.227034829413242,
+          "GPU_GB_s": 60.808946221631814,
+          "system_GB_s": 65.07208166468456,
+          "GPU_GB_per_token": 1.7438064126531203,
+          "active_state_percent": 92.88210583056522
+        },
+        "15": {
+          "rounds": 37,
+          "confirmed": 128,
+          "positions": 162,
+          "seconds": 1.208333000075072,
+          "tokens_s": 105.93106369853967,
+          "GPU_ms_per_token": 6.8285263666894025,
+          "GPU_GB_s": 37.02189118064073,
+          "system_GB_s": 42.037348261603036,
+          "GPU_GB_per_token": 0.34949041280278487,
+          "active_state_percent": 86.44752124951309
+        },
+        "31": {
+          "rounds": 37,
+          "confirmed": 128,
+          "positions": 162,
+          "seconds": 3.1946158332866617,
+          "tokens_s": 40.067415514031296,
+          "GPU_ms_per_token": 21.15714713545458,
+          "GPU_GB_s": 65.41441243042667,
+          "system_GB_s": 69.10666373175893,
+          "GPU_GB_per_token": 1.6326087318389442,
+          "active_state_percent": 90.64284854961716
+        }
+      },
+      "runs": [
+        {
+          "tag": "mixer-ac945b2-traffic-0-15-31-b",
+          "health": {
+            "all_samples_have_xcode": true,
+            "maximum_pressure_level": 1,
+            "minimum_OS_free_percent": 17,
+            "max_thermal_state": 0,
+            "swapout_pages": 0,
+            "metal_bytes": 22208724992
+          },
+          "raw_sha256": {
+            "log": "475463ef8ca62484bbab604e7cefaefff2a637af1d6c38ebcc83dee21f9d6ae2",
+            "system": "a944988b714abc4094052381445a717dbb045e8e1f26f6d3c0c85fedf91e0c94",
+            "counters": "f778683c2ff33816a992876730c2e2420b6409f720805faddac5db9664cd023a"
+          }
+        },
+        {
+          "tag": "mixer-ac945b2-traffic-15-31-0-b",
+          "health": {
+            "all_samples_have_xcode": true,
+            "maximum_pressure_level": 1,
+            "minimum_OS_free_percent": 17,
+            "max_thermal_state": 0,
+            "swapout_pages": 0,
+            "metal_bytes": 22208724992
+          },
+          "raw_sha256": {
+            "log": "c4876ebf489eb4779c46e1a48d5bf652898071362137604e6faffc61d5ee50a4",
+            "system": "3adf374ad2a4c07882299713a9999b1acea0817c2c13ad88c19c38540a5792ad",
+            "counters": "75d5b6c917320462d8e90592fe62f20bcb52e43123c561cdc995599b14939504"
+          }
+        },
+        {
+          "tag": "mixer-ac945b2-traffic-31-0-15-b",
+          "health": {
+            "all_samples_have_xcode": true,
+            "maximum_pressure_level": 1,
+            "minimum_OS_free_percent": 17,
+            "max_thermal_state": 1,
+            "swapout_pages": 0,
+            "metal_bytes": 22208724992
+          },
+          "raw_sha256": {
+            "log": "e8c204508ae522a0e4f4eac8d5b305d0c1b0c2b38e2d0f2413b401f6c7836e2c",
+            "system": "22cf15f077c36549b952b7119ee7b8cc5ef67ddcb7ede55ea155c4db75337619",
+            "counters": "6ec082b75c1eb723528c0dd16300c85fd4e0136ae140d5d1afe0ab9fb3fcaace"
+          }
+        }
+      ],
+      "logical_bytes_by_scan_mode": {
+        "31": 166816588800
+      },
+      "scanned_weight_GB_per_confirmed_token": 1.3032546,
+      "method": "In mode 31, one checksum dispatch per matrix reads weight, scale and bias buffers, once per distinct selected plane per target batch. Mode 63 precomputes every indirect vector span from the recorded routing and issues a single checksum dispatch per target batch. Each scanner replaces the arithmetic of the selected four groups with the same recorded authentic outputs. Metadata setup, alignment, cache behavior and other real operators affect wall time. No real generator knows the future routes. Raw DRAM counters include all GPU clients and actual transfers. Reading logical tensors is distinct from a required number of DRAM bytes."
+    },
+    "joint": {
+      "modes": {
+        "0": {
+          "rounds": 37,
+          "confirmed": 128,
+          "positions": 162,
+          "seconds": 3.5901162499794737,
+          "tokens_s": 35.65344158444224,
+          "GPU_ms_per_token": 25.92443912658382,
+          "GPU_GB_s": 62.5610584136755,
+          "system_GB_s": 66.00662523588832,
+          "GPU_GB_per_token": 1.7546990033347771,
+          "active_state_percent": 97.32978400141373
+        },
+        "15": {
+          "rounds": 37,
+          "confirmed": 128,
+          "positions": 162,
+          "seconds": 1.208448750025127,
+          "tokens_s": 105.92091720674006,
+          "GPU_ms_per_token": 7.2964674482136616,
+          "GPU_GB_s": 37.33732067286068,
+          "system_GB_s": 41.95751809379511,
+          "GPU_GB_per_token": 0.3525018632531705,
+          "active_state_percent": 90.35675615799457
+        },
+        "31": {
+          "rounds": 37,
+          "confirmed": 128,
+          "positions": 162,
+          "seconds": 3.0811966666951776,
+          "tokens_s": 41.54230120509962,
+          "GPU_ms_per_token": 21.449119790531768,
+          "GPU_GB_s": 67.19274081645719,
+          "system_GB_s": 70.60957542897788,
+          "GPU_GB_per_token": 1.617453508045163,
+          "active_state_percent": 94.53554967905637
+        },
+        "63": {
+          "rounds": 37,
+          "confirmed": 128,
+          "positions": 162,
+          "seconds": 2.8238639166520443,
+          "tokens_s": 45.32796330772059,
+          "GPU_ms_per_token": 19.744994791381032,
+          "GPU_GB_s": 73.67726753615256,
+          "system_GB_s": 77.56083132113837,
+          "GPU_GB_per_token": 1.6254263849442208,
+          "active_state_percent": 95.10446876680406
+        }
+      },
+      "runs": [
+        {
+          "tag": "mixer-ac945b2-gather-0-15-31-63",
+          "health": {
+            "all_samples_have_xcode": true,
+            "maximum_pressure_level": 1,
+            "minimum_OS_free_percent": 17,
+            "max_thermal_state": 0,
+            "swapout_pages": 0,
+            "metal_bytes": 22217228288
+          },
+          "raw_sha256": {
+            "log": "a0d28825fe0753837f32964be86c910c38c72222f4b25f1000b3593592460f94",
+            "system": "b1f32a2ffd7cad89d61c1087c129355f2ccf54a5e3f831caa7d09fc98f99dbd3",
+            "counters": "d6f8f21d7517c73c4baafc1899b92d47915b01eabe1e3d77f633c0d8511d70f7"
+          }
+        },
+        {
+          "tag": "mixer-ac945b2-gather-15-31-63-0",
+          "health": {
+            "all_samples_have_xcode": true,
+            "maximum_pressure_level": 1,
+            "minimum_OS_free_percent": 17,
+            "max_thermal_state": 1,
+            "swapout_pages": 0,
+            "metal_bytes": 22217228288
+          },
+          "raw_sha256": {
+            "log": "23558e430039141a4a5d3289be092ea0a5ed7bd86b0a9bd0cacb30ac3a3d469b",
+            "system": "3f31c073ce75fba0738f6ef96e3ac8a5209201567e937f9cdd3be153dfc3db69",
+            "counters": "05c5df613647f6f561603d9ec816d2381dc547d813dd374ea8eef96c8cb38d3b"
+          }
+        },
+        {
+          "tag": "mixer-ac945b2-gather-31-63-0-15",
+          "health": {
+            "all_samples_have_xcode": true,
+            "maximum_pressure_level": 1,
+            "minimum_OS_free_percent": 16,
+            "max_thermal_state": 1,
+            "swapout_pages": 0,
+            "metal_bytes": 22217228288
+          },
+          "raw_sha256": {
+            "log": "f308bd21cfd6020b6d611e6a6ac831387718711295a74950d1220bf1e957c9a7",
+            "system": "424f28eb2bb5daa0194bcb345ed421e72afd268938ccf5afea2a2ee42104c05a",
+            "counters": "1226d436c2b27931d510586ad38b74721c8d7c12fce67623b3a2a88f03520b09"
+          }
+        },
+        {
+          "tag": "mixer-ac945b2-gather-63-0-15-31",
+          "health": {
+            "all_samples_have_xcode": true,
+            "maximum_pressure_level": 1,
+            "minimum_OS_free_percent": 17,
+            "max_thermal_state": 1,
+            "swapout_pages": 0,
+            "metal_bytes": 22217228288
+          },
+          "raw_sha256": {
+            "log": "980fbcfd1a04da87125f8d16ce46b3abdfc8ded4178dd13a49ee27bd31fbf235",
+            "system": "373056d4fc228e023ddd48124c5e2a1855b0df2d33d93cddea335d60701aa366",
+            "counters": "fd2931bb73f32f960fd3b01465d76dcfd4df0118e9e8508c4585a29ef7474936"
+          }
+        }
+      ],
+      "logical_bytes_by_scan_mode": {
+        "31": 166816588800,
+        "63": 166816588800
+      },
+      "scanned_weight_GB_per_confirmed_token": 1.3032546,
+      "method": "In mode 31, one checksum dispatch per matrix reads weight, scale and bias buffers, once per distinct selected plane per target batch. Mode 63 precomputes every indirect vector span from the recorded routing and issues a single checksum dispatch per target batch. Each scanner replaces the arithmetic of the selected four groups with the same recorded authentic outputs. Metadata setup, alignment, cache behavior and other real operators affect wall time. No real generator knows the future routes. Raw DRAM counters include all GPU clients and actual transfers. Reading logical tensors is distinct from a required number of DRAM bytes."
+    },
+    "independent_tensor_and_route_audit": {
+      "captured_bytes": 300430592,
+      "logical_weight_bytes": {
+        "mixers": 19349487616,
+        "recurrent": 56686018560,
+        "experts": 68881245184,
+        "vocabulary": 21899837440
+      },
+      "total_logical_weight_bytes": 166816588800,
+      "capture_rows_sha256": "e90cca22f8d73ab4b96c972c8859bd3935f76cc0b1adcce8e096dcd621f5db79",
+      "capture_schedule_sha256": "8f1b4e9b0556b8777edd5db053619ef17723bcac6476e835ffc14b66507173a3"
+    },
+    "failed_preliminary_run": "The first separate-scan launch looked up hc_norm without its .weight suffix. No measurement completed. The corrected lookup and the independent checksum test preceded all included scan launches.",
+    "accepted_route_weight_volume": {
+      "confirmed": 128,
+      "observed_target_batches": 53,
+      "observed_evaluated_positions": 162,
+      "observed_logical_weight_GB_per_confirmed": 1.3032546,
+      "shared_bytes_per_target_batch": {
+        "mixers": 365084672,
+        "recurrent": 1069547520,
+        "shared_experts_and_router": 171791360,
+        "vocabulary": 413204480
+      },
+      "perfect_prefix_width_GB_per_confirmed": {
+        "1": {
+          "shared_and_dense": 2.019628032,
+          "selected_experts": 0.56623104,
+          "total": 2.585859072
+        },
+        "2": {
+          "shared_and_dense": 1.009814016,
+          "selected_experts": 0.432884736,
+          "total": 1.442698752
+        },
+        "3": {
+          "shared_and_dense": 0.678468792,
+          "selected_experts": 0.375363072,
+          "total": 1.053831864
+        },
+        "4": {
+          "shared_and_dense": 0.504907008,
+          "selected_experts": 0.331209216,
+          "total": 0.836116224
+        },
+        "6": {
+          "shared_and_dense": 0.347123568,
+          "selected_experts": 0.287221248,
+          "total": 0.634344816
+        },
+        "8": {
+          "shared_and_dense": 0.252453504,
+          "selected_experts": 0.249716736,
+          "total": 0.50217024
+        },
+        "16": {
+          "shared_and_dense": 0.126226752,
+          "selected_experts": 0.183955968,
+          "total": 0.31018272
+        }
+      },
+      "method": "Select only the accepted positions in each real verification window, retaining all forty layers of recorded top-eight routes. Repartition these 128 confirmed tokens as if every candidate were known before evaluation. Charge each of the four groups of static weights once per batch and each distinct expert once per layer per batch. Widths 3 and 6 have a final partial batch. No timings are modeled. Excludes the ten attention blocks, live state, drafts, model input preparation and all transfers except the four investigated families."
+    }
+  }
+}
