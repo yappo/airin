@@ -767,5 +767,81 @@
     "javascript": "Initial Node syntax check could not read Homebrew OpenSSL configuration. Aborted the prior run; only the corrected rerun counts.",
     "swift": "Invoking a multi-call tool under the resolved name swift-driver lost the swiftc compiler mode. Aborted the prior run; only the corrected rerun counts."
   },
-  "validation": "4 CLI projects each passed 25 hidden oracle inputs; an additional independent recompile or interpretation of the final source passed 100/100. Desktop Python library project wrote its module and tests, repaired two wrong test expectations for adjacent intervals, passed 22 unittest cases and 25 external checks. All test inputs for each CLI language use the same seeded cases."
+  "validation": "4 CLI projects each passed 25 hidden oracle inputs; an additional independent recompile or interpretation of the final source passed 100/100. Desktop Python library project wrote its module and tests, repaired two wrong test expectations for adjacent intervals, passed 22 unittest cases and 25 external checks. All test inputs for each CLI language use the same seeded cases.",
+  "signed_desktop_after_runner_fixes": {
+    "language": "python",
+    "seconds_including_load_and_tools": 231.69388583399999,
+    "exit_code": 0,
+    "request": "空のディレクトリからPython 3でコマンドラインプログラムをmain.pyに新規実装してください。標準入力には空白で区切られた整数が0個以上あります。値の範囲は−100万から100万です。重複を無視するとき、1ずつ連続する値の最長の列の長さを整数一つで出力してください。入力順は任意で、空なら0です。依存パッケージは不要です。実際にビルドまたは構文チェックし、実行して結果を確かめ、最後に手順と結果を日本語で説明してください。",
+    "completed": true,
+    "source_sha256": "dd7ea94bdb7fef4eff8d7300a69daa801d91213ba8efac883618ec5c3d43c55f",
+    "decode": {
+      "reasoning": {
+        "tokens": 378,
+        "seconds": 19.471350208332296,
+        "tps": 19.413137556236034
+      },
+      "boundary": {
+        "tokens": 60,
+        "seconds": 2.029401458305074,
+        "tps": 29.565367539506507
+      },
+      "tool": {
+        "tokens": 597,
+        "seconds": 23.35543558304198,
+        "tps": 25.56150142767932
+      },
+      "source": {
+        "tokens": 485,
+        "seconds": 21.72934454175993,
+        "tps": 22.320047393418445
+      },
+      "answer": {
+        "tokens": 1216,
+        "seconds": 69.2906738333404,
+        "tps": 17.54925926863913
+      },
+      "all": {
+        "tokens": 2736,
+        "seconds": 135.8762056247797,
+        "tps": 20.135975886428763
+      },
+      "later_wall_half": {
+        "tokens": 1299,
+        "seconds": 69.82786012481665,
+        "tps": 18.60288998800836
+      }
+    },
+    "metal_GiB": 20.403518676757812,
+    "GPU_GB_per_second": 36.65399816815763,
+    "GPU_GB_per_confirmed_token": 1.820323900609241,
+    "host": {
+      "min_headroom_percent": 17,
+      "xcode_min": 1,
+      "pressure": [
+        1
+      ],
+      "swapout_pages": 0
+    },
+    "hidden_passes": 25,
+    "tests_passed": 38,
+    "skipped_tests": [
+      "stagedLongContextCapacity",
+      "genuineCodeRetrieval",
+      "growingRealContext",
+      "compareExpertWeightExecution"
+    ],
+    "checked_model_files": 22,
+    "source_commit": "1430982",
+    "sha256": {
+      "app": "f9bd3dec8ca86f687f83ec27141d03bc852e5435f7fdeb6c45a18ba206e308a0",
+      "metallib": "ee00c00e3c0556b3688dc046c864f32dadba81d50033147dfa7a7ae2cdc11311",
+      "cli": "7205c11b42cb0f9ade3ed0bf89130366147c8136a505611f37c43721f7e5528c",
+      "metrics": "0e7672595ddae8d2d5c6cb871d0d30dfab7df15e62a22aacc8cdf63f2fea0875",
+      "release_test_log": "abec2ed6558073c225dde77d8bb10a21c91cbf0403e2fa8455fe22aefd21a680"
+    },
+    "raw_report": ".runs/general-c383282/final-app-v3/python.json",
+    "signing": "ad hoc, codesign --verify --deep --strict exit 0",
+    "physical_context": "The 32-minute resident run used engine cf1828f. This entry is a separate cold launch with the later tool fixes."
+  }
 }
