@@ -1278,5 +1278,377 @@
     }
   },
   "related_work": "https://proceedings.mlr.press/v235/fu24a.html",
-  "interpretation": "Pending target samples from invalid candidate paths are only predictions. In these four 256-token continuations none of the previous-target proposals was accepted in its contiguous prefix. Multiple offers of the same position across rounds count separately. Per-segment hindsight is an estimate at the observed machine states, not a generative measurement."
+  "interpretation": "Pending target samples from invalid candidate paths are only predictions. In these four 256-token continuations none of the previous-target proposals was accepted in its contiguous prefix. Multiple offers of the same position across rounds count separately. Per-segment hindsight is an estimate at the observed machine states, not a generative measurement.",
+  "empirical_partition": {
+    "engine": "d89b9ad",
+    "method": "Alternate normal block partitioning (3 then the remaining positions) and an empirical cost-minimizing partition every four verification rounds, reversing the order in a second launch. Proposals are created by the same bundled MTP and history method for both modes. Costs and acceptance probabilities fitted only to an extensions task, then frozen for all real comparisons. Check every final output against the untouched transcript. Paired comparison joins corresponding starting positions where proposed lengths and confirmed lengths match. Output rates measured during real independent generation, not supplied proposals.",
+    "training_and_estimates": {
+      "note": "Fit per-width (1 through 5) target+commit GPU costs by robust regression and conditional acceptance by draft source and total proposed width on one prior, separately graded extensions task. Pick a complete partition before checking any guesses. Retain the exact same candidate tokens, sampling and contiguous prefix. Signed room jobs held out. Estimated speeds rescale measured target GPU time; retain actual observed CPU and draft durations, assume cost additive and stable per width. Hindsight knows the first mismatch before choosing a partition. Speeds of other partitions are estimates until run through the model.",
+      "training": ".runs/state-376a082/published/extensions",
+      "training_rounds": 1382,
+      "fit_GPU_ms": [
+        46.0841061033514,
+        52.432332367589545,
+        65.10587244354805,
+        92.85076975386045,
+        125.66049096952655
+      ],
+      "partitions": {
+        "1_0": {
+          "examples": 16,
+          "survival": [
+            1.0
+          ],
+          "partition": [
+            1
+          ]
+        },
+        "1_1": {
+          "examples": 0,
+          "survival": [
+            1.0
+          ],
+          "partition": [
+            1
+          ]
+        },
+        "2_0": {
+          "examples": 1,
+          "survival": [
+            1.0,
+            0.39271017048794826
+          ],
+          "partition": [
+            2
+          ]
+        },
+        "2_1": {
+          "examples": 375,
+          "survival": [
+            1.0,
+            0.4426485418652521
+          ],
+          "partition": [
+            2
+          ]
+        },
+        "3_0": {
+          "examples": 64,
+          "survival": [
+            1.0,
+            0.4301587301587302,
+            0.251984126984127
+          ],
+          "partition": [
+            2,
+            1
+          ]
+        },
+        "3_1": {
+          "examples": 214,
+          "survival": [
+            1.0,
+            0.6845559845559845,
+            0.27091377091377095
+          ],
+          "partition": [
+            2,
+            1
+          ]
+        },
+        "4_0": {
+          "examples": 32,
+          "survival": [
+            1.0,
+            0.7634920634920634,
+            0.5432539682539683,
+            0.4126984126984127
+          ],
+          "partition": [
+            2,
+            2
+          ]
+        },
+        "4_1": {
+          "examples": 218,
+          "survival": [
+            1.0,
+            0.8298216041578873,
+            0.6005759235847732,
+            0.2942829049023739
+          ],
+          "partition": [
+            3,
+            1
+          ]
+        },
+        "5_0": {
+          "examples": 3,
+          "survival": [
+            1.0,
+            0.9039451114922813,
+            0.7461406518010292,
+            0.6843910806174957,
+            0.46483704974271006
+          ],
+          "partition": [
+            3,
+            2
+          ]
+        },
+        "5_1": {
+          "examples": 101,
+          "survival": [
+            1.0,
+            0.8710403323524321,
+            0.6441059373377185,
+            0.5553055218971785,
+            0.23957071144192488
+          ],
+          "partition": [
+            3,
+            2
+          ]
+        },
+        "6_0": {
+          "examples": 4,
+          "survival": [
+            1.0,
+            0.9145299145299145,
+            0.7457264957264957,
+            0.38247863247863245,
+            0.19658119658119658,
+            0.11965811965811966
+          ],
+          "partition": [
+            3,
+            3
+          ]
+        },
+        "6_1": {
+          "examples": 72,
+          "survival": [
+            1.0,
+            0.8746794871794872,
+            0.7493589743589744,
+            0.4573717948717949,
+            0.30448717948717946,
+            0.18044871794871795
+          ],
+          "partition": [
+            3,
+            3
+          ]
+        },
+        "7_0": {
+          "examples": 1,
+          "survival": [
+            1.0,
+            0.8688524590163934,
+            0.8542805100182149,
+            0.825136612021858,
+            0.6939890710382514,
+            0.5628415300546448,
+            0.37340619307832423
+          ],
+          "partition": [
+            3,
+            3,
+            1
+          ]
+        },
+        "7_1": {
+          "examples": 58,
+          "survival": [
+            1.0,
+            0.8609041231992052,
+            0.843765524093393,
+            0.8094883258817684,
+            0.6552409339294585,
+            0.5009935419771485,
+            0.27819175360158965
+          ],
+          "partition": [
+            3,
+            3,
+            1
+          ]
+        },
+        "8_0": {
+          "examples": 99,
+          "survival": [
+            1.0,
+            0.8127933541017652,
+            0.703343717549325,
+            0.6139148494288681,
+            0.5244859813084112,
+            0.44976116303219105,
+            0.3653582554517134,
+            0.30230529595015576
+          ],
+          "partition": [
+            3,
+            3,
+            2
+          ]
+        },
+        "8_1": {
+          "examples": 124,
+          "survival": [
+            1.0,
+            0.9240067340067339,
+            0.8504377104377104,
+            0.7930976430976431,
+            0.7357575757575758,
+            0.5691245791245791,
+            0.4022222222222222,
+            0.2829292929292929
+          ],
+          "partition": [
+            3,
+            3,
+            2
+          ]
+        }
+      },
+      "heldout": {
+        "0110": {
+          "rounds": 940,
+          "rounds_with_changed_plan": 457,
+          "confirmed": 2814,
+          "measured_tok_s": 23.52967755860096,
+          "estimated_target_time_ratio": 0.9497704163095085,
+          "hindsight_target_time_ratio": 0.8518589891536235,
+          "scheduling_model_tok_s": 24.53772222872546,
+          "hindsight_model_tok_s": 26.7735793083798
+        },
+        "1001": {
+          "rounds": 913,
+          "rounds_with_changed_plan": 457,
+          "confirmed": 2711,
+          "measured_tok_s": 23.71996236062898,
+          "estimated_target_time_ratio": 0.9473477565600609,
+          "hindsight_target_time_ratio": 0.8434558819332105,
+          "scheduling_model_tok_s": 24.79587354727745,
+          "hindsight_model_tok_s": 27.233274602930525
+        }
+      }
+    },
+    "runs": [
+      {
+        "tag": "target-partition-d89b-0110",
+        "min_headroom": 19,
+        "pressure": 1,
+        "swapouts": 0,
+        "Xcode_all": true
+      },
+      {
+        "tag": "target-partition-d89b-1001",
+        "min_headroom": 19,
+        "pressure": 1,
+        "swapouts": 0,
+        "Xcode_all": true
+      }
+    ],
+    "pooled": [
+      {
+        "rounds": 112,
+        "confirmed": 256,
+        "seconds": 13.034761916496791,
+        "tok_s": 19.63979101728022,
+        "GPU_GB_s": 41.29140303667985,
+        "system_GB_s": 43.85662927001516,
+        "GPU_ms_per_confirmed_token": 45.8230823581971
+      },
+      {
+        "rounds": 112,
+        "confirmed": 256,
+        "seconds": 12.785194166586734,
+        "tok_s": 20.02316090505995,
+        "GPU_GB_s": 42.89609575545361,
+        "system_GB_s": 45.40349900063471,
+        "GPU_ms_per_confirmed_token": 45.03995166021468
+      }
+    ],
+    "target_width_histograms": [
+      {
+        "3": 86,
+        "2": 32,
+        "1": 7,
+        "5": 6
+      },
+      {
+        "2": 64,
+        "3": 64,
+        "1": 14
+      }
+    ],
+    "same_round_starts": true,
+    "same_confirmed_and_proposal_lengths": true,
+    "paired": {
+      "all": [
+        {
+          "rounds": 112,
+          "confirmed": 256,
+          "seconds": 13.034761916496791,
+          "tok_s": 19.63979101728022,
+          "GPU_GB_s": 41.29140303667986,
+          "system_GB_s": 43.85662927001515,
+          "GPU_ms_per_confirmed_token": 45.8230823581971
+        },
+        {
+          "rounds": 112,
+          "confirmed": 256,
+          "seconds": 12.785194166586734,
+          "tok_s": 20.02316090505995,
+          "GPU_GB_s": 42.89609575545361,
+          "system_GB_s": 45.40349900063469,
+          "GPU_ms_per_confirmed_token": 45.03995166021468
+        }
+      ],
+      "state_TV_within_10_percent": [
+        {
+          "rounds": 8,
+          "confirmed": 20,
+          "seconds": 1.0631647916452494,
+          "tok_s": 18.81175915264271,
+          "GPU_GB_s": 41.24328190600658,
+          "system_GB_s": 43.67190681155543,
+          "GPU_ms_per_confirmed_token": 48.624910417129286
+        },
+        {
+          "rounds": 8,
+          "confirmed": 20,
+          "seconds": 1.0377285833237693,
+          "tok_s": 19.27286221214169,
+          "GPU_GB_s": 42.366961921175594,
+          "system_GB_s": 44.352037448877596,
+          "GPU_ms_per_confirmed_token": 47.104650002438575
+        }
+      ],
+      "states_and_non_GPU_traffic_within_2GBs": [
+        {
+          "rounds": 8,
+          "confirmed": 20,
+          "seconds": 1.0631647916452494,
+          "tok_s": 18.81175915264271,
+          "GPU_GB_s": 41.24328190600658,
+          "system_GB_s": 43.67190681155543,
+          "GPU_ms_per_confirmed_token": 48.624910417129286
+        },
+        {
+          "rounds": 8,
+          "confirmed": 20,
+          "seconds": 1.0377285833237693,
+          "tok_s": 19.27286221214169,
+          "GPU_GB_s": 42.366961921175594,
+          "system_GB_s": 44.352037448877596,
+          "GPU_ms_per_confirmed_token": 47.104650002438575
+        }
+      ]
+    },
+    "related_implementation": "https://github.com/tinjakr/mometal",
+    "raw_directory": ".runs/wide-7058cd7",
+    "source_note": "Related implementation uses a separate DFlash2 drafter. This experiment retains the bundled MTP and its fixed candidate sequence, choosing only how to partition target verification. First timing model fitted from the different extensions task. No external drafter is bundled."
+  }
 }
