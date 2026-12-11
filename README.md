@@ -4,6 +4,8 @@ M4 MacBook Air 上で Qwen4-35B-A3B-oQ4e-mtp を動かし、依頼された言�
 
 ビルドと実行には、プロジェクトのコマンド名と引数を渡せる。たとえば Python なら `python3 -m py_compile main.py` で構文を確認し、`python3 main.py` に入力を渡して検証する。コンパイラやインタープリタは Mac に導入済みのものを使う。明示したコマンドは作業ファイルのコピー上で動き、ビルド成功時のファイルは作業フォルダの `.qwen-agent/build-…/` に保存される。
 
+Python、JavaScript、C、Swiftで同じCLIを空のフォルダから作り、各25件の外部検査に合格した。署名済みアプリではPythonライブラリと単体テストも新規作成し、失敗したテストの修正と再実行まで確認した。[4言語の速度と動作検査](PERFORMANCE.md)
+
 ## 初版の受け入れ結果
 
 M4 Air 32 GB、Xcode起動中、全40層をGPUに割り当てた署名済みのモデル同梱アプリで検証した。新規実装は32K枠を使い、空の作業フォルダと日本語の依頼から開始した。各回で通信を禁止し、モデルが作った実行ファイルを別プロセスで採点した。事前の合格条件は各課題4/5以上。[初回15件の集計](.runs/first-release/reconciled/new-projects/summary.json)・[配布バイナリと成果物の照合結果](.runs/first-release/verified.json)

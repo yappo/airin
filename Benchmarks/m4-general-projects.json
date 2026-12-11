@@ -1,0 +1,771 @@
+{
+  "engine_commit": "cf1828f",
+  "model": "b2ba2a33a33b9885ec2795ad418bcf54735499d1",
+  "cli_sha256": "874320fd4e901be54fea065ce105021d76547f70711bb1f78544df08f1607b4d",
+  "desktop_executable_sha256": "49296d1d565d303ff7c7fa26c40234129cd63c6b480a74d905385f0a9bf454b6",
+  "metallib_sha256": "ee00c00e3c0556b3688dc046c864f32dadba81d50033147dfa7a7ae2cdc11311",
+  "machine": "M4 MacBook Air 32GB",
+  "settings": {
+    "context_tokens": 32768,
+    "target_layers_on_GPU": 40,
+    "expert_weights": "mapped",
+    "effort": "high",
+    "verified": true,
+    "seed": "207196387",
+    "single_stream": true
+  },
+  "measurement": "Each short trial launches once into its own empty workspace, with Xcode open. All = confirmed output tokens divided by summed decode time. Later = complete rounds starting after the midpoint from the first to the last decode round. Source = whole rounds inside file-content or edit payloads. Answer = whole rounds outside thinking and tools. Mixed boundaries stay separate. GPU DRAM counters include all clients. macOS memory headroom is an indicator, not physical free bytes.",
+  "upper_bound_scope": "Evaluated positions divided by measured target GPU time for this exact batch schedule. Assumes every evaluated position is accepted and all draft, CPU and other work are free. Not a bound for other verification widths or kernels.",
+  "trials": [
+    {
+      "language": "python",
+      "seconds_including_load_and_tools": 153.62046333300003,
+      "exit_code": 0,
+      "request": "空のディレクトリからPython 3でコマンドラインプログラムをmain.pyに新規実装してください。標準入力には空白で区切られた整数が0個以上あります。値の範囲は−100万から100万です。重複を無視するとき、1ずつ連続する値の最長の列の長さを整数一つで出力してください。入力順は任意で、空なら0です。依存パッケージは不要です。実際にビルドまたは構文チェックし、実行して結果を確かめ、最後に手順と結果を日本語で説明してください。",
+      "completed": true,
+      "source_sha256": "b609c14986e5f214070951d404d0df64bf414fb4ce0158ddcba8c6d7497d0c02",
+      "decode": {
+        "reasoning": {
+          "tokens": 562,
+          "seconds": 24.930967583321035,
+          "tps": 22.542245828275888
+        },
+        "boundary": {
+          "tokens": 86,
+          "seconds": 2.904912125057308,
+          "tps": 29.60502634767425
+        },
+        "tool": {
+          "tokens": 746,
+          "seconds": 27.426518583262805,
+          "tps": 27.199952401368613
+        },
+        "source": {
+          "tokens": 442,
+          "seconds": 19.390442166739376,
+          "tps": 22.79473547839807
+        },
+        "answer": {
+          "tokens": 615,
+          "seconds": 28.661884291708702,
+          "tps": 21.45706799109181
+        },
+        "all": {
+          "tokens": 2451,
+          "seconds": 103.31472475008923,
+          "tps": 23.723627062151984
+        },
+        "later_wall_half": {
+          "tokens": 1171,
+          "seconds": 49.78841870834003,
+          "tps": 23.519525833099944
+        }
+      },
+      "metal_GiB": 20.403518676757812,
+      "GPU_GB_per_second": 41.63238360826655,
+      "GPU_GB_per_confirmed_token": 1.7548911681673542,
+      "host": {
+        "min_headroom_percent": 18,
+        "xcode_min": 1,
+        "pressure": [
+          1
+        ],
+        "swapout_pages": 0
+      },
+      "hidden_passes": 25,
+      "successful_operations": {
+        "write_file": 1,
+        "build": 1,
+        "run_program": 8,
+        "complete": 1
+      },
+      "failed_operations": {
+        "tool_error": 4
+      },
+      "input_tokens": 1528,
+      "prefill_tps": 34.316382434915305,
+      "peak_context_tokens": 3979,
+      "gpu_ms_per_confirmed_token": {
+        "target_and_state_commit": 36.152028763700095,
+        "draft_proposal": 1.550785461432133,
+        "draft_history_update": 0.29477106290156957
+      },
+      "evaluated_target_positions": 3099,
+      "target_calls_by_width": {
+        "1": 35,
+        "2": 175,
+        "3": 609,
+        "4": 23,
+        "5": 159
+      },
+      "confirmed_tokens_per_target_call": 2.4485514485514486,
+      "gpu_state_fraction": {
+        "OFF": 0.060647212627962147,
+        "P1": 0.001292868258479624,
+        "P10": 0.0,
+        "P11": 0.0035302039048281807,
+        "P12": 0.0,
+        "P13": 0.005374579156539889,
+        "P14": 0.0,
+        "P15": 0.003621115635571894,
+        "P2": 0.013568643440691575,
+        "P3": 0.39591951445800966,
+        "P4": 0.0,
+        "P5": 0.4545430296772539,
+        "P6": 0.0,
+        "P7": 0.0558193725351083,
+        "P8": 0.0,
+        "P9": 0.005683460305554943
+      },
+      "all_matches_zero_overhead_current_widths_tps": 34.974022985245966,
+      "minimum_bandwidth_at_50_given_observed_bytes_GBps": 87.74455840836771,
+      "kernel_time_seconds_updating_draft_history": 0.7224838751717471,
+      "metrics_sha256": "e2b121458f6a88db1715b683fdcc46ff184fb7ef986420272d63addf3e3ab522",
+      "hardware_counters_sha256": "8e45537b13338bd5d8fd2be1508ae0730732011b57798347dd95320bdef6a92f"
+    },
+    {
+      "language": "javascript",
+      "seconds_including_load_and_tools": 122.21745100000001,
+      "exit_code": 0,
+      "request": "空のディレクトリからJavaScript (Node.js)でコマンドラインプログラムをmain.jsに新規実装してください。標準入力には空白で区切られた整数が0個以上あります。値の範囲は−100万から100万です。重複を無視するとき、1ずつ連続する値の最長の列の長さを整数一つで出力してください。入力順は任意で、空なら0です。依存パッケージは不要です。実際にビルドまたは構文チェックし、実行して結果を確かめ、最後に手順と結果を日本語で説明してください。",
+      "completed": true,
+      "source_sha256": "cb08a351644166791b9593433c777a13507f892a967bd3019b83966720780fac",
+      "decode": {
+        "reasoning": {
+          "tokens": 241,
+          "seconds": 10.112628458242398,
+          "tps": 23.831588493055985
+        },
+        "boundary": {
+          "tokens": 37,
+          "seconds": 1.2039734167337883,
+          "tps": 30.73157553625713
+        },
+        "tool": {
+          "tokens": 526,
+          "seconds": 17.54625204176409,
+          "tps": 29.977912020641202
+        },
+        "source": {
+          "tokens": 545,
+          "seconds": 20.051057291508187,
+          "tps": 27.18061157956058
+        },
+        "answer": {
+          "tokens": 640,
+          "seconds": 30.226265000150306,
+          "tps": 21.173638224796132
+        },
+        "all": {
+          "tokens": 1989,
+          "seconds": 79.14017620839877,
+          "tps": 25.132620311109655
+        },
+        "later_wall_half": {
+          "tokens": 881,
+          "seconds": 39.010730875248555,
+          "tps": 22.58352971692143
+        }
+      },
+      "metal_GiB": 20.403518676757812,
+      "GPU_GB_per_second": 43.99664482686521,
+      "GPU_GB_per_confirmed_token": 1.750579298228481,
+      "host": {
+        "min_headroom_percent": 18,
+        "xcode_min": 1,
+        "pressure": [
+          1
+        ],
+        "swapout_pages": 0
+      },
+      "hidden_passes": 25,
+      "successful_operations": {
+        "write_file": 1,
+        "build": 1,
+        "run_program": 7,
+        "complete": 1
+      },
+      "failed_operations": {},
+      "input_tokens": 1381,
+      "prefill_tps": 37.14985609129845,
+      "peak_context_tokens": 3370,
+      "gpu_ms_per_confirmed_token": {
+        "target_and_state_commit": 32.88257543603438,
+        "draft_proposal": 1.5904557775857526,
+        "draft_history_update": 0.26854570960188673
+      },
+      "evaluated_target_positions": 2532,
+      "target_calls_by_width": {
+        "1": 22,
+        "2": 131,
+        "3": 517,
+        "4": 23,
+        "5": 121
+      },
+      "confirmed_tokens_per_target_call": 2.4434889434889433,
+      "gpu_state_fraction": {
+        "OFF": 0.08418419854546703,
+        "P1": 0.0017180198169607943,
+        "P10": 0.0,
+        "P11": 0.02201124634899551,
+        "P12": 0.0,
+        "P13": 0.016784951647931885,
+        "P14": 0.0,
+        "P15": 0.022933775659473594,
+        "P2": 0.006901096277890254,
+        "P3": 0.2179309905670457,
+        "P4": 0.0,
+        "P5": 0.31612406882912997,
+        "P6": 0.0,
+        "P7": 0.22018915316228524,
+        "P8": 0.0,
+        "P9": 0.09122249914481997
+      },
+      "all_matches_zero_overhead_current_widths_tps": 38.713558515876066,
+      "minimum_bandwidth_at_50_given_observed_bytes_GBps": 87.52896491142404,
+      "kernel_time_seconds_updating_draft_history": 0.5341374163981527,
+      "metrics_sha256": "4c3b58e16fb9aa93051aa7a960f31dc5a1dda238e6e88145dabc981cd532f624",
+      "hardware_counters_sha256": "fa2e6ce2187b8f456410588d9ad1fdf237c63089cd8b5036157bc25d25a8a571"
+    },
+    {
+      "language": "c",
+      "seconds_including_load_and_tools": 138.43282749999997,
+      "exit_code": 0,
+      "request": "空のディレクトリからCでコマンドラインプログラムをmain.cに新規実装してください。標準入力には空白で区切られた整数が0個以上あります。値の範囲は−100万から100万です。重複を無視するとき、1ずつ連続する値の最長の列の長さを整数一つで出力してください。入力順は任意で、空なら0です。依存パッケージは不要です。実際にビルドまたは構文チェックし、実行して結果を確かめ、最後に手順と結果を日本語で説明してください。",
+      "completed": true,
+      "source_sha256": "08a261a2064207d14a5718120315e13957eee8e0cc2349d7465db10d7968e4dd",
+      "decode": {
+        "reasoning": {
+          "tokens": 444,
+          "seconds": 18.917726750165457,
+          "tps": 23.47005038520903
+        },
+        "boundary": {
+          "tokens": 53,
+          "seconds": 1.9779404583678115,
+          "tps": 26.795548761733397
+        },
+        "tool": {
+          "tokens": 594,
+          "seconds": 22.29465445841197,
+          "tps": 26.64315794209937
+        },
+        "source": {
+          "tokens": 305,
+          "seconds": 12.72434229173814,
+          "tps": 23.96980472601992
+        },
+        "answer": {
+          "tokens": 689,
+          "seconds": 34.12995649976074,
+          "tps": 20.187544042279402
+        },
+        "all": {
+          "tokens": 2085,
+          "seconds": 90.04462045844411,
+          "tps": 23.15518672170132
+        },
+        "later_wall_half": {
+          "tokens": 1016,
+          "seconds": 46.236587291699834,
+          "tps": 21.97394010916518
+        }
+      },
+      "metal_GiB": 20.403518676757812,
+      "GPU_GB_per_second": 40.89430292892054,
+      "GPU_GB_per_confirmed_token": 1.766096875850019,
+      "host": {
+        "min_headroom_percent": 18,
+        "xcode_min": 1,
+        "pressure": [
+          1
+        ],
+        "swapout_pages": 0
+      },
+      "hidden_passes": 25,
+      "successful_operations": {
+        "write_file": 1,
+        "build": 1,
+        "run_command": 1,
+        "run_program": 6,
+        "complete": 1
+      },
+      "failed_operations": {
+        "build": 1,
+        "run_command": 1
+      },
+      "input_tokens": 1542,
+      "prefill_tps": 36.74942801123929,
+      "peak_context_tokens": 3627,
+      "gpu_ms_per_confirmed_token": {
+        "target_and_state_commit": 36.7523433050287,
+        "draft_proposal": 1.7874238807685692,
+        "draft_history_update": 0.3018387290007017
+      },
+      "evaluated_target_positions": 2644,
+      "target_calls_by_width": {
+        "1": 40,
+        "2": 143,
+        "3": 549,
+        "4": 29,
+        "5": 111
+      },
+      "confirmed_tokens_per_target_call": 2.3910550458715596,
+      "gpu_state_fraction": {
+        "OFF": 0.06139046314203282,
+        "P1": 0.00126051524475282,
+        "P10": 0.0,
+        "P11": 0.004536520190081079,
+        "P12": 0.0,
+        "P13": 0.0019747895829943284,
+        "P14": 0.0,
+        "P15": 0.00012073076605104693,
+        "P2": 0.035138378385290325,
+        "P3": 0.4220781400406219,
+        "P4": 0.0,
+        "P5": 0.402108160055964,
+        "P6": 0.0,
+        "P7": 0.06402313236154587,
+        "P8": 0.0,
+        "P9": 0.0073691702306657265
+      },
+      "all_matches_zero_overhead_current_widths_tps": 34.504072435947755,
+      "minimum_bandwidth_at_50_given_observed_bytes_GBps": 88.30484379250095,
+      "kernel_time_seconds_updating_draft_history": 0.6293337499664631,
+      "metrics_sha256": "7ba900b8807e91b3b6436d2eacff07a4942c9b4928504af1f61bece68fb6cc8e",
+      "hardware_counters_sha256": "f0efa2b8b226370a15e911d85817789df90059839151ad309d1b170b264113be"
+    },
+    {
+      "language": "swift",
+      "seconds_including_load_and_tools": 103.068584167,
+      "exit_code": 0,
+      "request": "空のディレクトリからSwiftでコマンドラインプログラムをmain.swiftに新規実装してください。標準入力には空白で区切られた整数が0個以上あります。値の範囲は−100万から100万です。重複を無視するとき、1ずつ連続する値の最長の列の長さを整数一つで出力してください。入力順は任意で、空なら0です。依存パッケージは不要です。実際にビルドまたは構文チェックし、実行して結果を確かめ、最後に手順と結果を日本語で説明してください。",
+      "completed": true,
+      "source_sha256": "0a3a2778c363f6ca4934a597a4cba3f3611cfdd4e95617e71cde9f07bdb95fbd",
+      "decode": {
+        "reasoning": {
+          "tokens": 177,
+          "seconds": 8.133912999997847,
+          "tps": 21.760744183033044
+        },
+        "boundary": {
+          "tokens": 21,
+          "seconds": 0.7298977916652802,
+          "tps": 28.77115157738451
+        },
+        "tool": {
+          "tokens": 336,
+          "seconds": 13.032646625011694,
+          "tps": 25.781409537734515
+        },
+        "source": {
+          "tokens": 254,
+          "seconds": 12.27619891683571,
+          "tps": 20.69044349319411
+        },
+        "answer": {
+          "tokens": 502,
+          "seconds": 22.98574379144702,
+          "tps": 21.839623923189897
+        },
+        "all": {
+          "tokens": 1290,
+          "seconds": 57.15840012495755,
+          "tps": 22.568861220395434
+        },
+        "later_wall_half": {
+          "tokens": 657,
+          "seconds": 30.25090399981127,
+          "tps": 21.71835922668952
+        }
+      },
+      "metal_GiB": 20.403518676757812,
+      "GPU_GB_per_second": 40.690223896471224,
+      "GPU_GB_per_confirmed_token": 1.802936510580319,
+      "host": {
+        "min_headroom_percent": 18,
+        "xcode_min": 1,
+        "pressure": [
+          1
+        ],
+        "swapout_pages": 0
+      },
+      "hidden_passes": 25,
+      "successful_operations": {
+        "write_file": 1,
+        "build": 1,
+        "run_program": 5,
+        "complete": 1
+      },
+      "failed_operations": {},
+      "input_tokens": 1323,
+      "prefill_tps": 33.82669141620272,
+      "peak_context_tokens": 2613,
+      "gpu_ms_per_confirmed_token": {
+        "target_and_state_commit": 37.89922936044294,
+        "draft_proposal": 1.8714932177952208,
+        "draft_history_update": 0.3030324287761306
+      },
+      "evaluated_target_positions": 1696,
+      "target_calls_by_width": {
+        "1": 19,
+        "2": 82,
+        "3": 363,
+        "4": 21,
+        "5": 68
+      },
+      "confirmed_tokens_per_target_call": 2.332730560578662,
+      "gpu_state_fraction": {
+        "OFF": 0.0557034681495776,
+        "P1": 0.0017661312556783394,
+        "P10": 0.0,
+        "P11": 0.006724130814578568,
+        "P12": 0.0,
+        "P13": 0.00031093485746442473,
+        "P14": 0.0,
+        "P15": 0.0,
+        "P2": 0.04176649867116597,
+        "P3": 0.4740603291454153,
+        "P4": 0.0,
+        "P5": 0.37443180685523325,
+        "P6": 0.0,
+        "P7": 0.030203808304825074,
+        "P8": 0.0,
+        "P9": 0.015032891946061442
+      },
+      "all_matches_zero_overhead_current_widths_tps": 34.69011651046345,
+      "minimum_bandwidth_at_50_given_observed_bytes_GBps": 90.14682552901596,
+      "kernel_time_seconds_updating_draft_history": 0.3909118331212085,
+      "metrics_sha256": "e1faaa1187153aeddf5a2a6056954f28b871bae72ccbc3d616376340a9a5a26c",
+      "hardware_counters_sha256": "9bf6adbf8983c7631b6478065bab609380188dd1d215e584d6e3cc45e66740b1"
+    }
+  ],
+  "desktop_library": {
+    "language": "python-library",
+    "seconds_including_load_and_tools": 325.179664042,
+    "exit_code": 0,
+    "request": "空のフォルダにPythonのライブラリintervals.pyと、その単体テストtest_intervals.pyを新規実装してください。公開関数merge_ranges(pairs)は、順不同の整数の閉区間の列から、重なる区間と整数として隣り合う区間をまとめたタプルのリストを昇順に返します。入力を変更せず、空入力には空リストを返し、開始が終了より大きい区間にはValueErrorを送出してください。依存は標準ライブラリだけです。テストはunittestで実装し、自分で実行して結果を確認し、日本語で完了を報告してください。",
+    "completed": true,
+    "source_sha256": "2ccc3f8f39e3f95f4615aa128dfc4f9b5e070fe9601ab1c72b2ae7ed9cfb428e",
+    "decode": {
+      "reasoning": {
+        "tokens": 466,
+        "seconds": 22.308048083388712,
+        "tps": 20.889322017689146
+      },
+      "boundary": {
+        "tokens": 130,
+        "seconds": 5.236420000088401,
+        "tps": 24.82612166285465
+      },
+      "tool": {
+        "tokens": 782,
+        "seconds": 30.58249854116002,
+        "tps": 25.570180243694963
+      },
+      "source": {
+        "tokens": 1993,
+        "seconds": 100.27543366592727,
+        "tps": 19.875256851441613
+      },
+      "answer": {
+        "tokens": 628,
+        "seconds": 31.644654666626593,
+        "tps": 19.845373780056057
+      },
+      "all": {
+        "tokens": 3999,
+        "seconds": 190.047054957191,
+        "tps": 21.042157169448345
+      },
+      "later_wall_half": {
+        "tokens": 1682,
+        "seconds": 74.32977949973429,
+        "tps": 22.628884564443148
+      }
+    },
+    "metal_GiB": 20.403518676757812,
+    "GPU_GB_per_second": 38.02551798024154,
+    "GPU_GB_per_confirmed_token": 1.8071112041426902,
+    "host": {
+      "min_headroom_percent": 18,
+      "xcode_min": 1,
+      "pressure": [
+        1
+      ],
+      "swapout_pages": 0
+    },
+    "hidden_passes": 25,
+    "successful_operations": {
+      "write_file": 2,
+      "build": 2,
+      "edit_file": 2,
+      "run_program": 3,
+      "complete": 1
+    },
+    "failed_operations": {
+      "tool_error": 5,
+      "run_program": 1
+    },
+    "input_tokens": 2789,
+    "prefill_tps": 34.553725907605916,
+    "peak_context_tokens": 6788,
+    "gpu_ms_per_confirmed_token": {
+      "target_and_state_commit": 40.2078465343603,
+      "draft_proposal": 1.6651746479855634,
+      "draft_history_update": 0.3333030030843165
+    },
+    "evaluated_target_positions": 5184,
+    "target_calls_by_width": {
+      "1": 74,
+      "2": 257,
+      "3": 1071,
+      "4": 62,
+      "5": 227
+    },
+    "confirmed_tokens_per_target_call": 2.3648728562980486,
+    "gpu_state_fraction": {
+      "OFF": 0.07505683749896674,
+      "P1": 0.00134865255350259,
+      "P10": 0.0,
+      "P11": 0.0028249838402711128,
+      "P12": 0.0,
+      "P13": 0.0042345015989755505,
+      "P14": 0.0,
+      "P15": 0.011236604201018373,
+      "P2": 0.16736710329173407,
+      "P3": 0.4540546446641313,
+      "P4": 0.0,
+      "P5": 0.23252922400493736,
+      "P6": 0.0,
+      "P7": 0.04531036532451259,
+      "P8": 0.0,
+      "P9": 0.006037083021950297
+    },
+    "all_matches_zero_overhead_current_widths_tps": 32.2405747324085,
+    "minimum_bandwidth_at_50_given_observed_bytes_GBps": 90.35556020713452,
+    "kernel_time_seconds_updating_draft_history": 1.3328787093341816,
+    "metrics_sha256": "952adbc75551a6b0989f1ab5803491a6a81193fb6696cfe286ee2b09802896e3",
+    "hardware_counters_sha256": "4fb084e36ce78e80aedf932e70e8d64a856d5bc1df5354b32541c4f92203c03e"
+  },
+  "before_cache_only_and_tool_fixes": {
+    "python": {
+      "language": "python",
+      "seconds_including_load_and_tools": 116.023792542,
+      "exit_code": 0,
+      "request": "空のディレクトリからPython 3でコマンドラインプログラムをmain.pyに新規実装してください。標準入力には空白で区切られた整数が0個以上あります。値の範囲は−100万から100万です。重複を無視するとき、1ずつ連続する値の最長の列の長さを整数一つで出力してください。入力順は任意で、空なら0です。依存パッケージは不要です。実際にビルドまたは構文チェックし、実行して結果を確かめ、最後に手順と結果を日本語で説明してください。",
+      "completed": true,
+      "source_sha256": "b609c14986e5f214070951d404d0df64bf414fb4ce0158ddcba8c6d7497d0c02",
+      "decode": {
+        "reasoning": {
+          "tokens": 562,
+          "seconds": 19.78995858345297,
+          "tps": 28.398240331331795
+        },
+        "boundary": {
+          "tokens": 86,
+          "seconds": 2.152166124986252,
+          "tps": 39.95974056163967
+        },
+        "tool": {
+          "tokens": 746,
+          "seconds": 18.847642666572938,
+          "tps": 39.58054666024953
+        },
+        "source": {
+          "tokens": 442,
+          "seconds": 14.610114874929423,
+          "tps": 30.253013325614607
+        },
+        "answer": {
+          "tokens": 615,
+          "seconds": 22.3857058751164,
+          "tps": 27.47288843295419
+        },
+        "all": {
+          "tokens": 2451,
+          "seconds": 77.78558812505798,
+          "tps": 31.50969297885183
+        },
+        "later_wall_half": {
+          "tokens": 1191,
+          "seconds": 37.55515691675828,
+          "tps": 31.713354377399465
+        }
+      },
+      "metal_GiB": 20.403518676757812,
+      "GPU_GB_per_second": 57.80761161203391,
+      "GPU_GB_per_confirmed_token": 1.83459774269563,
+      "host": {
+        "min_headroom_percent": 18,
+        "xcode_min": 1,
+        "pressure": [
+          1
+        ],
+        "swapout_pages": 0
+      },
+      "hidden_passes": 25,
+      "successful_operations": {
+        "write_file": 1,
+        "build": 1,
+        "run_program": 8,
+        "complete": 1
+      },
+      "failed_operations": {
+        "tool_error": 4
+      },
+      "input_tokens": 1528,
+      "prefill_tps": 47.288877717697765,
+      "peak_context_tokens": 3979,
+      "gpu_ms_per_confirmed_token": {
+        "target_and_state_commit": 25.026526706691154,
+        "draft_proposal": 1.0307208962856496,
+        "draft_history_update": 0.6718134093789899
+      },
+      "evaluated_target_positions": 3099,
+      "target_calls_by_width": {
+        "1": 35,
+        "2": 175,
+        "3": 609,
+        "4": 23,
+        "5": 159
+      },
+      "confirmed_tokens_per_target_call": 2.4485514485514486,
+      "gpu_state_fraction": {
+        "OFF": 0.08522626954298328,
+        "P1": 0.0032474943614549585,
+        "P10": 0.0,
+        "P11": 0.04191878216054806,
+        "P12": 0.0,
+        "P13": 0.05932637609725748,
+        "P14": 0.0,
+        "P15": 0.6943861252045542,
+        "P2": 0.0,
+        "P3": 0.0,
+        "P4": 0.0,
+        "P5": 0.011922894119055382,
+        "P6": 0.0,
+        "P7": 0.02930837949782701,
+        "P8": 0.0,
+        "P9": 0.07466367901631969
+      },
+      "all_matches_zero_overhead_current_widths_tps": 50.521668458566886,
+      "minimum_bandwidth_at_50_given_observed_bytes_GBps": 91.72988713478149,
+      "kernel_time_seconds_updating_draft_history": 1.6466146663879044,
+      "metrics_sha256": "7ebeb53105bb7eaf78a3625e3888b871acbdd1cf257d04b7067db87dd0fceec9",
+      "hardware_counters_sha256": "84e2297e5032a23faff2bece44f186d91add9d2a0ca7458f865900afe439bbad"
+    },
+    "c": {
+      "language": "c",
+      "seconds_including_load_and_tools": 158.44352095900007,
+      "exit_code": 0,
+      "request": "空のディレクトリからCでコマンドラインプログラムをmain.cに新規実装してください。標準入力には空白で区切られた整数が0個以上あります。値の範囲は−100万から100万です。重複を無視するとき、1ずつ連続する値の最長の列の長さを整数一つで出力してください。入力順は任意で、空なら0です。依存パッケージは不要です。実際にビルドまたは構文チェックし、実行して結果を確かめ、最後に手順と結果を日本語で説明してください。",
+      "completed": true,
+      "source_sha256": "08a261a2064207d14a5718120315e13957eee8e0cc2349d7465db10d7968e4dd",
+      "decode": {
+        "reasoning": {
+          "tokens": 436,
+          "seconds": 22.308049791812664,
+          "tps": 19.544514382427884
+        },
+        "boundary": {
+          "tokens": 45,
+          "seconds": 2.0301172916952055,
+          "tps": 22.166206939907262
+        },
+        "tool": {
+          "tokens": 518,
+          "seconds": 24.253936041641282,
+          "tps": 21.35735820819566
+        },
+        "source": {
+          "tokens": 305,
+          "seconds": 17.523718208190985,
+          "tps": 17.404982000762605
+        },
+        "answer": {
+          "tokens": 670,
+          "seconds": 38.81235954165459,
+          "tps": 17.262542342496232
+        },
+        "all": {
+          "tokens": 1974,
+          "seconds": 104.92818087499472,
+          "tps": 18.812867844832912
+        },
+        "later_wall_half": {
+          "tokens": 993,
+          "seconds": 54.447590333089465,
+          "tps": 18.237721704949788
+        }
+      },
+      "metal_GiB": 20.403518676757812,
+      "GPU_GB_per_second": 36.38732869426976,
+      "GPU_GB_per_confirmed_token": 1.934172343865361,
+      "host": {
+        "min_headroom_percent": 17,
+        "xcode_min": 1,
+        "pressure": [
+          1
+        ],
+        "swapout_pages": 0
+      },
+      "hidden_passes": 25,
+      "successful_operations": {
+        "write_file": 1,
+        "build": 1,
+        "run_program": 5,
+        "complete": 1
+      },
+      "failed_operations": {
+        "build": 1,
+        "run_command": 1
+      },
+      "input_tokens": 1526,
+      "prefill_tps": 32.25067075484469,
+      "peak_context_tokens": 3500,
+      "gpu_ms_per_confirmed_token": {
+        "target_and_state_commit": 41.138859866050744,
+        "draft_proposal": 2.0131115959123345,
+        "draft_history_update": 1.1103419873365952
+      },
+      "evaluated_target_positions": 2543,
+      "target_calls_by_width": {
+        "1": 35,
+        "2": 156,
+        "3": 526,
+        "4": 22,
+        "5": 106
+      },
+      "confirmed_tokens_per_target_call": 2.3360946745562132,
+      "gpu_state_fraction": {
+        "OFF": 0.08779653712404793,
+        "P1": 0.018731656617032917,
+        "P10": 0.0,
+        "P11": 0.0033131676919744843,
+        "P12": 0.0,
+        "P13": 0.001595630586276638,
+        "P14": 0.0,
+        "P15": 0.0,
+        "P2": 0.1408877533030717,
+        "P3": 0.4852183680015238,
+        "P4": 0.0,
+        "P5": 0.2466951348547556,
+        "P6": 0.0,
+        "P7": 0.013460772554314703,
+        "P8": 0.0,
+        "P9": 0.0023009792670024903
+      },
+      "all_matches_zero_overhead_current_widths_tps": 31.314606626768384,
+      "minimum_bandwidth_at_50_given_observed_bytes_GBps": 96.70861719326805,
+      "kernel_time_seconds_updating_draft_history": 2.1918150830024388,
+      "metrics_sha256": "58b7c262e20d0ce1f3a681b9822a77e4118408c42a6af44094d24a9f2fe9950a",
+      "hardware_counters_sha256": "b665a3088dc5ea8d3ce25a7a38c81fddb5ca50a89548bae2fd7f393f218bdb15"
+    }
+  },
+  "initial_tool_failures": {
+    "javascript": "Initial Node syntax check could not read Homebrew OpenSSL configuration. Aborted the prior run; only the corrected rerun counts.",
+    "swift": "Invoking a multi-call tool under the resolved name swift-driver lost the swiftc compiler mode. Aborted the prior run; only the corrected rerun counts."
+  },
+  "validation": "4 CLI projects each passed 25 hidden oracle inputs; an additional independent recompile or interpretation of the final source passed 100/100. Desktop Python library project wrote its module and tests, repaired two wrong test expectations for adjacent intervals, passed 22 unittest cases and 25 external checks. All test inputs for each CLI language use the same seeded cases."
+}
