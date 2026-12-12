@@ -4,8 +4,13 @@ import QwenEngine
 func main() throws {
     let args = Array(CommandLine.arguments.dropFirst())
     let usage = """
-    qwen-agent implement MODEL WORKSPACE REQUEST [high|off|low|xhigh]
-    qwen-agent resume MODEL WORKSPACE ADDITIONAL_INSTRUCTION [high|off|low|xhigh]
+    qwen-agent implement MODEL WORKSPACE REQUEST [high|off|low|xhigh] [--permissions MODE]
+    qwen-agent resume MODEL WORKSPACE ADDITIONAL_INSTRUCTION [high|off|low|xhigh] [--permissions MODE]
+    qwen-agent inspect MODEL WORKSPACE REQUEST [high|off|low|xhigh]
+    qwen-agent verify MODEL WORKSPACE REQUEST [high|off|low|xhigh]
+      MODE: standard (default), confirm, workspace, read-only, verify
+      read-only and verify are temporary and cannot resume saved work.
+      Approval requires an interactive terminal. Move and delete always require approval.
     qwen-agent chat MODEL [--json] PROMPT [FOLLOW_UP ...]
     qwen-agent generate MODEL PROMPT [max-new-tokens]
     qwen-agent benchmark MODEL PROMPT [max-new-tokens] [--warm]
@@ -58,9 +63,11 @@ func main() throws {
         print(String(decoding: try JSONEncoder().encode(result),as:UTF8.self))
         return
     }
-    if args[0] == "implement" || args[0] == "resume" || args[0] == "chat" {
+    if ["implement", "resume", "inspect", "verify", "chat"].contains(args[0]) {
         let json = args[0] == "chat" && args[2] == "--json"
         guard args.count >= (args[0] == "chat" && !json ? 3 : 4) else { throw EngineError(usage) }
+        let options = try ToolOptions(args[0] == "chat" ? [] : Array(args.dropFirst(4)), command: args[0],
+                                      request: args[0] == "chat" ? "" : args[3])
         let stop = StopToken()
         signal(SIGINT,SIG_IGN)
         let interrupt = DispatchSource.makeSignalSource(signal:SIGINT,queue:.global())
@@ -73,14 +80,15 @@ func main() throws {
             for (i,prompt) in args.dropFirst(json ? 3 : 2).enumerated() {
                 let reply = try agent.chat(prompt,continuing:i > 0,stop:stop)
                 if json { print(String(decoding:try JSONEncoder().encode(reply),as:UTF8.self)) }
-                else { print(reply.text) }
+                else { print(AgentInteraction.display(reply.text)) }
             }
             return
         }
-        let summary = try agent.implement(args[3], workspace: URL(fileURLWithPath: args[2], isDirectory: true), effort: args.count > 4 ? args[4] : "high", resume: args[0] == "resume", stop:stop) { event in
+        let summary = try agent.implement(args[3], workspace: URL(fileURLWithPath: args[2], isDirectory: true), effort: options.effort,
+                                          resume: args[0] == "resume", stop: stop, access: options.access(stop: stop)) { event in
             if let data = try? JSONEncoder().encode(event) { FileHandle.standardError.write(data + [10]) }
         }
-        print(summary)
+        print(AgentInteraction.display(summary))
         return
     }
     if args[0] == "projection" {
@@ -130,7 +138,7 @@ func main() throws {
     }
 }
 do { try main() } catch {
-    FileHandle.standardError.write(Data("qwen-agent: \(error.localizedDescription)\n".utf8))
+    FileHandle.standardError.write(Data("qwen-agent: \(AgentInteraction.display(error.localizedDescription))\n".utf8))
     exit(1)
 }
 

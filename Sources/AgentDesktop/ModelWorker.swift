@@ -63,10 +63,13 @@ struct Job: Sendable {
     let kind: Kind
     let settings: ModelSettings
     let request: String
+    let toolMode: ToolMode
+    let interactive: Bool
 }
 
 enum Update: Sendable {
     case event(AgentEvent)
+    case interaction(AgentInteraction)
     case fragment(String)
     case answer(String, speed: Double?)
 }
@@ -104,8 +107,13 @@ actor ModelWorker: Worker {
         do {
             switch job.kind {
             case let .project(workspace, resume):
+                let access = job.interactive ? ToolAccess(mode: job.toolMode) { prompt in
+                    if case .terminated = updates.yield(.interaction(prompt)) { prompt.respond(.deny) }
+                } : ToolAccess(mode: job.toolMode)
                 _ = try engine.implement(job.request, workspace: workspace, resume: resume,
-                                         generation: selected.generation, stop: stop) { updates.yield(.event($0)) }
+                                         generation: selected.generation, stop: stop, access: access) {
+                    updates.yield(.event($0))
+                }
             case let .chat(id, history):
                 let cached = previous == id && !history.isEmpty
                 let reply = try engine.chat(job.request, continuing: cached, history: cached ? [] : history,

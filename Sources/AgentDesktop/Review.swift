@@ -139,7 +139,15 @@ struct ReviewView: View {
                 Text(selection.activity.path ?? selection.activity.title)
                     .font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
-                if let path = selection.activity.path, page == .patch {
+                if let backup = selection.activity.result?.backup, page == .patch, selection.activity.operation == "delete_file" {
+                    Button("退避した原本を表示") {
+                        do {
+                            let file = try SessionFiles(directory: selection.directory).url(backup)
+                            NSWorkspace.shared.activateFileViewerSelecting([file])
+                            sourceError = nil
+                        } catch { sourceError = error.localizedDescription }
+                    }.help("削除前のファイルをFinderで表示")
+                } else if let path = selection.activity.path, page == .patch {
                     Button("ソースを表示") {
                         do {
                             let file = try SessionFiles(directory: selection.directory).source(path)
@@ -200,7 +208,7 @@ struct ReviewView: View {
                 truncated = data.truncated
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         } else {
-            content = [selection.activity.start?.message, selection.activity.result?.message]
+            content = [selection.activity.start?.message, selection.activity.result?.message, selection.activity.result?.comparison]
                 .compactMap { $0 }.joined(separator: "\n\n")
         }
     }

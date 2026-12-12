@@ -42,7 +42,7 @@ struct Transcript: View {
                         if let notice = session.project.notice {
                             Text(notice).foregroundStyle(.secondary)
                         }
-                        ProjectTimeline(project: session.project, directory: directory, selection: $review)
+                        ProjectTimeline(project: session.project, directory: directory, mode: session.toolMode, selection: $review)
                     }
                     Color.clear.frame(height: 1).id("latest")
                 }
@@ -80,6 +80,7 @@ struct Transcript: View {
 private struct ProjectTimeline: View {
     let project: ProjectRecord
     let directory: URL
+    let mode: ToolMode
     @Binding var selection: ReviewSelection?
 
     private struct Section: Identifiable {
@@ -117,7 +118,8 @@ private struct ProjectTimeline: View {
                     if message.operation == "instruction" {
                         Question(text: message.message).padding(.vertical, 12)
                     } else {
-                        Response(text: message.message.isEmpty ? "ビルドと実行が完了しました。" : message.message, chat: false)
+                        Response(text: message.message.isEmpty ? "確認が完了しました。" : message.message,
+                                 chat: false, mode: mode, evidence: message)
                             .padding(.vertical, 14)
                     }
                 }
@@ -127,16 +129,18 @@ private struct ProjectTimeline: View {
 
     private func rows(_ items: [Activity]) -> some View {
         ForEach(items) { item in
-            ToolRow(activity: item, directory: directory, selection: $selection)
+            ToolRow(activity: item, directory: mode.isTemporary ? nil : directory, selection: $selection)
         }
     }
 }
 
 private struct ToolRow: View {
     let activity: Activity
-    let directory: URL
+    // Temporary jobs never look up logs or artifacts in a saved session.
+    let directory: URL?
     @Binding var selection: ReviewSelection?
     @State private var expanded = false
+    @State private var showFullResult = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -153,7 +157,7 @@ private struct ToolRow: View {
                             .font(.system(.callout, design: .monospaced)).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 0)
-                        if activity.isCheck {
+                        if activity.isCheck || activity.result?.operation == "denied" {
                             Text(verbatim: activity.outcome).font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
                     }
@@ -163,21 +167,32 @@ private struct ToolRow: View {
                 .buttonStyle(.plain)
                 .help(expanded ? "詳細を閉じる" : "操作内容と結果を表示")
                 .accessibilityValue(expanded ? "展開中" : "折りたたみ")
-                if activity.patch != nil || activity.result?.logs?.isEmpty == false || activity.product != nil {
+                if let directory, activity.patch != nil || activity.result?.logs?.isEmpty == false || activity.product != nil {
                     Button(activity.patch != nil ? "差分" : "出力") {
                         selection = ReviewSelection(directory: directory, activity: activity)
                     }.buttonStyle(.link).font(.callout).fixedSize()
                 }
             }
+            if let plan = activity.plan, !expanded {
+                Text(verbatim: plan).font(.callout).textSelection(.enabled).lineSpacing(3).padding(.leading, 42)
+            }
             if expanded {
                 VStack(alignment: .leading, spacing: 9) {
+                    if let authorization = activity.authorization {
+                        Label(authorization, systemImage: "lock.shield").font(.callout)
+                    }
                     if let intent = activity.start {
                         Text(verbatim: intent.message).foregroundStyle(.secondary)
                     }
                     if let result = activity.result {
-                        Text(verbatim: result.message.isEmpty ? "（出力なし）" : String(result.message.prefix(8000)))
+                        Text(verbatim: result.message.isEmpty ? "（出力なし）" : showFullResult ? result.message : String(result.message.prefix(8000)))
+                        if let comparison = result.comparison { Text(verbatim: comparison) }
                         if result.message.count > 8000 {
-                            Button("全文を表示") { selection = ReviewSelection(directory: directory, activity: activity) }
+                            if let directory {
+                                Button("全文を表示") { selection = ReviewSelection(directory: directory, activity: activity) }
+                            } else {
+                                Button(showFullResult ? "折りたたむ" : "全文を表示") { showFullResult.toggle() }
+                            }
                         }
                     } else { Text(activity.outcome) }
                 }
@@ -242,9 +257,44 @@ private struct Question: View {
     }
 }
 
+struct VerificationNotice: View {
+    let text: String
+    var warning = true
+    var runDetails: [String]? = nil
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("ツールによる検証の記録", systemImage: warning ? "exclamationmark.triangle" : "info.circle")
+                .font(.callout.weight(.semibold))
+            Text(verbatim: text).font(.callout).lineSpacing(3).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            if let runDetails, !runDetails.isEmpty {
+                DisclosureGroup("コマンドと入出力（直近\(runDetails.count)件）", isExpanded: $expanded) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(runDetails.indices, id: \.self) { index in
+                            Divider()
+                            Text(verbatim: runDetails[index])
+                                .font(.system(.callout, design: .monospaced))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
+                .font(.callout.weight(.medium))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background((warning ? Color.orange : Color.accentColor).opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+    }
+}
+
 private struct Response: View {
     let text: String
     let chat: Bool
+    var mode = ToolMode.standard
+    var evidence: AgentEvent?
     var speed: Double?
     var streaming = false
     var interrupted = false
@@ -253,18 +303,21 @@ private struct Response: View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {
                 AgentMark(chatting: chat).frame(width: 24, height: 24)
-                Text(chat ? "Qwen4" : "実装結果").font(.headline)
+                Text(chat ? "Qwen4" : mode == .readOnly ? "調査結果" : mode == .verify ? "検証結果" : "実装結果").font(.headline)
                 if interrupted { Text("回答を中断").foregroundStyle(.secondary) }
                 if let speed {
                     Text(String(format: "%.1f tok/s", speed)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 Spacer()
-                CopyButton(text: text)
+                CopyButton(text: evidence?.reportedText ?? text)
             }
             if streaming {
                 Text(verbatim: text).textSelection(.enabled).lineSpacing(4)
             } else {
                 MessageBody(text: text)
+            }
+            if let note = evidence?.verificationNote {
+                VerificationNotice(text: note, warning: evidence?.comparison != nil, runDetails: evidence?.runDetails)
             }
         }.font(.system(size: 14)).frame(maxWidth: .infinity, alignment: .leading)
     }

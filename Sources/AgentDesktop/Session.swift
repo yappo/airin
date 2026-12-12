@@ -30,7 +30,17 @@ final class Session {
     private(set) var settings: ModelSettings
     private(set) var workspace: URL?
     private(set) var recent: [URL]
-    private(set) var project = ProjectRecord()
+    private var savedProject = ProjectRecord()
+    private var temporaryProject = ProjectRecord()
+    private(set) var toolMode: ToolMode = .standard
+    private(set) var interaction: AgentInteraction?
+    var inspecting: Bool { toolMode == .readOnly && chat == nil }
+    var verifying: Bool { toolMode == .verify && chat == nil }
+    var temporary: Bool { toolMode.isTemporary && chat == nil }
+    private(set) var project: ProjectRecord {
+        get { temporary ? temporaryProject : savedProject }
+        set { if temporary { temporaryProject = newValue } else { savedProject = newValue } }
+    }
     private(set) var chat: Discussion?
     private(set) var discussions = [Discussion]()
     private(set) var loading = false
@@ -77,11 +87,14 @@ final class Session {
         guard !loading, !stopping, settings.directory != nil else { return false }
         if running { return chat == nil && hasText }
         if chat != nil { return hasText }
+        if temporary { return workspace != nil && hasText }
         return workspace != nil && (hasText || (project.canResume && !project.completed))
     }
     var sendTitle: String {
         if chat != nil { return "送信" }
         if running { return "指示を送る" }
+        if inspecting { return "調査を開始" }
+        if verifying { return "検証を開始" }
         if project.canResume { return hasText || project.completed ? "追加で依頼" : "再開" }
         return "実装を開始"
     }
@@ -93,7 +106,27 @@ final class Session {
         settings.save(to: defaults)
     }
 
+    func selectMode(_ mode: ToolMode) {
+        guard !busy, chat == nil else { return }
+        if mode != toolMode && (mode.isTemporary || temporary) {
+            temporaryProject = ProjectRecord()
+            showReview = false
+            page = UUID()
+        }
+        toolMode = mode
+        error = nil
+        notice = nil
+    }
+
+    func respond(to request: AgentInteraction, with response: AgentInteraction.Response) {
+        guard request === interaction, request.respond(response) else { return }
+        interaction = nil
+        progress = "操作を確認中"
+    }
+
     private func changePage() {
+        toolMode = .standard
+        temporaryProject = ProjectRecord()
         showReview = false
         error = nil
         notice = nil
@@ -186,20 +219,40 @@ final class Session {
     func launch(_ arguments: [String], environment: [String: String] = ProcessInfo.processInfo.environment) async {
         guard !launchHandled else { return }
         launchHandled = true
-        quitAfterRun = arguments.contains("--quit-after-run")
         do {
             try settings.apply(environment)
-            func value(_ flag: String) throws -> String? {
-                guard let index = arguments.firstIndex(of: flag) else { return nil }
-                guard arguments.indices.contains(index + 1) else { throw EngineError("\(flag) の値を指定してください。") }
-                return arguments[index + 1]
+            var options = [String: String]()
+            var iterator = arguments.dropFirst().makeIterator()
+            while let flag = iterator.next() {
+                if flag == "--quit-after-run" { quitAfterRun = true; continue }
+                // Finder and AppKit supply single-dash arguments. Do not
+                // silently start a writable job for a misspelled long option.
+                if flag.hasPrefix("--permissions=") {
+                    guard options["--permissions"] == nil else {
+                        throw EngineError("--permissions は1回だけ指定してください。")
+                    }
+                    options["--permissions"] = String(flag.dropFirst("--permissions=".count))
+                    continue
+                }
+                guard ["--workspace", "--request", "--chat", "--permissions"].contains(flag) else {
+                    if flag.hasPrefix("--") { throw EngineError("認識できない起動オプションです。\(flag)") }
+                    continue
+                }
+                guard options[flag] == nil, let value = iterator.next(), !ToolMode.isOptionToken(value) else {
+                    throw EngineError("\(flag) の値を1つだけ指定してください。")
+                }
+                options[flag] = value
             }
-            if let prompt = try value("--chat") {
+            guard let selected = ToolMode(rawValue: options["--permissions"] ?? "standard") else {
+                throw EngineError("--permissions には standard、confirm、workspace、read-only、verify のいずれかを指定してください。")
+            }
+            if let prompt = options["--chat"] {
                 newChat()
                 draft = prompt
-            } else if let path = try value("--workspace") {
+            } else if let path = options["--workspace"] {
                 guard await openWorkspace(URL(fileURLWithPath: path, isDirectory: true)) else { return }
-                guard let prompt = try value("--request") else {
+                selectMode(selected)
+                guard let prompt = options["--request"] else {
                     if quitAfterRun { report("--request に依頼を指定してください。") }
                     return
                 }
@@ -210,12 +263,15 @@ final class Session {
             }
             if canSend { send() }
             else { report(settings.directory == nil ? "設定からモデルを選んでください。" : "依頼を入力してください。") }
-        } catch { report(error.localizedDescription) }
+        } catch {
+            if arguments.dropFirst().contains("--quit-after-run") { quitAfterRun = true }
+            report(error.localizedDescription)
+        }
     }
 
     private func report(_ message: String) {
         error = message
-        FileHandle.standardError.write(Data((message + "\n").utf8))
+        FileHandle.standardError.write(Data((AgentInteraction.display(message) + "\n").utf8))
         if quitAfterRun { exit(EXIT_FAILURE) }
     }
 
@@ -223,6 +279,7 @@ final class Session {
         guard let token, !stopping else { return }
         stopping = true
         token.cancel()
+        interaction = nil
     }
 
     func send() {
@@ -231,6 +288,7 @@ final class Session {
         if let token {
             pending.append(prompt)
             token.addInstruction(prompt)
+            interaction = nil
             draft = ""
             return
         }
@@ -241,11 +299,12 @@ final class Session {
             chat.partial = ""
             chat.lastSpeed = nil
         } else if let workspace {
-            kind = .project(workspace, resume: project.canResume)
+            if temporary { temporaryProject = ProjectRecord() }
+            kind = .project(workspace, resume: !temporary && project.canResume)
             if !project.canResume { project.request = prompt }
             else if !prompt.isEmpty { pending.append(prompt) }
         } else { return }
-        let job = Job(kind: kind, settings: settings, request: prompt)
+        let job = Job(kind: kind, settings: settings, request: prompt, toolMode: toolMode, interactive: !quitAfterRun)
         let stop = StopToken()
         token = stop
         started = Date()
@@ -264,6 +323,10 @@ final class Session {
         }
         for await update in stream {
             switch update {
+            case let .interaction(request):
+                guard !stopping, pending.isEmpty else { request.respond(.deny); continue }
+                interaction = request
+                progress = request.kind == .permission ? "操作の許可を待っています" : "回答を待っています"
             case let .fragment(text):
                 chat?.partial += text
                 if !progress.hasPrefix("応答を生成中") { progress = "回答を生成中" }
@@ -272,9 +335,10 @@ final class Session {
                 chat?.question = ""
                 chat?.partial = ""
                 chat?.lastSpeed = speed
-                if quitAfterRun { print(answer) }
+                if quitAfterRun { print(AgentInteraction.display(answer)) }
             case let .event(event):
                 if event.operation == "progress" { progress = event.message; continue }
+                if quitAfterRun && event.operation == "complete" { print(AgentInteraction.display(event.reportedText)) }
                 if event.operation == "instruction", pending.first == event.message { pending.removeFirst() }
                 project.append(event)
                 progress = event.operation == "start" ? (project.activities.last?.title ?? "操作") + "中" : "次の操作を準備中"
@@ -286,6 +350,8 @@ final class Session {
             if let chat {
                 pending.insert(job.request, at: 0)
                 if chat.partial.isEmpty { chat.question = "" }
+            } else if temporary {
+                pending.insert(job.request, at: 0)
             } else if case let .project(directory, resume) = job.kind, !resume,
                       (try? SessionFiles(directory: directory).url("request.txt")) == nil {
                 pending.insert(job.request, at: 0)
@@ -298,7 +364,9 @@ final class Session {
                 report(error.localizedDescription)
             }
         }
+        interaction = nil
         project.finish()
+        if toolMode == .workspace { toolMode = .standard }
         if !pending.isEmpty {
             draft = (pending + [draft]).filter { !$0.isEmpty }.joined(separator: "\n\n")
             pending.removeAll()

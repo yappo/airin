@@ -2,11 +2,11 @@ import Foundation
 import Testing
 @testable import QwenEngine
 
-private func withWorkspace(_ body: (CodingWorkspace) throws -> Void) throws {
+func withWorkspace(access: ToolAccess = ToolAccess(), _ body: (CodingWorkspace) throws -> Void) throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at:root, withIntermediateDirectories:false)
     defer { try? FileManager.default.removeItem(at:root) }
-    try body(CodingWorkspace(root:root, stop:StopToken()))
+    try body(CodingWorkspace(root:root, stop:StopToken(), access:access))
 }
 
 @Test func validatesModelMetadataThroughSnapshotLinks() throws {
@@ -87,11 +87,24 @@ private func withWorkspace(_ body: (CodingWorkspace) throws -> Void) throws {
             #expect(result.success)
             #expect(result.message == "exit 0\n\(observed)\n")
         }
+        let literal = try AgentTools.execute(ToolCall(name: "run_program", arguments: ["stdin": #"a\r\n"#]), in: ws)
+        #expect(literal.message.contains("Backslash sequences were passed literally"))
+        #expect(literal.message.hasSuffix("exit 0\n[97, 92, 114, 92, 110]\n"))
+        let terminated = try AgentTools.execute(ToolCall(name: "run_program", arguments: [
+            "stdin": #"a\r\n"#, "line_ending": "final_lf"
+        ]), in: ws)
+        #expect(terminated.message.contains("final line ending: LF"))
+        #expect(terminated.message.contains("Backslash sequences were passed literally"))
+        #expect(terminated.message.hasSuffix("exit 0\n[97, 92, 114, 92, 110, 10]\n"))
     }
 }
 
 @Test func refusesEscapes() throws {
-    try withWorkspace { ws in
+    let access = ToolAccess { request in
+        #expect(request.tool == "write_file" && request.details.hasPrefix("fixtures/.gitignore"))
+        request.respond(.allowOnce)
+    }
+    try withWorkspace(access: access) { ws in
         #expect(throws: EngineError.self) { try ws.write("../escape",content:"x") }
         try FileManager.default.createSymbolicLink(at:ws.root.appendingPathComponent("link"),
                                                   withDestinationURL:ws.root.deletingLastPathComponent())

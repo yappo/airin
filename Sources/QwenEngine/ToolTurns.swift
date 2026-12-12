@@ -7,9 +7,16 @@ struct ToolTurns {
     let effort: String
     let ws: CodingWorkspace
 
+    static let previewBytes = 12_000
+    static let previewCharacters = 6_000
+    static func needsPreview(_ text: String) -> Bool { text.utf8.count > previewBytes || text.count > previewCharacters }
+
     private func toolText(_ text: String) -> String {
-        if text.count <= 6000 { return text }
-        return String(text.prefix(3000)) + "\n…\n" + String(text.suffix(3000))
+        guard Self.needsPreview(text) else { return text }
+        let data = text.utf8
+        let head = String(decoding: data.prefix(Self.previewBytes / 2), as: UTF8.self)
+        let tail = String(decoding: data.suffix(Self.previewBytes / 2), as: UTF8.self)
+        return String(head.prefix(Self.previewCharacters / 2)) + "\n… (omitted, request a smaller range) …\n" + String(tail.suffix(Self.previewCharacters / 2))
     }
 
     func consume(_ answer: [Int], event: (AgentEvent) -> Void) throws -> TurnResult {
@@ -20,49 +27,118 @@ struct ToolTurns {
         if let last = visible.firstIndex(of:endThinking) { visible = visible[visible.index(after:last)...] }
         else if effort != "off" { throw EngineError("Assistant ended inside its reasoning block") }
         var results = [AgentEvent]()
-        while let begin = visible.firstIndex(of: open) {
+        try ws.stop.check()
+        if ws.stop.hasInstructions { return .next([]) }
+        // Validate the entire batch before the first side effect. In particular
+        // an incomplete second call must not silently commit the first one.
+        var calls = [ToolCall]()
+        var remaining = visible
+        do {
+            while let begin = remaining.firstIndex(of: open) {
+                let body = remaining[remaining.index(after: begin)...]
+                guard calls.count < 16, let finish = body.firstIndex(of: close),
+                      !body[..<finish].contains(open), !remaining[..<begin].contains(close) else {
+                    throw EngineError("Invalid tool batch. Return up to 16 complete calls.")
+                }
+                let call = try AgentTools.parse(tokenizer.decode(Array(body[..<finish])))
+                try AgentTools.validate(call, access: ws.access)
+                calls.append(call)
+                remaining = body[body.index(after: finish)...]
+            }
+            guard !remaining.contains(close) else { throw EngineError("Unexpected tool call terminator") }
+        } catch {
+            calls.removeAll()
+            let failure = AgentEvent(operation: "tool_error", message: error.localizedDescription, success: false)
+            results.append(failure)
+            try ws.record(failure); event(failure)
+        }
+        for var call in calls {
             try ws.stop.check()
             if ws.stop.hasInstructions { return .next([]) }
-            let body = visible[visible.index(after:begin)...]
-            guard let finish = body.firstIndex(of: close) else { throw EngineError("Unterminated tool call") }
+            if call.name == "run_program", call.arguments["command"] == nil, let runner = ws.lastProjectRunner {
+                var arguments = call.arguments
+                arguments["command"] = runner
+                call = ToolCall(name: call.name, arguments: arguments)
+            }
             let id = UUID().uuidString
+            let intent = AgentEvent(operation: "start", message: call.summary, success: true, callID: id, arguments: call.arguments)
+            try ws.record(intent); event(intent)
             var result: AgentEvent
             do {
-                var call = try AgentTools.parse(tokenizer.decode(Array(body[..<finish])))
-                if call.name == "run_program", call.arguments["command"] == nil, let runner = ws.lastProjectRunner {
-                    var arguments = call.arguments
-                    arguments["command"] = runner
-                    call = ToolCall(name:call.name,arguments:arguments)
+                result = try AgentTools.execute(call, in: ws)
+            } catch let denied as PermissionDenied {
+                result = AgentEvent(operation: "denied", message: denied.localizedDescription, success: false,
+                                    callID: id, permission: ws.permission)
+                try ws.record(result); event(result)
+                throw denied
+            } catch where error is SupersededTool || error is CancellationError {
+                result = AgentEvent(operation: "skipped", message: call.summary, success: false, callID: id,
+                                    permission: ws.permission == "pending" ? "cancelled" : ws.permission)
+                try ws.record(result); event(result)
+                try ws.stop.check()
+                return .next([])
+            } catch {
+                // An unavailable compiler or an empty project can be the actual
+                // finding. Do not require an unrelated command to return zero.
+                if ws.access.mode == .verify, call.name == "build" || call.name == "run_program" {
+                    ws.checks.missingResult()
                 }
-                let intent = AgentEvent(operation:"start",message:call.summary,success:true,callID:id,arguments:call.arguments)
-                try ws.record(intent); event(intent)
-                if ws.stop.hasInstructions {
-                    let skipped = AgentEvent(operation:"skipped",message:call.summary,success:false,callID:id)
-                    try ws.record(skipped); event(skipped)
-                    return .next([])
-                }
-                result = try AgentTools.execute(call, in:ws)
-            } catch is CancellationError { throw CancellationError() }
-            catch { result = AgentEvent(operation:"tool_error",message:error.localizedDescription,success:false) }
+                result = AgentEvent(operation: "tool_error", message: error.localizedDescription, success: false,
+                                    permission: ws.permission)
+            }
             result.callID = id
+            if result.success, ["read_file", "list_files", "search_files", "git_status", "git_diff"].contains(result.operation) { ws.inspected = true }
             results.append(result)
             try ws.record(result); event(result)
-            visible = body[body.index(after:finish)...]
+            // Later calls were generated without the answer or error. Give the
+            // model a turn to account for it before doing anything else.
+            if call.name == "ask_user" || result.comparison != nil || !result.success { break }
         }
         if results.isEmpty {
             if ws.stop.hasInstructions { return .next([]) }
-            if ws.lastRunPassed, ws.hasBuiltChanges, try ws.verified() {
-                let summary = tokenizer.decode(Array(visible)).trimmingCharacters(in:.whitespacesAndNewlines)
-                let done = AgentEvent(operation:"complete",message:summary,success:true)
-                try ws.record(done); event(done)
-                return .finished(summary)
+            let mode = ws.access.mode
+            let summary = tokenizer.decode(Array(visible)).trimmingCharacters(in: .whitespacesAndNewlines)
+            let currentBuild = try !mode.isTemporary && ws.hasBuiltChanges && ws.verified()
+            let verified = switch mode {
+            case .readOnly: ws.inspected
+            case .verify: ws.checks.canReport
+            case .standard, .confirm, .workspace: currentBuild && ws.lastRunPassed
             }
-            let check = AgentEvent(operation:"verification",message:"Completion needs changed source files and a successful run of their current build. Continue with the tools.",success:false)
+            try ws.stop.check()
+            if ws.stop.hasInstructions { return .next([]) }
+            let review = verified && !summary.isEmpty ? ws.comparisons.takeReview() : nil
+            if verified && !summary.isEmpty && review == nil {
+                let warnings = [ws.checks.warning, ws.comparisons.notice].compactMap { $0 }
+                let records = [ws.checks.summary, ws.comparisons.runSummary].compactMap { $0 }
+                let details = ws.comparisons.runDetails
+                let done = AgentEvent(operation: "complete", message: summary, success: true,
+                                      comparison: warnings.isEmpty ? nil : warnings.joined(separator: "\n"),
+                                      executionSummary: records.isEmpty ? nil : records.joined(separator: "\n"),
+                                      runDetails: details.isEmpty ? nil : details)
+                try ws.record(done); event(done)
+                return .finished(done.reportedText)
+            }
+            let reason: String
+            if let review {
+                reason = review
+            } else if verified {
+                reason = "Summarize the results for the user."
+            } else if mode == .readOnly {
+                reason = "Inspect the available files before reporting your findings."
+            } else if mode == .verify {
+                reason = "Use build to run the requested checks on an isolated copy. Report actual results including failures. Do not edit source files."
+            } else if currentBuild {
+                reason = "The changed files are already built. Check the last run_program result and retry any failed check. Verify a normal case with exit 0 on this build. An expected error alone is insufficient."
+            } else {
+                reason = "Completion needs changed source files and a successful run of their current build. Continue with the tools."
+            }
+            let check = AgentEvent(operation: "verification", message: reason, success: false)
             results.append(check); try ws.record(check); event(check)
         }
         var pending = [end] + tokenizer.encode("\n")
         for result in results {
-            pending += try tokenizer.frame(role:"tool",content:toolText(result.message))
+            let note = result.comparison.map { "\n" + $0 } ?? ""
+            pending += try tokenizer.frame(role:"tool",content:toolText(result.message) + note)
         }
         pending += try tokenizer.assistantPrefix(effort:effort)
         return .next(pending)

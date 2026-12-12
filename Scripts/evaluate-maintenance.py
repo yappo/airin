@@ -171,7 +171,7 @@ def start(work):
 def run(tag, binary, model, output, monitors):
     folder = output / tag
     start(folder)
-    command = ["/usr/bin/sandbox-exec", "-p", OFFLINE, binary, "implement", model, folder, TASK, "high"]
+    command = ["/usr/bin/sandbox-exec", "-p", OFFLINE, binary, "implement", model, folder, TASK, "high", "--permissions", "workspace"]
     env = projects["benchmark_environment"](os.environ, SEED, False)
     clocks = []
 

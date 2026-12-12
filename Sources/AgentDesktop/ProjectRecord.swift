@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import QwenEngine
 
@@ -10,18 +11,19 @@ struct Activity: Identifiable, Sendable {
     var interrupted = false
 
     var operation: String {
-        if let result, !["tool_error", "skipped"].contains(result.operation) { return result.operation }
+        if let result, !["tool_error", "skipped", "denied"].contains(result.operation) { return result.operation }
         return start?.message.split(separator: " ").first.map(String.init) ?? result?.operation ?? ""
     }
 
     var path: String? {
+        if operation == "move_file", let name = start?.arguments?["destination"] ?? result?.arguments?["destination"] { return name }
         if let path = start?.arguments?["path"] { return path }
         guard let text = result?.message, text.hasPrefix("Wrote ") else { return nil }
         return text.dropFirst(6).split(separator: "\n").first.map(String.init)
     }
 
     var patch: String? {
-        guard ["write_file", "edit_file"].contains(operation), result?.success == true,
+        guard ["write_file", "edit_file", "move_file", "delete_file"].contains(operation), result?.success == true,
               let file = result?.artifact, file.hasSuffix(".patch") else { return nil }
         return file
     }
@@ -32,13 +34,56 @@ struct Activity: Identifiable, Sendable {
     }
 
     var isCheck: Bool { ["build", "run_program", "run_command"].contains(operation) }
+
+    /// Some models return a structured checklist and repeat the complete
+    /// plan inside each step. Show each step once, preserving the raw journal.
+    var plan: String? {
+        guard operation == "update_plan", let result, result.success else { return nil }
+        let original = result.message
+        guard original.utf8.count <= 8192 else { return String(original.prefix(2048)) + "…" }
+        struct Step: Decodable {
+            let step: String
+            let status: String?
+            var text: String {
+                let state = switch status {
+                case "completed": "完了"
+                case "in_progress": "作業中"
+                case "pending": "未着手"
+                case let value: value ?? ""
+                }
+                return state.isEmpty ? step : "\(step)（\(state)）"
+            }
+        }
+        let bytes = Data(original.utf8)
+        let decoder = JSONDecoder()
+        let lines: [String]
+        if let steps = try? decoder.decode([Step].self, from: bytes) { lines = steps.map(\.text) }
+        else if let list = try? decoder.decode([String].self, from: bytes) { lines = list }
+        else { return original }
+        guard !lines.isEmpty, lines.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            return original
+        }
+        return lines.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
+    }
+
     var title: String {
         switch operation {
         case "list_files": "ファイル一覧"
         case "read_file": "読み込み"
+        case "create_fixture": "実行用のテストデータ作成"
+        case "read_run_file": "実行用コピーの読み込み"
         case "search_files": "検索"
         case "write_file": "書き込み"
         case "edit_file": "編集"
+        case "delete_file": "削除"
+        case "move_file": "移動"
+        case "show_changes": "変更の確認"
+        case "git_status": "Git の状態"
+        case "git_diff": "Git の差分"
+        case "read_log": "ログの確認"
+        case "ask_user": "質問"
+        case "update_plan": "作業計画"
+        case "denied": "許可されず停止"
         case "build": "ビルド"
         case "run_program": "実行"
         case "run_command": "コマンド"
@@ -50,6 +95,9 @@ struct Activity: Identifiable, Sendable {
     }
 
     var detail: String {
+        if operation == "move_file", let old = start?.arguments?["path"], let path { return old + " → " + path }
+        if let question = start?.arguments?["question"] { return question }
+        if let stream = start?.arguments?["stream"] { return stream }
         if let path { return path }
         if let query = start?.arguments?["query"] { return query }
         if isCheck {
@@ -72,11 +120,31 @@ struct Activity: Identifiable, Sendable {
         return ""
     }
 
+    var authorization: String? {
+        switch result?.permission {
+        case "approved-once": "今回だけ許可"
+        case "automatic": "自動で許可"
+        case "unavailable": "確認できず停止"
+        case "denied": "拒否"
+        case "cancelled": "確認を取り消し"
+        default: nil
+        }
+    }
+
     var outcome: String {
         if interrupted { return "中断" }
         guard let result else { return "処理中" }
         if result.operation == "skipped" { return "取り消し" }
+        if result.operation == "denied" { return authorization ?? "拒否" }
         if isCheck, let exit = result.message.split(separator: "\n").first(where: { $0.hasPrefix("exit ") }) {
+            if result.comparison != nil { return String(exit) + " ・ 改行形式で出力に差" }
+            if exit.hasSuffix(" (output mismatch)") {
+                return String(exit.dropLast(" (output mismatch)".count)) + " ・ 出力が不一致"
+            }
+            if result.success, let args = start?.arguments,
+               args["expected_stdout"] != nil || args["expected_stderr"] != nil {
+                return String(exit) + " ・ 出力が一致"
+            }
             return String(exit)
         }
         return result.success ? "完了" : "未完了"
@@ -189,19 +257,19 @@ struct SessionFiles: Sendable {
     func source(_ name: String) throws -> URL {
         let failure = EngineError("作業フォルダ内に元のファイルが見つかりません。")
         var file = directory
-        for part in name.split(separator: "/", omittingEmptySubsequences: false) {
-            guard !part.isEmpty, !part.utf8.contains(0), ![".", "..", ".git", ".qwen-agent"].contains(part.lowercased())
-            else { throw failure }
-            file.appendPathComponent(String(part))
+        guard (try? WorkspacePaths.validate(name)) != nil else { throw failure }
+        for part in WorkspacePaths.components(name) {
+            file.appendPathComponent(part)
             guard (try? file.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { throw failure }
         }
-        guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { throw failure }
+        let info = try file.resourceValues(forKeys: [.isRegularFileKey, .linkCountKey])
+        guard info.isRegularFile == true, info.linkCount == 1 else { throw failure }
         return file
     }
 
     func url(_ name: String, folder: Bool = false) throws -> URL {
         let error = EngineError("記録が見つからないか、ファイルの種類が正しくありません。")
-        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.utf8.contains(0),
+        guard WorkspacePaths.valid(name),
               (try? state.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { throw error }
         let file = state.appendingPathComponent(name)
         let info = try file.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey])
@@ -210,8 +278,18 @@ struct SessionFiles: Sendable {
     }
 
     func read(_ name: String, limit: Int, tail: Bool = false) throws -> (text: String, truncated: Bool) {
-        let handle = try FileHandle(forReadingFrom: url(name))
+        _ = try url(name)
+        guard let root = realpath(directory.path, nil) else { throw EngineError("作業フォルダが見つかりません。") }
+        defer { free(root) }
+        let path = String(cString: root) + "/.qwen-agent/" + name
+        let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY)
+        guard descriptor >= 0 else { throw EngineError("実行記録を開けませんでした。") }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         defer { try? handle.close() }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
+            throw EngineError("通常の記録ファイルだけを開けます。")
+        }
         let size = try handle.seekToEnd()
         let truncated = size > limit
         try handle.seek(toOffset: tail && truncated ? size - UInt64(limit) : 0)

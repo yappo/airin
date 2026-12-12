@@ -1,14 +1,26 @@
 import AppKit
 import SwiftUI
 
+@MainActor
+private final class ApplicationDelegate: NSObject, NSApplicationDelegate {
+    let session = Session()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Command-line jobs must also start when macOS has not restored
+        // a visible window. Launch once for the entire process.
+        Task { await session.launch(CommandLine.arguments) }
+    }
+}
+
 @main
 struct LocalCodingApp: App {
-    @State private var session = Session()
+    @NSApplicationDelegateAdaptor(ApplicationDelegate.self) private var delegate
+    private var session: Session { delegate.session }
 
     var body: some Scene {
         Window("Local Coding Agent", id: "main") {
             SessionView(session: session)
-                .task { await session.launch(CommandLine.arguments) }
+                .onDisappear { if session.running { session.stop() } }
         }
         .defaultSize(width: 1080, height: 740)
         .commands {
@@ -48,18 +60,20 @@ struct SessionView: View {
                     } else if let directory = session.workspace {
                         Button("Finder で開く", systemImage: "folder") { NSWorkspace.shared.open(directory) }
                             .help("Finder で作業フォルダを開く")
-                        Button {
-                            session.showReview.toggle()
-                        } label: {
-                            Label("変更と実行", systemImage: "sidebar.right")
-                                .labelStyle(.titleAndIcon)
+                        if !session.temporary {
+                            Button {
+                                session.showReview.toggle()
+                            } label: {
+                                Label("変更と実行", systemImage: "sidebar.right")
+                                    .labelStyle(.titleAndIcon)
+                            }
+                            .keyboardShortcut("i", modifiers: [.command, .option])
+                            .help("変更と実行を表示・非表示（⌥⌘I）")
                         }
-                        .keyboardShortcut("i", modifiers: [.command, .option])
-                        .help("変更と実行を表示・非表示（⌥⌘I）")
                     }
                 }
                 .inspector(isPresented: $session.showReview) {
-                    if session.chat == nil, let directory = session.workspace {
+                    if session.chat == nil, !session.temporary, let directory = session.workspace {
                         ReviewPanel(directory: directory, project: session.project, selection: $review)
                             .inspectorColumnWidth(min: 245, ideal: 300, max: 430)
                     }
@@ -80,6 +94,8 @@ struct SessionView: View {
 
     private var subtitle: String {
         if session.chat != nil { return "相談 · このウインドウ内のみ" }
+        if session.inspecting { return "読み取り専用 · 調査結果は保存されません" }
+        if session.verifying { return "検証のみ · 検証結果は保存されません" }
         guard let directory = session.workspace else { return "Local Coding Agent" }
         return (directory.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
     }

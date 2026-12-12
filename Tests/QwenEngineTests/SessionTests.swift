@@ -20,7 +20,10 @@ import Testing
     }
     try "print(2)\n".write(to:root.appendingPathComponent("main.swift"),atomically:true,encoding:.utf8)
     do {
-        let workspace = try CodingWorkspace(root:root,stop:StopToken(),resume:true)
+        let workspace = try CodingWorkspace(root:root,stop:StopToken(),resume:true,access: ToolAccess {
+            #expect($0.details.contains("-print(2)") && $0.details.contains("+print(3)"))
+            $0.respond(.allowOnce)
+        })
         let prompt = try workspace.sessionRequest("追加の仕様")
         #expect(prompt.contains("最初の依頼"))
         #expect(prompt.contains("追加の仕様"))
@@ -31,6 +34,43 @@ import Testing
     }
     let reopened = try CodingWorkspace(root:root,stop:StopToken(),resume:true)
     #expect(try reopened.sessionRequest("").contains("追加の仕様"))
+}
+
+@Test func resumeRecoversOnlyPairedCommandLogsAndNeverAnApproval() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: root) }
+    do {
+        let ws = try CodingWorkspace(root: root, stop: StopToken(), access: ToolAccess(mode: .confirm) {
+            $0.respond(.allowOnce)
+        })
+        _ = try ws.sessionRequest("ログを確認")
+        let run = try AgentTools.execute(ToolCall(name: "run_command", arguments: [
+            "command": "cat", "stdin": "最初\n確認する行\n最後"
+        ]), in: ws)
+        try #require(run.success && run.permission == "approved-once")
+        try ws.record(run)
+        let pair = try #require(run.logs)
+        var forged = AgentEvent(operation: "build", message: "fake", success: true)
+        forged.logs = ["stdout":"request.txt", "stderr":"../secret"]
+        try ws.record(forged)
+        forged.logs = ["stdout":pair["stdout"]!, "stderr":UUID().uuidString + ".stderr.log"]
+        try ws.record(forged)
+        forged = AgentEvent(operation: "run_command", message: "extra", success: true)
+        forged.logs = pair.merging(["other":"request.txt"]) { a, _ in a }
+        try ws.record(forged)
+    }
+    let ws = try CodingWorkspace(root: root, stop: StopToken(), resume: true, access: ToolAccess(mode: .confirm))
+    _ = try ws.sessionRequest("")
+    let line = try AgentTools.execute(ToolCall(name: "read_log", arguments: [
+        "operation":"run_command", "stream":"stdout", "start_line":"2", "end_line":"2"
+    ]), in: ws)
+    #expect(line.message == "確認する行")
+    #expect(try ws.readLog("stdout", operation: nil) == "最初\n確認する行\n最後")
+    #expect(throws: EngineError.self) { try ws.readLog("stdout", operation: "build") }
+    #expect(throws: EngineError.self) { try ws.readLog("other", operation: "run_command") }
+    #expect(throws: PermissionDenied.self) { try ws.utility("cat", arguments: [], input: "next") }
 }
 
 @Test func cancelledSessionDoesNotStartCompiler() throws {

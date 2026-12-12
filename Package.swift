@@ -13,6 +13,7 @@ let package = Package(
         .target(name: "QwenEngine", resources: [.copy("Shaders"), .copy("model-manifest.json")]),
         .executableTarget(name: "AgentCLI", dependencies: ["QwenEngine"]),
         .executableTarget(name: "AgentDesktop", dependencies: ["QwenEngine"]),
+        .testTarget(name: "AgentCLITests", dependencies: ["AgentCLI", "QwenEngine"]),
         .testTarget(name: "AgentDesktopTests", dependencies: ["AgentDesktop", "QwenEngine"]),
         .testTarget(name: "QwenEngineTests", dependencies: ["QwenEngine"]),
     ]

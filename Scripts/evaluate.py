@@ -9,6 +9,7 @@ import json
 import math
 import os
 import random
+import re
 import shutil
 from pathlib import Path
 from statistics import median
@@ -131,7 +132,11 @@ def grade(task, binary):
             run([db,"done","99"],status=2,stderr="unknown task")
 
 def check_journal(workspace, require_repair=False):
-    events = [json.loads(line) for line in (workspace/".qwen-agent/events.jsonl").read_text().splitlines()]
+    state = workspace.resolve() / ".qwen-agent"
+    journal = state / "events.jsonl"
+    if state.is_symlink() or journal.is_symlink() or not journal.is_file():
+        raise ValueError("expected a local agent journal")
+    events = [json.loads(line) for line in journal.read_text().splitlines()]
     if not events or events[-1]["operation"] != "complete":
         raise ValueError("incomplete agent journal")
     last_edit = last_build = last_run = -1
@@ -139,7 +144,7 @@ def check_journal(workspace, require_repair=False):
         if not event["success"]:
             continue
         op = event["operation"]
-        if op in ("write_file","edit_file") and event["message"].endswith(".swift"):
+        if op in ("write_file","edit_file") and event["message"].split("\n", 1)[0].endswith(".swift"):
             last_edit = index
         elif op == "build":
             last_build = index
@@ -151,6 +156,40 @@ def check_journal(workspace, require_repair=False):
         first_edit = next(i for i,e in enumerate(events) if e["operation"] in ("write_file","edit_file") and e["success"])
         if not any(e["operation"]=="build" and not e["success"] and "error:" in e["message"] for e in events[:first_edit]):
             raise ValueError("no real compiler diagnostic before the first repair")
+    # The default Swift compiler publishes "program". For a project build
+    # grade only a local executable actually run from the final build image.
+    image = events[last_build].get("artifact")
+    if image is None:
+        directory, command = state, "program"
+        if (directory / command).is_symlink():
+            raise ValueError("expected a regular Swift executable")
+    else:
+        if not re.fullmatch(r"build-[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}", image):
+            raise ValueError("invalid build image name")
+        directory = state / image
+        if directory.is_symlink() or not directory.is_dir():
+            raise ValueError("no local build image")
+        command = None
+        calls = {}
+        for event in events[last_build+1:]:
+            call_id = event.get("callID")
+            if not call_id or not event["success"]:
+                continue
+            if event["operation"] == "start":
+                calls[call_id] = event.get("arguments", {}).get("command", "")
+            if event["operation"] == "run_program":
+                name = calls.pop(call_id, "")
+                if "/" in name:
+                    if Path(name).is_absolute() or ".." in Path(name).parts:
+                        raise ValueError("invalid executable path")
+                    command = name
+        if command is None:
+            raise ValueError("no project executable was directly tested")
+    binary = (directory / command).resolve(strict=True)
+    if (not binary.is_relative_to(directory) or not binary.is_file() or
+            binary.stat().st_nlink != 1 or not os.access(binary, os.X_OK)):
+        raise ValueError("expected an executable inside the selected build")
+    return binary
 
 def tool_metrics(workspace, started_at):
     path = workspace/".qwen-agent/events.jsonl"
@@ -347,6 +386,9 @@ def main():
                 command = [desktop_binary,"--workspace",ws.resolve(),"--request",request,"--quit-after-run"]
             else:
                 command = [args.cli.resolve(),"implement",args.model.resolve(),ws.resolve(),request,args.effort]
+            # This fixture is created by the evaluator and explicitly permits repairing it.
+            if name == "repair":
+                command.extend(["--permissions", "workspace"])
             with (root/(ws.name+".log")).open("wb") as log, record_m4_counters(args.m4_gpu_monitor, counters, args.timeout):
                 proc = subprocess.run(["/usr/bin/sandbox-exec","-p",OFFLINE,*command],
                     stdout=log,stderr=subprocess.STDOUT,timeout=args.timeout,env=environment)
@@ -365,8 +407,9 @@ def main():
             result["generation_mode"] = actual.get("generation_mode", "standard")
             if "expert_weight_mode" in actual:
                 result["expert_weight_mode"] = actual["expert_weight_mode"]
-            check_journal(ws, require_repair=name=="repair")
-            grade(name,ws/".qwen-agent/program")
+            program = check_journal(ws, require_repair=name=="repair")
+            result["graded_program"] = str(program.relative_to(ws.resolve()))
+            grade(name, program)
             result["passed"] = True
         except Exception as exc:
             result["error"] = str(exc)

@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 enum ProjectCommand {
@@ -8,22 +9,65 @@ enum ProjectCommand {
         "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"
     ]
 
+    private static func executable(_ url: URL) -> Bool {
+        var info = stat()
+        return stat(url.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG && FileManager.default.isExecutableFile(atPath: url.path)
+    }
+
     static func executable(_ name: String, in project: URL) throws -> URL {
         guard !name.isEmpty, !name.utf8.contains(0) else { throw EngineError("Expected a project command") }
-        let files = FileManager.default
-        if name.contains("/") {
-            let url = (name.hasPrefix("/") ? URL(fileURLWithPath:name) : project.appendingPathComponent(name)).standardizedFileURL
-            guard url.resolvingSymlinksInPath().path.hasPrefix(project.resolvingSymlinksInPath().path + "/"), files.isExecutableFile(atPath:url.path)
+        if name.utf8.contains(47) {
+            let url = name.utf8.first == 47 ? URL(fileURLWithPath: name) : project.appendingPathComponent(name)
+            guard let path = realpath(url.path, nil) else { throw EngineError("Project executable not found") }
+            defer { free(path) }
+            // Both paths must use the same representation of /private/var.
+            guard let root = realpath(project.path, nil) else { throw EngineError("Project directory is unavailable") }
+            defer { free(root) }
+            let base = String(cString: root) + "/"
+            guard String(cString: path).utf8.starts(with: base.utf8), executable(url)
             else { throw EngineError("Use an installed command name or an executable inside the built project") }
             return url
         }
+        return try installed(name)
+    }
+
+    static func installed(_ name: String) throws -> URL {
+        guard WorkspacePaths.valid(name) else { throw EngineError("Expected an installed command name") }
         for dir in searchPath {
             let url = URL(fileURLWithPath:dir).appendingPathComponent(name)
             // Multi-call drivers select their mode using the invoked executable name.
-            if files.isExecutableFile(atPath:url.path) { return url }
+            if executable(url) { return url }
         }
         if let hint = versionHint(name) { throw EngineError(hint) }
         throw EngineError("Installed command not found: " + name)
+    }
+
+    // An unknown program might interpret "--version" as a file or action.
+    // Keep discovery of arbitrary names separate from actually invoking tools.
+    static func isVersionQuery(_ name: String, _ argv: [String]) -> Bool {
+        if name == "go" { return argv == ["version"] }
+        return argv == ["--version"] && [
+            "swift", "swiftc", "clang", "clang++", "gcc", "g++", "cc", "c++", "make", "cmake",
+            "python", "python3", "node", "perl", "ruby", "rustc", "cargo", "php", "zig", "deno", "bun"
+        ].contains(name)
+    }
+
+    // The host's mandatory sandbox stays in effect for the manifest,
+    // compiler and build products. Do not silently change a requested build.
+    static let swiftPackageOptions = [
+        "--disable-sandbox", "--build-system", "native", "--cache-path", ".cache",
+        "--config-path", ".config", "--security-path", ".security"
+    ]
+
+    static func buildHint(_ command: String, arguments: [String], output: String) -> String? {
+        guard command == "swift", arguments.first == "build",
+              output.contains("sandbox_apply: Operation not permitted") || output.contains("error: permissionDenied"),
+              !arguments.starts(with: ["build"] + swiftPackageOptions) else { return nil }
+        return """
+        SwiftPM cannot nest another sandbox here. The host sandbox remains mandatory for all subprocesses. \
+        For a local package try swift build \(swiftPackageOptions.joined(separator: " ")) with any needed build options. \
+        For a standalone CLI you can compile its source files directly.
+        """
     }
 
     // Only suggest commands from the same fixed directories used by build.
@@ -47,26 +91,46 @@ enum ProjectCommand {
         return "No installed command named " + name + ". Found " + versions.joined(separator:", ") + "."
     }
 
-    /// Include modes and link targets so a verified test never runs a different artifact.
-    static func fingerprint(_ directory: URL) throws -> Data {
+    /// Include modes and link targets. For a reused test directory check
+    /// every path in the original build, leaving room for new test data.
+    static func fingerprint(_ directory: URL, original: URL? = nil, fixtureLinks: [String: String] = [:],
+                            stop: StopToken? = nil) throws -> Data {
         let fm = FileManager.default
+        let files = try WorkspaceFiles(directory)
         let paths = try fm.subpathsOfDirectory(atPath:directory.path).sorted()
+        guard paths.count <= 100_000 else { throw EngineError("Too many files in the build output") }
+        let built = try original.map { Set(try fm.subpathsOfDirectory(atPath: $0.path)) }
+        let budget = FileBudget()
         var hash = SHA256()
         for path in paths {
+            try stop?.check()
             let item = directory.appendingPathComponent(path)
             let attributes = try fm.attributesOfItem(atPath:item.path)
             let type = attributes[.type] as? FileAttributeType
             let mode = attributes[.posixPermissions] as? NSNumber
+            if let built, !built.contains(path) {
+                if type == .typeSymbolicLink, let target = fixtureLinks[path],
+                   try fm.destinationOfSymbolicLink(atPath: item.path).utf8.elementsEqual(target.utf8) {
+                    continue
+                }
+                // Do not follow or import links and special files produced
+                // by a previous test when retaining its data.
+                guard type == .typeDirectory || type == .typeRegular else {
+                    throw EngineError("Unexpected link or special file in the test output")
+                }
+                if type == .typeRegular {
+                    let (file, info) = try files.file(path)
+                    try file.close()
+                    try budget.consume(Int(info.st_size))
+                }
+                continue
+            }
             hash.update(data:Data((path + "\0" + String(mode?.intValue ?? 0) + "\0").utf8))
             switch type {
             case .typeDirectory: hash.update(data:Data([0]))
             case .typeRegular:
                 hash.update(data:Data([1]))
-                let file = try FileHandle(forReadingFrom:item)
-                defer { try? file.close() }
-                var content = SHA256()
-                while let bytes = try file.read(upToCount:1_048_576), !bytes.isEmpty { content.update(data:bytes) }
-                hash.update(data:Data(content.finalize()))
+                hash.update(data: try files.digest(path, includeMode: false, budget: budget, stop: stop))
             case .typeSymbolicLink:
                 hash.update(data:Data([2]))
                 hash.update(data:Data((try fm.destinationOfSymbolicLink(atPath:item.path) + "\0").utf8))
@@ -82,7 +146,7 @@ enum ProjectCommand {
     (deny default)
     (import "system.sb")
     (deny network* file-write*)
-    (allow sysctl-read mach-lookup file-read-metadata process-fork)
+    (allow sysctl-read file-read-metadata process-fork)
     (allow file-read* file-map-executable process-exec
       (subpath "/System") (subpath "/usr/bin") (subpath "/bin") (subpath "/usr/lib")
       (subpath "/usr/share") (subpath "/usr/libexec") (subpath "/Library/Apple") (subpath "/Library/Developer")
