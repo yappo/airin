@@ -6,6 +6,7 @@ func main() throws {
     let usage = """
     qwen-agent implement MODEL WORKSPACE REQUEST [high|off|low|xhigh]
     qwen-agent resume MODEL WORKSPACE ADDITIONAL_INSTRUCTION [high|off|low|xhigh]
+    qwen-agent chat MODEL [--json] PROMPT [FOLLOW_UP ...]
     qwen-agent generate MODEL PROMPT [max-new-tokens]
     qwen-agent benchmark MODEL PROMPT [max-new-tokens] [--warm]
     qwen-agent tokenize|chat-tokens|tool-fixture MODEL TEXT
@@ -57,8 +58,9 @@ func main() throws {
         print(String(decoding: try JSONEncoder().encode(result),as:UTF8.self))
         return
     }
-    if args[0] == "implement" || args[0] == "resume" {
-        guard args.count >= 4 else { throw EngineError("Usage: qwen-agent implement MODEL WORKSPACE REQUEST [high|off|low|xhigh]") }
+    if args[0] == "implement" || args[0] == "resume" || args[0] == "chat" {
+        let json = args[0] == "chat" && args[2] == "--json"
+        guard args.count >= (args[0] == "chat" && !json ? 3 : 4) else { throw EngineError(usage) }
         let stop = StopToken()
         signal(SIGINT,SIG_IGN)
         let interrupt = DispatchSource.makeSignalSource(signal:SIGINT,queue:.global())
@@ -66,7 +68,15 @@ func main() throws {
         interrupt.resume()
         defer { interrupt.cancel() }
         let context = try QwenDecoder.selectedContextLength(ProcessInfo.processInfo.environment["QWEN_CONTEXT_TOKENS"])
-        let agent = try CodingAgent(modelDirectory:dir,contextLength:context)
+        let agent = try CodingAgent(modelDirectory:dir,contextLength:context,reuseToolPrefix:false)
+        if args[0] == "chat" {
+            for (i,prompt) in args.dropFirst(json ? 3 : 2).enumerated() {
+                let reply = try agent.chat(prompt,continuing:i > 0,stop:stop)
+                if json { print(String(decoding:try JSONEncoder().encode(reply),as:UTF8.self)) }
+                else { print(reply.text) }
+            }
+            return
+        }
         let summary = try agent.implement(args[3], workspace: URL(fileURLWithPath: args[2], isDirectory: true), effort: args.count > 4 ? args[4] : "high", resume: args[0] == "resume", stop:stop) { event in
             if let data = try? JSONEncoder().encode(event) { FileHandle.standardError.write(data + [10]) }
         }

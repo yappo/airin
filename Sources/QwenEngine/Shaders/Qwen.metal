@@ -9,6 +9,9 @@ inline float activation(float value) {
 inline float read_bf(device const uchar *w, uint i) {
     return as_type<float>((uint(w[2*i]) << 16) | (uint(w[2*i+1]) << 24));
 }
+inline float packed_bf(device const uchar *data, uint i) {
+    return float(as_type<bfloat>(reinterpret_cast<device const packed_uchar2 *>(data)[i]));
+}
 inline float sigmoidf(float x) { return 1.f / (1.f + exp(-x)); }
 // The checkpoint uses BF16 elementwise activations. The rounded reciprocal
 // and the subtraction on the positive branch both affect the stored value.
@@ -237,6 +240,214 @@ kernel void affine_prompt(device const uchar *weights, device const uchar *scale
         prompt_positions<8>(weights, scales, biases, input, out, p, lane, row, first);
 }
 
+// The inputs have already been rounded to BF16. Store eight vectors
+// of four positions and their FP32 sum per lane. Consecutive SIMD lanes
+// access consecutive vectors. An octet still uses the scalar addition order.
+kernel void prepare_bf_panel(device const float *x, device float4 *panel, constant uint *p,
+                             uint id [[thread_position_in_grid]]) {
+    uint lane = id % 32, block = id / 32;
+    uint first = id / (p[0] / 8) * 4, column = id * 8 % p[0];
+    device float4 *base = panel + block * 5 * 32;
+    device bfloat4 *values = reinterpret_cast<device bfloat4 *>(base);
+    float4 total = 0;
+    for (uint j = 0; j < 8; ++j) {
+        float4 v;
+        for (uint t = 0; t < 4; ++t) v[t] = x[min(first + t, p[1] - 1) * p[0] + column + j];
+        values[j * 32 + lane] = bfloat4(v);
+        total += v;
+    }
+    base[4 * 32 + lane] = total;
+}
+
+inline float4 read_panel(device const float4 *panel, uint block, uint lane, thread float4 *input) {
+    device const float4 *base = panel + block * 5 * 32;
+    device const bfloat4 *values = reinterpret_cast<device const bfloat4 *>(base);
+    for (uint j = 0; j < 8; ++j) input[j] = float4(values[j * 32 + lane]);
+    return base[4 * 32 + lane];
+}
+
+// One SIMD group handles two rows. Specializing these short batches keeps
+// the 2/3-position path small and lets the fourth position share a panel.
+template<uint positions, bool tiled = false>
+inline void short_q8(device const uchar *w, device const uchar *s, device const uchar *b,
+                     device const float *x, device float *out, constant uint *p, uint tid) {
+    uint row = (tid / 32) * 2, lane = tid % 32, rows = p[0], cols = p[1], shift = ctz(p[3]);
+    uint first = 0;
+    if constexpr (tiled) {
+        // Consecutive SIMD groups process the same two rows for different
+        // tiles. All four tiles of a 16-token prompt block share the reads.
+        uint tiles = (p[4] + 3) / 4, tile = (tid / 32) % tiles;
+        row = (tid / 32) / tiles * 2;
+        first = tile * 4;
+        x += tile * (cols / 8) * 5 * 4;
+    }
+    uint groups = cols >> shift;
+    w += p[6] + row * cols;
+    s += p[7] + row * groups * 2;
+    b += p[8] + row * groups * 2;
+    using Vector = vec<float, positions>;
+    Vector sums[2] = {};
+    for (uint block = 0; block < cols / 256; ++block) {
+        uint col = block * 256 + lane * 8;
+        Vector input[8], total = 0;
+        if constexpr (positions == 4) {
+            total = read_panel(reinterpret_cast<device const float4 *>(x),block,lane,input);
+        } else {
+            for (uint t = 0; t < positions; ++t) {
+                device const float4 *v = reinterpret_cast<device const float4 *>(x + t * cols + col);
+                float4 lo = v[0], hi = v[1];
+                for (uint j = 0; j < 8; ++j) {
+                    input[j][t] = j < 4 ? lo[j] : hi[j - 4];
+                    total[t] += input[j][t];
+                }
+            }
+        }
+        for (uint r = 0; r < 2; ++r) {
+            device const packed_uchar4 *codes = reinterpret_cast<device const packed_uchar4 *>(w + r * cols + col);
+            Vector dot = 0;
+            for (uint i = 0; i < 2; ++i) {
+                float4 q = float4(uchar4(codes[i]));
+                for (uint j = 0; j < 4; ++j) dot = fma(Vector(q[j]), input[4 * i + j], dot);
+            }
+            uint g = r * groups + (col >> shift);
+            sums[r] += fma(dot, Vector(packed_bf(s,g)), total * packed_bf(b,g));
+        }
+    }
+    for (uint r = 0; r < 2; ++r) {
+        for (uint t = 0; t < positions; ++t) {
+            float v = simd_sum(sums[r][t]);
+            if (!lane && (!tiled || first + t < p[4])) {
+                out[(first + t) * rows + row + r] = projection_output(v,p[5]);
+            }
+        }
+    }
+}
+
+#define SHORT_Q8_KERNEL(N) \
+kernel void affine_q8_##N(device const uchar *w, device const uchar *s, device const uchar *b, \
+                          device const float *x, device float *out, constant uint *p, \
+                          uint tid [[thread_position_in_grid]]) { short_q8<N>(w,s,b,x,out,p,tid); }
+SHORT_Q8_KERNEL(2)
+SHORT_Q8_KERNEL(3)
+SHORT_Q8_KERNEL(4)
+#undef SHORT_Q8_KERNEL
+
+kernel void affine_q8_tiles(device const uchar *w, device const uchar *s, device const uchar *b,
+                            device const float *x, device float *out, constant uint *p,
+                            uint tid [[thread_position_in_grid]]) {
+    short_q8<4,true>(w,s,b,x,out,p,tid);
+}
+
+
+#ifndef QWEN_DISABLE_MATRIX
+// Metal leaves matrix-to-lane mapping unspecified. Before selecting the
+// optimized projection, test the element mapping and reduction order.
+inline uint2 matrix_coordinates(uint lane) {
+    return uint2(((lane >> 2) & 4) + ((lane >> 1) & 3),
+                 (lane & 8) / 2 + (lane & 1) * 2);
+}
+kernel void check_matrix_layout(device bfloat *input, device float *output,
+                                uint lane [[thread_index_in_simdgroup]]) {
+    uint2 rc = matrix_coordinates(lane);
+    simdgroup_matrix<bfloat,8,8> x;
+    simdgroup_float8x8 y;
+    for (uint j = 0; j < 2; ++j) {
+        uint index = rc.x * 8 + rc.y + j;
+        x.thread_elements()[j] = bfloat(index);
+        y.thread_elements()[j] = float(index);
+    }
+    simdgroup_store(x,input);
+    simdgroup_store(y,output);
+
+    // The optimized reduction combines adjacent lanes, then pairs of
+    // pairs. Cancel two large values and check that the 1 on the next
+    // branch survives. Test each lane's group for each adjacent level.
+    bool ordered = true;
+    for (uint origin = 0; origin < 32; ++origin) {
+        uint index = lane ^ origin;
+        for (uint step = 1; step < 16; step *= 2) {
+            float v = index == 0 ? 0x1p26f : (index == step ? -0x1p26f : (index == 2 * step ? 1.f : 0.f));
+            float sum = simd_sum(v);
+            ordered = ordered && sum == 1.f;
+        }
+    }
+    if (lane == 0) output[64] = ordered ? 1.f : 0.f;
+}
+
+// 16 SIMD groups compute 32 rows by 8 positions. Each handles two adjacent
+// octets with a common scale and bias, keeping their FP32 partials distinct.
+// Reduce adjacent stripes before the transpose, matching short_q8's
+// FP32 addition order while halving threadgroup storage to 16 KiB.
+kernel void affine_q8_matrix(device const uchar *w, device const uchar *s, device const uchar *b,
+                             device const float *panel, device float *out, constant uint *p,
+                             uint group [[threadgroup_position_in_grid]],
+                             uint simd [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float stripes[4096];
+    uint rows = p[0], cols = p[1], tiles = (p[4] + 7) / 8, first = group % tiles * 8;
+    uint rowBase = group / tiles * 32;
+    uint2 rc = matrix_coordinates(lane);
+    uint row = rowBase + rc.x;
+    uint shift = ctz(p[3]), scales = cols >> shift;
+    w += p[6] + row * cols;
+    s += p[7] + 2 * row * scales;
+    b += p[8] + 2 * row * scales;
+    uint even = simd * 2;
+    // prepare_bf_panel packs four positions, 256 columns per block.
+    // A final group with only 1–4 tokens has no second panel.
+    // Replay the last valid panel for its discarded columns.
+    panel += min((first + rc.y) / 4, (p[4] - 1) / 4) * (cols / 8) * 20;
+    using Matrix = simdgroup_matrix<bfloat,8,8>;
+    float2 sums[4][2] = {};
+    for (uint col = even * 8; col < cols; col += 256) {
+        Matrix inputs[2];
+        float2 total[2];
+        device const float *block = panel + (col / 256) * 640;
+        for (uint i = 0; i < 2; ++i) {
+            uint stripe = even + i;
+            uint offset = (rc.x * 32 + stripe) * 2 + (rc.y % 4) / 2;
+            bfloat2 x = reinterpret_cast<device const bfloat2 *>(block)[offset];
+            for (uint j = 0; j < 2; ++j) inputs[i].thread_elements()[j] = x[j];
+            total[i] = *reinterpret_cast<device const float2 *>(block + 512 + stripe * 4 + rc.y % 4);
+        }
+        for (uint r = 0; r < 4; ++r) {
+            uint index = 8 * scales * r + (col >> shift);
+            float scale = packed_bf(s,index), bias = packed_bf(b,index);
+            device const uchar *codes = w + r * 8 * cols + col + rc.y;
+            for (uint i = 0; i < 2; ++i) {
+                uchar2 q = uchar2(*reinterpret_cast<device const packed_uchar2 *>(codes + i * 8));
+                Matrix weights;
+                for (uint j = 0; j < 2; ++j) weights.thread_elements()[j] = bfloat(q[j]);
+                simdgroup_float8x8 dot(0.f);
+                simdgroup_multiply_accumulate(dot,weights,inputs[i],dot);
+                float2 values = float2(dot.thread_elements()[0],dot.thread_elements()[1]);
+                sums[r][i] += fma(values,float2(scale),total[i] * bias);
+            }
+        }
+    }
+    // For one 8x8 tile, lane L has two values at adjacent columns.
+    // XOR the stripe number into the pair index to spread out the reads.
+    for (uint r = 0; r < 4; ++r) {
+        uint pair = (rc.x * 4 + rc.y / 2) ^ simd;
+        uint offset = (r * 16 + simd) * 64 + 2 * pair;
+        *reinterpret_cast<threadgroup float2 *>(stripes + offset) = sums[r][0] + sums[r][1];
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    // Each half of the SIMD group reduces 16 pairs for one output.
+    uint stripe = lane % 16;
+    for (uint idx = simd * 2 + lane / 16; idx < 256; idx += 32) {
+        uint r = idx / 64, y = idx % 64;
+        float result = stripes[(r * 16 + stripe) * 64 + (y ^ (stripe * 2))];
+        for (uint step = 1; step < 16; step *= 2) result += simd_shuffle_xor(result,ushort(step));
+        uint token = first + y % 8;
+        if (stripe == 0 && token < p[4]) {
+            out[token * rows + rowBase + r * 8 + y / 8] = projection_output(result,p[5]);
+        }
+    }
+}
+
+
+#endif
+
 // Gate and up use the same input and expert route. Compute two rows from
 // each matrix, preserving both BF16 projection stores before the SiLU product.
 template <uint bits>
@@ -296,6 +507,33 @@ kernel void dense_bf_mv(device const uchar *w, device const float *x, device flo
     if (!lane) out[row] = projection_output(s,p[1]);
 }
 
+// The router has one unquantized BF16 row per expert. Read each weight
+// once for the current tile, keeping each position's original reduction.
+template<uint positions>
+inline void router_rows(device const uchar *w, device const float *x, device float *out,
+                        constant uint *p, uint tid) {
+    uint row = tid / 32, lane = tid % 32;
+    vec<float,positions> sums = 0;
+    #pragma clang loop unroll_count(8)
+    for (uint i = lane; i < 2048; i += 32) {
+        float weight = packed_bf(w + p[3], row * 2048 + i);
+        for (uint t = 0; t < positions; ++t) sums[t] += x[t * 2048 + i] * weight;
+    }
+    for (uint t = 0; t < positions; ++t) {
+        float score = simd_sum(sums[t]);
+        if (!lane) out[t * p[2] + row] = projection_output(score, p[1]);
+    }
+}
+
+#define ROUTER_KERNEL(N) \
+kernel void router_##N(device const uchar *w, device const float *x, device float *out, \
+                       constant uint *p, uint tid [[thread_position_in_grid]]) { router_rows<N>(w,x,out,p,tid); }
+ROUTER_KERNEL(1)
+ROUTER_KERNEL(2)
+ROUTER_KERNEL(3)
+ROUTER_KERNEL(4)
+#undef ROUTER_KERNEL
+
 // Group normalization for hyper-connections, attention heads and gated delta heads.
 kernel void norm(device const float *x, device const uchar *w, device float *y,
                  constant uint *p, uint tid [[thread_position_in_grid]]) {
@@ -309,6 +547,47 @@ kernel void norm(device const float *x, device const uchar *w, device float *y,
         // Gated DeltaNet uses a BF16 norm weight and rounds before its
         // multiplication. Centered Qwen4 weights use an FP32 scale.
         y[start+i] = activation((p[2] ? normalized : activation(normalized)) * scale);
+    }
+}
+
+// Use the same lane partials as norm. Reordering the sum of squares
+// would change the result near BF16 rounding boundaries.
+inline float stream_inverse(device const float *x, uint lane) {
+    float sum = 0;
+    #pragma clang loop unroll(full)
+    for (uint i = 0; i < 64; ++i) {
+        float v = x[lane + i * 32];
+        sum += v * v;
+    }
+    return rsqrt(simd_sum(sum) / 2048 + 1e-6f);
+}
+
+kernel void stream_factors(device const float *x, device float *inverse, uint tid [[thread_position_in_grid]]) {
+    uint h = tid / 32, lane = tid % 32;
+    float inv = stream_inverse(x + h * 2048, lane);
+    if (!lane) inverse[h] = inv;
+}
+
+inline float stream_value(device const uchar *w, constant uint *p, uint h, uint col, float value, float inv) {
+    float scale = packed_bf(w + p[5], (p[1] ? (h % p[3]) * 2048 : 0) + col) + float(p[2]);
+    float normalized = value * inv;
+    return activation((p[2] ? normalized : activation(normalized)) * scale);
+}
+
+kernel void apply_stream_factors(device const float *x, device const uchar *w, device float *out,
+                                 device const float *inverse, constant uint *p, uint tid [[thread_position_in_grid]]) {
+    uint h = tid / 2048;
+    out[tid] = stream_value(w, p, h, tid % 2048, x[tid], inverse[h]);
+}
+
+// Four SIMD groups per stream avoid a second dispatch on larger batches.
+kernel void stream_norm(device const float *x, device const uchar *w, device float *out,
+                        constant uint *p, uint tid [[thread_position_in_grid]]) {
+    uint h = tid / 128, start = h * 2048;
+    float inv = stream_inverse(x + start, tid % 32);
+    #pragma clang loop unroll_count(8)
+    for (uint col = tid % 128; col < 2048; col += 128) {
+        out[start + col] = stream_value(w, p, h, col, x[start + col], inv);
     }
 }
 
@@ -519,7 +798,7 @@ inline float rotary_value(device const float *x, constant uint *p, uint i) {
     uint col=i%p[0];
     if(col>=64) return x[i];
     uint j=col%32;
-    float theta=float(p[1])*pow(10000000.f,-float(j)/32.f);
+    float theta=float(p[1] + (i / p[2]) * p[3])*pow(10000000.f,-float(j)/32.f);
     uint start=i-col;
     float a=x[start+j], b=x[start+j+32];
     return activation(col<32 ? a*cos(theta)-b*sin(theta) : b*cos(theta)+a*sin(theta));
@@ -527,6 +806,13 @@ inline float rotary_value(device const float *x, constant uint *p, uint i) {
 
 kernel void rope(device const float *x, device float *y, constant uint *p, uint i [[thread_position_in_grid]]) {
     y[i]=rotary_value(x,p,i);
+}
+
+// Pack the same column of four adjacent query heads into one float4.
+// Keep the rotary calculation and the stored values at their original precision.
+kernel void rope_queries(device const float *x, device float *out, constant uint *p, uint i [[thread_position_in_grid]]) {
+    uint head = i / 256;
+    out[(head / 4) * 1024 + (i % 256) * 4 + head % 4] = rotary_value(x,p,i);
 }
 
 kernel void rope_cache(device const float *x, device bfloat *cache, constant uint *p, uint i [[thread_position_in_grid]]) {
@@ -537,15 +823,32 @@ kernel void store_values(device const float *x, device bfloat *cache, uint i [[t
     cache[i]=bfloat(x[i]);
 }
 
-kernel void index_pool(device const float *key, device float *sum, device float *average,
-                       constant uint *p, uint i [[thread_position_in_grid]]) {
-    float total=(p[0]%4 ? sum[i] : 0.f)+key[i];
-    sum[i]=total; average[i]=activation(total*0.25f);
+// Carry each index sum across the chunk in order. Verification can
+// restore any prefix from the per-position sums without replaying it.
+kernel void index_pool(device const float *index, device float *sum, device float *averages,
+                       device float *snapshots, device float *queries, constant uint *p,
+                       uint i [[thread_position_in_grid]]) {
+    float total = p[0] % 4 ? sum[i] : 0.f;
+    for (uint t = 0; t < p[1]; ++t) {
+        uint pos = p[0] + t;
+        if (pos % 4 == 0) total = 0;
+        total += index[640 * t + 512 + i];
+        if (p[2]) snapshots[t * 128 + i] = total;
+        if (pos % 4 == 3) averages[(pos / 4 - p[0] / 4) * 128 + i] = activation(total * 0.25f);
+        if (t >= p[3]) {
+            for (uint h = 0; h < 4; ++h)
+                queries[(t - p[3]) * 512 + h * 128 + i] = index[t * 640 + h * 128 + i];
+        }
+    }
+    sum[i] = total;
 }
 
 kernel void index_scores(device const float *q, device const bfloat *key, device float *scores,
-                         uint tid [[thread_position_in_grid]]) {
-    uint block=tid/32,lane=tid%32;
+                         constant uint *p, uint tid [[thread_position_in_grid]]) {
+    uint t = tid / 32 / p[0], block = tid / 32 % p[0], lane = tid % 32;
+    if (block >= (p[1] + t) / 4) return;
+    q += t * 512;
+    scores += t * p[0];
     float score=0;
     for(uint h=0;h<4;++h) {
         float dot=0;
@@ -558,7 +861,10 @@ kernel void index_scores(device const float *q, device const bfloat *key, device
 // Scores are nonnegative floats. Select the 512th greatest bit pattern,
 // then include tied blocks from the highest index, as in MLX's sorted suffix.
 kernel void index_select(device const float *scores, device uint *blocks, constant uint *p,
-                         uint tid [[thread_position_in_threadgroup]]) {
+                         uint t [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {
+    uint length = (p[1] + t) / 4;
+    scores += t * p[0];
+    blocks += t * 512;
     // Find the exact 512th score, four bits per pass. Each SIMD group uses its
     // own histogram, and rank tracks the number still needed in the chosen bin.
     threadgroup atomic_uint bins[64];
@@ -569,7 +875,7 @@ kernel void index_select(device const float *scores, device uint *blocks, consta
         if(tid<64) atomic_store_explicit(&bins[tid],0u,memory_order_relaxed);
         threadgroup_barrier(mem_flags::mem_threadgroup);
         uint match=prefix;
-        for(uint j=tid;j<p[0];j+=128) {
+        for(uint j=tid;j<length;j+=128) {
             uint key=as_type<uint>(scores[j]);
             if((key&mask)==match)
                 atomic_fetch_add_explicit(&bins[(tid/32)*16+((key>>shift)&15)],1u,memory_order_relaxed);
@@ -589,12 +895,12 @@ kernel void index_select(device const float *scores, device uint *blocks, consta
     }
     if(tid>=32) return;
     uint lane=tid, threshold=prefix, available=rank, remaining=512;
-    for(uint base=0;base<p[0];base+=32) {
-        uint j=p[0]-1-(base+lane);
-        uint key=j<p[0]?as_type<uint>(scores[j]):0;
-        uint tied=j<p[0] && key==threshold;
+    for(uint base=0;base<length;base+=32) {
+        uint j=length-1-(base+lane);
+        uint key=j<length?as_type<uint>(scores[j]):0;
+        uint tied=j<length && key==threshold;
         uint ordinal=simd_prefix_exclusive_sum(tied);
-        uint take=j<p[0] && (key>threshold || (tied && ordinal<available));
+        uint take=j<length && (key>threshold || (tied && ordinal<available));
         uint rank=simd_prefix_exclusive_sum(take);
         if(take) blocks[remaining-1-rank]=j;
         remaining-=simd_sum(take);
@@ -602,49 +908,145 @@ kernel void index_select(device const float *scores, device uint *blocks, consta
     }
 }
 
+// One group per query. The input consists of nonnegative scores, so
+// unsigned FP32 bit patterns give the same order, including the cutoff.
+kernel void index_select_packed(device const uint *scores, device uint *blocks, constant uint *p,
+                                uint t [[threadgroup_position_in_grid]],
+                                uint tid [[thread_position_in_threadgroup]]) {
+    constexpr uint threads = 256, groups = threads / 32;
+    uint length = (p[1] + t) / 4, lane = tid % 32, group = tid / 32;
+    scores += t * p[0];
+    blocks += t * 512;
+    if (length == 512) {
+        blocks[tid] = tid;
+        blocks[tid + 256] = tid + 256;
+        return;
+    }
+
+    // Count 16 digits without contended increments. Each uint has two
+    // 16-bit counters. Even a row of equal scores fits (pitch <= 65535).
+    threadgroup uint4 bins[groups * 2];
+    uint threshold = 0, rank = 512, mask = 0;
+    for (int shift = 28; shift >= 0; shift -= 4) {
+        uint4 lo = 0, hi = 0;
+        for (uint j = tid; j < length; j += threads) {
+            uint key = scores[j];
+            if ((key & mask) != threshold) continue;
+            uint digit = (key >> shift) & 15;
+            uint value = 1u << ((digit & 1) * 16);
+            lo += select(uint4(0), uint4(value), (digit >> 1) == uint4(0,1,2,3));
+            hi += select(uint4(0), uint4(value), (digit >> 1) == uint4(4,5,6,7));
+        }
+        lo = simd_sum(lo);
+        hi = simd_sum(hi);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        if (!lane) {
+            bins[2 * group] = lo;
+            bins[2 * group + 1] = hi;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        // Each SIMD group finds the same digit. Count larger digits first.
+        uint digit = 15 - (lane % 16), pair = digit / 2;
+        uint packed = 0;
+        for (uint i = 0; i < groups; ++i) packed += bins[2 * i + pair / 4][pair % 4];
+        uint count = lane < 16 ? ((packed >> ((digit & 1) * 16)) & 65535u) : 0;
+        uint prior = simd_prefix_exclusive_sum(count);
+        bool chosen = rank > prior && rank <= prior + count;
+        threshold |= simd_sum(chosen ? digit : 0u) << shift;
+        rank -= simd_sum(chosen ? prior : 0u);
+        if (rank == simd_sum(chosen ? count : 0u)) break;
+        mask |= 15u << shift;
+    }
+
+    // Partition the row into consecutive ranges, newest first. Count ties
+    // separately to favor later blocks, then write in chronological order.
+    threadgroup uint2 totals[groups];
+    uint size = (length + threads - 1) / threads;
+    uint start = tid * size, end = min(start + size, length);
+    uint2 count = 0;
+    for (uint i = start; i < end; ++i) {
+        uint key = scores[length - 1 - i];
+        count += uint2(key > threshold, key == threshold);
+    }
+    uint2 prior = simd_prefix_exclusive_sum(count);
+    uint2 total = simd_sum(count);
+    if (!lane) totals[group] = total;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    for (uint i = 0; i < group; ++i) prior += totals[i];
+    uint ties = rank - min(prior.y, rank);
+    uint remaining = 512 - prior.x - min(prior.y, rank);
+    for (uint i = start; i < end; ++i) {
+        uint j = length - 1 - i, key = scores[j];
+        bool tied = key == threshold && ties > 0;
+        if (key > threshold || tied) blocks[--remaining] = j;
+        ties -= tied;
+    }
+}
+
 // Complete blocks are in chronological order, followed by the 0..3 newest tokens.
+inline uint attention_width(uint length) { return length <= 2048 ? length : 2048 + length % 4; }
+
 inline uint cache_position(uint slot, uint length, device const uint *blocks) {
     if(length<=2048) return slot;
     if(slot<2048) return blocks[slot/4]*4+slot%4;
     return length-length%4+slot-2048;
 }
 
-// Four adjacent query heads share one KV head. Each lane reads the key once
-// and accumulates each head's dot product in the original column order.
-kernel void score_keys(device const float *q, device const bfloat *keys, device float *scores,
+// One SIMD group reuses eight query heads across two neighboring key slots.
+// Keep the column accumulation and the lane reduction order of each dot product.
+kernel void score_keys(device const float4 *queries, device const bfloat *keys, device float *scores,
                        device const uint *blocks, constant uint *p, uint tid [[thread_position_in_grid]]) {
-    uint entry = tid / 32, lane = tid % 32, slot = entry % p[0];
-    uint head = (entry / p[0]) * 4;
-    uint t = cache_position(slot, p[1], blocks);
-    uint key = (t * 2 + head / 8) * 256;
-    float sums[4] = {};
-    for (uint col = lane; col < 256; col += 32) {
-        float value = float(keys[key + col]);
-        for (uint h = 0; h < 4; ++h) sums[h] += q[(head + h) * 256 + col] * value;
+    uint group = tid / 32, lane = tid % 32, pairs = (p[0] + 1) / 2;
+    uint first = (group % pairs) * 2, head = (group / pairs) * 8;
+    uint token = head / 16, length = p[1] + token, width = attention_width(length);
+    if (first >= width) return;
+    blocks += token * 512;
+    queries += (head / 4) * 256;
+    uint key[2];
+    for (uint j = 0; j < 2; ++j) {
+        uint t = cache_position(min(first + j, width - 1), length, blocks);
+        key[j] = (t * 2 + (head % 16) / 8) * 256;
     }
-    for (uint h = 0; h < 4; ++h) {
-        float sum = simd_sum(sums[h]);
-        if (!lane) scores[(head + h) * p[0] + slot] = sum / 16.f;
+    float4 sums[2][2] = {};
+    for (uint col = lane; col < 256; col += 32) {
+        float a = float(keys[key[0] + col]), b = float(keys[key[1] + col]);
+        for (uint i = 0; i < 2; ++i) {
+            float4 q = queries[i * 256 + col];
+            sums[0][i] += q * a;
+            sums[1][i] += q * b;
+        }
+    }
+    for (uint j = 0; j < 2; ++j) {
+        for (uint i = 0; i < 2; ++i) {
+            for (uint h = 0; h < 4; ++h) {
+                float score = simd_sum(sums[j][i][h]);
+                if (!lane && first + j < width) scores[(head + 4*i + h) * p[0] + first + j] = score / 16.f;
+            }
+        }
     }
 }
+
 kernel void softmax_rows(device float *scores, constant uint *p, uint tid [[thread_position_in_grid]]) {
     uint h=tid/32,lane=tid%32;
     device float *v=scores+h*p[0];
+    uint width = p[1] + h / 16;
     float m=-INFINITY;
-    for(uint i=lane;i<p[0];i+=32) m=max(m,v[i]);
+    for(uint i=lane;i<width;i+=32) m=max(m,v[i]);
     m=simd_max(m);
     float s=0;
-    for(uint i=lane;i<p[0];i+=32) { v[i]=exp(v[i]-m);s+=v[i]; }
+    for(uint i=lane;i<width;i+=32) { v[i]=exp(v[i]-m);s+=v[i]; }
     s=simd_sum(s);
-    for(uint i=lane;i<p[0];i+=32) v[i]/=s;
+    for(uint i=lane;i<width;i+=32) v[i]/=s;
 }
 kernel void sparse_softmax_rows(device float *scores, device const uint *blocks, constant uint *p,
                                 uint head [[threadgroup_position_in_grid]], uint tid [[thread_position_in_threadgroup]]) {
     threadgroup uint masks[16][8];
     threadgroup float values[2051];
     threadgroup float maxima[4], denominator;
-    const uint lane = tid % 32, group = tid / 32, width = p[0], length = p[1];
-    device float *row = scores + head * width;
+    const uint lane = tid % 32, group = tid / 32, length = p[1] + head / 16, width = attention_width(length);
+    blocks += (head / 16) * 512;
+    device float *row = scores + head * p[0];
     float localMax = -INFINITY;
     for (uint i = tid; i < width; i += 128) localMax = max(localMax, row[i]);
     float groupMax = simd_max(localMax);
@@ -683,26 +1085,50 @@ kernel void sparse_softmax_rows(device float *scores, device const uint *blocks,
     for (uint i = tid; i < width; i += 128) row[i] = values[i] / denominator;
 }
 
-kernel void attend(device const float *scores, device const bfloat *values, device const float *gate,
-                   device float *out, device const uint *blocks, constant uint *p, uint i [[thread_position_in_grid]]) {
-    uint head = i / 256, col = i % 256, width = p[0], length = p[1];
-    scores += head * width;
-    values += (head / 8) * 256 + col;
-    float s = 0;
-    // The sparse index selects entire four-token blocks in chronological order.
-    // Resolve the address once per block and issue its four independent loads.
-    for (uint block = 0; block < width / 4; ++block) {
-        uint first = length <= 2048 ? block : blocks[block];
-        device const bfloat *v = values + first * 4 * 512;
-        for (uint j = 0; j < 4; ++j) s += scores[block * 4 + j] * float(v[j * 512]);
+template<uint heads>
+inline void attend_heads(device const float *scores, device const bfloat *values, device const float *gate,
+                         device float *out, device const uint *blocks, constant uint *p, uint tid) {
+    uint head = tid / 256 * heads, col = tid % 256, length = p[1] + head / 16, width = attention_width(length);
+    scores += head * p[0];
+    blocks += (head / 16) * 512;
+    values += ((head % 16) / 8) * 256 + col;
+    float sums[heads] = {};
+    uint first = 0;
+    // Share eight value loads between heads. Pitches such as 2051 can
+    // misalign a row, so only assume scalar alignment for the four scores.
+    for (; first + 2 <= width / 4; first += 2) {
+        for (uint i = 0; i < 2; ++i) {
+            uint block = first + i, pos = length <= 2048 ? block : blocks[block];
+            float4 v;
+            for (uint j = 0; j < 4; ++j) v[j] = float(values[(pos * 4 + j) * 512]);
+            for (uint h = 0; h < heads; ++h) {
+                device const float *row = scores + h * p[0];
+                float4 s = float4(reinterpret_cast<device const packed_float4 *>(row)[block]);
+                for (uint j = 0; j < 4; ++j) sums[h] += s[j] * v[j];
+            }
+        }
     }
-    for (uint j = 0; j < width % 4; ++j) {
-        s += scores[width - width % 4 + j] * float(values[(length - length % 4 + j) * 512]);
+    for (uint j = first * 4; j < width; ++j) {
+        float value = float(values[cache_position(j,length,blocks) * 512]);
+        for (uint h = 0; h < heads; ++h) sums[h] += scores[h * p[0] + j] * value;
     }
-    out[i]=activation(activation(s)*activation_sigmoid(gate[i]));
+    for (uint h = 0; h < heads; ++h) {
+        uint index = (head + h) * 256 + col;
+        out[index] = activation(activation(sums[h]) * activation_sigmoid(gate[index]));
+    }
 }
 
-// Sort the at most 128 routed slots on-device. Each entry records its original
+kernel void attend_2(device const float *scores, device const bfloat *values, device const float *gate,
+                     device float *out, device const uint *blocks, constant uint *p, uint tid [[thread_position_in_grid]]) {
+    attend_heads<2>(scores,values,gate,out,blocks,p,tid);
+}
+
+kernel void attend_8(device const float *scores, device const bfloat *values, device const float *gate,
+                     device float *out, device const uint *blocks, constant uint *p, uint tid [[thread_position_in_grid]]) {
+    attend_heads<8>(scores,values,gate,out,blocks,p,tid);
+}
+
+// Sort the routed slots on-device. Each entry records its original
 // output slot, the start and length of its expert run, and its expert ID.
 kernel void order_experts(device const uint *ids, device uint4 *sorted, constant uint *p,
                           uint slot [[thread_position_in_grid]]) {
@@ -857,15 +1283,31 @@ kernel void stream_projection_8192(device const uchar *weights, device const uch
     }
 }
 
+// Expert selection permutes tokens, so keep a separate 256-column block
+// per token. Its 8 BF16 values and FP32 sum are reused by gate and up.
+kernel void prepare_expert_gate(device const float4 *x, device float *out, uint i [[thread_position_in_grid]]) {
+    uint lane = i % 32;
+    device float *block = out + (i / 32) * 160;
+    device bfloat4 *values = reinterpret_cast<device bfloat4 *>(block);
+    float4 lo = x[2*i], hi = x[2*i + 1];
+    values[lane] = bfloat4(lo);
+    values[lane + 32] = bfloat4(hi);
+    float sum = 0;
+    for (uint j = 0; j < 4; ++j) sum += lo[j];
+    for (uint j = 0; j < 4; ++j) sum += hi[j];
+    block[128 + lane] = sum;
+}
+
 // A router run contains slots that chose the same expert. Reuse each Q4
 // code, scale and bias across up to four positions without regrouping sums.
-template<bool gated, uint slots>
+template<bool gated, uint slots, bool prepared = false>
 inline void expert_slot_group(device const uchar *weights, device const uchar *scales, device const uchar *biases,
                               device const uchar *upWeights, device const uchar *upScales, device const uchar *upBiases,
                               device const float *input, device const uint4 *order, device float *output,
                               constant uint *params, uint rank, uint expert, uint row, uint lane) {
     constexpr uint rows = gated ? 512 : 2048, columns = gated ? 2048 : 512;
-    constexpr uint tileRows = gated ? 2 : 4, firstInset = gated ? 5 : 7;
+    constexpr uint lines = prepared && slots > 1 ? 2 : 4;
+    constexpr uint tileRows = gated ? lines / 2 : lines, firstInset = gated ? 5 : 7;
     uint weightInset = params[firstInset];
     uint firstRow = expert * rows + row;
     ulong weightOffset = ulong(firstRow) * (columns / 2);
@@ -881,36 +1323,48 @@ inline void expert_slot_group(device const uchar *weights, device const uchar *s
 
     uint slot[slots];
     for (uint t = 0; t < slots; ++t) slot[t] = order[rank + t].x;
-    float sums[4][slots] = {};
+    float sums[lines][slots] = {};
     for (uint col = lane * 8; col < columns; col += 256) {
         float inputs[8][slots], inputSums[slots] = {};
         for (uint t = 0; t < slots; ++t) {
             // Gate/up share the token input. Down uses the expert's gated activation.
             uint inputRow = gated ? slot[t] / 8 : slot[t];
-            device const float4 *values = reinterpret_cast<device const float4 *>(input + inputRow * columns + col);
-            float4 lo = values[0], hi = values[1];
-            for (uint j = 0; j < 8; ++j) {
-                inputs[j][t] = j < 4 ? lo[j] : hi[j - 4];
-                inputSums[t] += inputs[j][t];
+            if constexpr (prepared) {
+                device const float *base = input + (inputRow * columns + col) / 256 * 160;
+                device const bfloat4 *values = reinterpret_cast<device const bfloat4 *>(base);
+                float4 lo = float4(values[lane]), hi = float4(values[lane + 32]);
+                for (uint j = 0; j < 8; ++j) inputs[j][t] = j < 4 ? lo[j] : hi[j - 4];
+                inputSums[t] = base[128 + lane];
+            } else {
+                device const float4 *values = reinterpret_cast<device const float4 *>(input + inputRow * columns + col);
+                float4 lo = values[0], hi = values[1];
+                for (uint j = 0; j < 8; ++j) {
+                    inputs[j][t] = j < 4 ? lo[j] : hi[j - 4];
+                    inputSums[t] += inputs[j][t];
+                }
             }
         }
-        for (uint z = 0; z < 4; ++z) {
+        for (uint z = 0; z < lines; ++z) {
             bool up = gated && z >= tileRows;
             uint r = up ? z - tileRows : z;
             device const uchar *packed = (up ? upWeights : weights) + r * (columns / 2) + col / 2;
-            uint word = packed_words<4>(packed, (up ? params[8] : weightInset) & 3u).x;
+            uint inset = (up ? params[8] : weightInset) & 3u;
+            uint word = as_type<uint>(*reinterpret_cast<device const packed_uchar4 *>(packed + inset));
             uint meta = r * (columns / 64) + col / 64;
-            float scale = read_bf(up ? upScales : scales, meta);
-            float bias = read_bf(up ? upBiases : biases, meta);
+            float scale = packed_bf(up ? upScales : scales, meta);
+            float bias = packed_bf(up ? upBiases : biases, meta);
             float dots[slots] = {};
             for (uint j = 0; j < 8; ++j) {
-                float code = float((word >> (4 * j)) & 15);
+                // Binary16 represents each integer from 1024 through 1039
+                // exactly. Only the four-bit code passes through this format.
+                ushort bits = ushort(0x6400u | ((word >> (4 * j)) & 15u));
+                float code = float(as_type<half>(bits)) - 1024.f;
                 for (uint t = 0; t < slots; ++t) dots[t] = fma(code, inputs[j][t], dots[t]);
             }
             for (uint t = 0; t < slots; ++t) sums[z][t] += fma(dots[t], scale, inputSums[t] * bias);
         }
     }
-    for (uint z = 0; z < 4; ++z)
+    for (uint z = 0; z < lines; ++z)
         for (uint t = 0; t < slots; ++t) sums[z][t] = simd_sum(sums[z][t]);
     if (lane == 0) {
         for (uint t = 0; t < slots; ++t) {
@@ -927,7 +1381,7 @@ inline void expert_slot_group(device const uchar *weights, device const uchar *s
     }
 }
 
-template<bool gated>
+template<bool gated, bool prepared = false>
 inline void dispatch_expert_slots(device const uchar *w, device const uchar *s, device const uchar *b,
                                   device const uchar *up, device const uchar *us, device const uchar *ub,
                                   device const float *input, device const uint4 *order, device float *output,
@@ -935,14 +1389,28 @@ inline void dispatch_expert_slots(device const uchar *w, device const uchar *s, 
     constexpr uint tiles = gated ? 256 : 512, tileRows = gated ? 2 : 4;
     uint tile = tid / 32, rank = tile / tiles, row = (tile % tiles) * tileRows, lane = tid % 32;
     uint4 entry = order[rank];  // original slot, run start, run length, expert ID
-    uint offset = rank - entry.y;
-    if (offset % 4 != 0) return;
-    switch (min(4u, entry.z - offset)) {
-    case 4: expert_slot_group<gated,4>(w,s,b,up,us,ub,input,order,output,p,rank,entry.w,row,lane); break;
-    case 3: expert_slot_group<gated,3>(w,s,b,up,us,ub,input,order,output,p,rank,entry.w,row,lane); break;
-    case 2: expert_slot_group<gated,2>(w,s,b,up,us,ub,input,order,output,p,rank,entry.w,row,lane); break;
-    default: expert_slot_group<gated,1>(w,s,b,up,us,ub,input,order,output,p,rank,entry.w,row,lane); break;
+    uint offset = (rank - entry.y) % 4;
+    // In the prepared path a shared gate uses two ranks for the two
+    // halves of the rows. Each rank keeps fewer accumulators live.
+    if (offset >= (prepared ? 2u : 1u)) return;
+    rank -= offset;
+    uint count = min(4u, entry.z - (rank - entry.y));
+    if constexpr (prepared) {
+        if (count > 1) row = (tile % tiles) + offset * tiles;
     }
+    switch (count) {
+    case 4: expert_slot_group<gated,4,prepared>(w,s,b,up,us,ub,input,order,output,p,rank,entry.w,row,lane); break;
+    case 3: expert_slot_group<gated,3,prepared>(w,s,b,up,us,ub,input,order,output,p,rank,entry.w,row,lane); break;
+    case 2: expert_slot_group<gated,2,prepared>(w,s,b,up,us,ub,input,order,output,p,rank,entry.w,row,lane); break;
+    default: expert_slot_group<gated,1,prepared>(w,s,b,up,us,ub,input,order,output,p,rank,entry.w,row,lane); break;
+    }
+}
+
+kernel void prepared_expert_gate(device const uchar *w, device const uchar *s, device const uchar *b,
+                                 device const uchar *up, device const uchar *us, device const uchar *ub,
+                                 device const float *input, device const uint4 *order, device float *output,
+                                 constant uint *p, uint tid [[thread_position_in_grid]]) {
+    dispatch_expert_slots<true,true>(w,s,b,up,us,ub,input,order,output,p,tid);
 }
 
 kernel void grouped_expert_gate(device const uchar *w, device const uchar *s, device const uchar *b,
@@ -1017,12 +1485,50 @@ inline void vocabulary_tile(device const uint *tiles, device const float4 *x, de
 
 kernel void vocabulary_projection(device const uint *tiles, device const float4 *x, device float *out,
                                   constant uint *p, uint tid [[thread_position_in_grid]]) {
-    uint pairs = p[0] / 2, pair = (tid / 32) % pairs, start = (tid / 32 / pairs) * 4, lane = tid % 32;
+    // Adjacent groups reuse the same packed pair across position tiles.
+    uint groups = (p[2] + 3) / 4, pair = (tid / 32) / groups, start = (tid / 32 % groups) * 4, lane = tid % 32;
     switch (min(4u, p[2] - start)) {
     case 1: vocabulary_tile<1>(tiles, x, out, p, pair, start, lane); break;
     case 2: vocabulary_tile<2>(tiles, x, out, p, pair, start, lane); break;
     case 3: vocabulary_tile<3>(tiles, x, out, p, pair, start, lane); break;
     default: vocabulary_tile<4>(tiles, x, out, p, pair, start, lane); break;
+    }
+}
+
+// With four or more positions, reuse the BF16 panel layout from the dense
+// projections. Each of the 248320 scores still uses the full 6-bit row.
+kernel void vocabulary_panel(device const uint *tiles, device const float4 *panel, device float *out,
+                             constant uint *p, uint tid [[thread_position_in_grid]]) {
+    uint groups = (p[2] + 3) / 4, pair = (tid / 32) / groups, group = (tid / 32) % groups;
+    uint lane = tid % 32, blocks = p[1] / 256;
+    tiles += pair * blocks * 104;
+    float4 sums[2] = {};
+    for (uint block = 0; block < blocks; ++block) {
+        device const uint *tile = tiles + block * 104;
+        uint a = tile[lane], b = tile[32 + lane], c = tile[64 + lane];
+        uint2 metadata = reinterpret_cast<device const uint2 *>(tile + 96)[lane / 8];
+        float4 input[8];
+        float4 total = read_panel(panel,group * blocks + block,lane,input);
+        for (uint row = 0; row < 2; ++row) {
+            uint2 codes = vocabulary_codes(a,b,c,row);
+            float4 dot = 0;
+            for (uint i = 0; i < 2; ++i) {
+                for (uint j = 0; j < 4; ++j) {
+                    float code = float((codes[i] >> (6 * j)) & 63u);
+                    dot = fma(float4(code),input[i * 4 + j],dot);
+                }
+            }
+            float scale = as_type<float>(metadata[row] << 16);
+            float bias = as_type<float>(metadata[row] & 0xffff0000u);
+            sums[row] += fma(dot,float4(scale),total * bias);
+        }
+    }
+    for (uint row = 0; row < 2; ++row) {
+        for (uint t = 0; t < 4; ++t) {
+            float score = simd_sum(sums[row][t]);
+            uint position = group * 4 + t;
+            if (!lane && position < p[2]) out[position * p[0] + 2 * pair + row] = projection_output(score,p[3]);
+        }
     }
 }
 

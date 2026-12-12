@@ -6,6 +6,19 @@ import Testing
 @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
 func tiledProjectionMatchesSingleRowsForUnalignedWeights() throws {
     try withSmallGraph { graph in
+        if ProcessInfo.processInfo.environment["QWEN_REQUIRE_MATRIX_PROJECTION"] == "1" {
+            try #require(graph.usesMatrixProjection)
+            #expect(graph.promptWidth == 64)
+        }
+        // Full precision has no BF16 input panel. The fallback must not
+        // dispatch a kernel that requires one, even on an M4.
+        let fallback = try MetalGraph(graph.checkpoint,roundActivations:false,expertWeightMode:.mapped)
+        #expect(!fallback.usesMatrixProjection)
+        #expect(fallback.promptWidth == 16)
+        #expect(!fallback.parallelMix(4))
+        try fallback.begin()
+        #expect(throws: EngineError.self) { try fallback.dispatch("affine_q8_matrix",[],[],512) }
+        fallback.discard()
         let rows = 128, columns = 512, planes = 8
         func bytes(_ size: Int, inset: Int, salt: Int) throws -> Slice {
             let b = try graph.allocateBytes(size + 32)
@@ -45,6 +58,41 @@ func tiledProjectionMatchesSingleRowsForUnalignedWeights() throws {
                     }
                     try graph.finish()
                     #expect(memcmp(batched.pointer,reference.pointer,tokens*outputRows*4) == 0)
+                }
+                if bits == 8 {
+                    let widths = Array(2...16) + (graph.usesMatrixProjection ? [17,20,24,31,32,37,60,63,64] : [])
+                    let inputs = try graph.allocate(64*columns)
+                    for i in 0..<(64*columns) {
+                        let v = Float(i * 71 % 237 - 118) / 19
+                        inputs.pointer.assumingMemoryBound(to: Float.self)[i] = roundedBF16(v)
+                    }
+                    for n in widths {
+                        let tiles = (n+3)/4
+                        let panel = try graph.allocate(columns/8*5*4*tiles)
+                        let result = try graph.allocate(rows*4*tiles), reference = try graph.allocate(rows*n)
+                        memset(result.pointer,0xff,rows*4*tiles*4)
+                        let params = [rows,columns,bits,group,n,mode]
+                        try graph.begin()
+                        try graph.dispatch("affine_prompt",[w,s,b,inputs,reference],params,rows*16*tiles)
+                        if n >= 4 {
+                            try graph.dispatch("prepare_bf_panel",[inputs,panel],[columns,n],columns/8*tiles)
+                        }
+                        let kernel = n > 4 ? "affine_q8_tiles" : "affine_q8_\(n)"
+                        try graph.dispatch(kernel,[w,s,b,n >= 4 ? panel : inputs,result],params,rows*16*tiles)
+                        try graph.finish()
+                        #expect(memcmp(reference.pointer,result.pointer,rows*n*4) == 0)
+                        let tail = UnsafeBufferPointer(start:result.pointer.assumingMemoryBound(to:UInt32.self) + rows*n,
+                                                       count:rows*(4*tiles-n))
+                        #expect(tail.allSatisfy { $0 == UInt32.max })
+                        if n >= 6, graph.usesMatrixProjection {
+                            memset(result.pointer,0xff,rows*4*tiles*4)
+                            try graph.begin()
+                            try graph.dispatch("affine_q8_matrix",[w,s,b,panel,result],params,rows/32 * ((n+7)/8) * 512)
+                            try graph.finish()
+                            #expect(memcmp(reference.pointer,result.pointer,rows*n*4) == 0)
+                            #expect(tail.allSatisfy { $0 == UInt32.max })
+                        }
+                    }
                 }
                 if bits == 4 || bits == 8 {
                     // Distinct packed weights and metadata offsets for gate and up.
@@ -102,9 +150,56 @@ func tiledProjectionMatchesSingleRowsForUnalignedWeights() throws {
 }
 
 @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+func routerAndStreamKernelsPreserveReductionOrder() throws {
+    try withSmallGraph { graph in
+        let width = 2048, rows = 256, maxCount = 16 * 4 * width
+        let x = try graph.allocate(maxCount)
+        let actual = try graph.allocate(maxCount), expected = try graph.allocate(maxCount)
+        let factors = try graph.allocate(16 * 4)
+        let storage = try graph.allocateBytes(rows * width * 2 + 16)
+        var rng = SamplingGenerator(state:76213)
+        for i in 0..<maxCount {
+            x.pointer.assumingMemoryBound(to:Float.self)[i] = Float(Int(rng.next() % 8191) - 4095) / 997
+        }
+        for inset in [0, 7, 14] {
+            let w = Slice(buffer:storage.buffer,offset:inset,fileBacked:true)
+            for i in 0..<(rows * width) {
+                let v = Float(Int(rng.next() % 257) - 128) / 127
+                let ptr = w.pointer.assumingMemoryBound(to:UInt8.self) + i*2
+                ptr[0] = UInt8(truncatingIfNeeded:v.bitPattern >> 16)
+                ptr[1] = UInt8(truncatingIfNeeded:v.bitPattern >> 24)
+            }
+            for n in 1...4 {
+                let params = [width,ProjectionOutput.unrounded.rawValue,rows]
+                try graph.begin()
+                try graph.dispatch("dense_bf_mv",[w,x,expected],params,rows*n*32)
+                try graph.dispatch("router_\(n)",[w,x,actual],params,rows*32)
+                try graph.finish()
+                #expect(memcmp(expected.pointer,actual.pointer,rows*n*4) == 0)
+            }
+            for (groups, distinct, fold) in [(4,1,1), (1,0,1), (4,0,0)] {
+                for n in [1,2,3,4,8,16] {
+                    let heads = n * groups, params = [width,distinct,fold,groups]
+                    try graph.begin()
+                    try graph.dispatch("norm",[x,w,expected],params,heads*32)
+                    if n <= 3 {
+                        try graph.dispatch("stream_factors",[x,factors],[],heads*32)
+                        try graph.dispatch("apply_stream_factors",[x,w,actual,factors],params,heads*width)
+                    } else {
+                        try graph.dispatch("stream_norm",[x,w,actual],params,heads*128)
+                    }
+                    try graph.finish()
+                    #expect(memcmp(expected.pointer,actual.pointer,heads*width*4) == 0)
+                }
+            }
+        }
+    }
+}
+
+@Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
 func groupedAttentionAddressesEveryHeadAndSparseTail() throws {
     try withSmallGraph { graph in
-        for n in [7, 2048, 4100, 4101, 4102, 4103] {
+        for n in [1, 7, 13, 2048, 4100, 4101, 4102, 4103] {
             let width = n <= 2048 ? n : 2048 + n%4
             let blocks = try graph.allocate(512)
             let indices = blocks.pointer.assumingMemoryBound(to: UInt32.self)
@@ -115,8 +210,11 @@ func groupedAttentionAddressesEveryHeadAndSparseTail() throws {
                 return n-n%4+slot-2048
             }
             let q = try graph.allocate(4096), kv = try graph.allocateBytes(n*512*2)
-            let scores = try graph.allocate(16*width), out = try graph.allocate(4096), gate = try graph.allocate(4096)
+            let pitch = n <= 2048 ? width : 2051
+            let packed = try graph.allocate(4096), scores = try graph.allocate(16*pitch)
+            let out = try graph.allocate(4096), wide = try graph.allocate(4096), gate = try graph.allocate(4096)
             memset(gate.pointer,0,4096*4)
+            memset(scores.pointer,0xff,16*pitch*4)
             // Small integral inputs make the reference dot product exact in FP32.
             func kvValue(_ t: Int, _ head: Int, _ col: Int) -> Float {
                 Float((t % 7 + 3*head + col % 3) % 9 - 4)
@@ -129,14 +227,19 @@ func groupedAttentionAddressesEveryHeadAndSparseTail() throws {
             memset(q.pointer,0,4096*4)
             for h in 0..<16 { queries[h*256+h] = Float(h+1) }
             try graph.begin()
-            try graph.dispatch("score_keys",[q,kv,scores,blocks],[width,n],4*width*32)
-            try graph.dispatch("attend",[scores,kv,gate,out,blocks],[width,n],4096)
+            // At position zero RoPE is the identity, including when packing queries.
+            try graph.dispatch("rope_queries",[q,packed],[256,0,4096,1],4096)
+            try graph.dispatch("score_keys",[packed,kv,scores,blocks],[pitch,n],2*((pitch+1)/2)*32)
+            try graph.dispatch("attend_2",[scores,kv,gate,out,blocks],[pitch,n],4096/2)
+            try graph.dispatch("attend_8",[scores,kv,gate,wide,blocks],[pitch,n],4096/8)
             try graph.finish()
+            #expect(memcmp(out.pointer,wide.pointer,4096*4) == 0)
             let result = scores.pointer.assumingMemoryBound(to: Float.self)
             let output = out.pointer.assumingMemoryBound(to: Float.self)
             for h in 0..<16 {
                 let expected = positions.map { Float(h+1)*kvValue($0,h/8,h)/16 }
-                #expect(Array(UnsafeBufferPointer(start: result+h*width,count: width)) == expected)
+                #expect(Array(UnsafeBufferPointer(start: result+h*pitch,count: width)) == expected)
+                for slot in width..<pitch { #expect(result[h*pitch+slot].bitPattern == UInt32.max) }
                 // KV columns repeat every three positions, including the final SIMD lane.
                 for col in [0,1,2,255] {
                     var sum: Float = 0
@@ -223,6 +326,17 @@ func specializedProjectionsMatchCanonicalRows() throws {
                 let params = [rows,cols,4,64,1]
                 try graph.dispatch("canonical_pair_gate", [w,s,b,up,b,s,values,order,reference], params, countOut*16)
                 try graph.dispatch("grouped_expert_gate", [w,s,b,up,b,s,values,order,actual], params, countOut*16)
+                try graph.finish()
+                #expect(memcmp(reference.pointer, actual.pointer, countOut*4) == 0)
+
+                let input = values.pointer.assumingMemoryBound(to: Float.self)
+                for i in 0..<(tokens*cols) { input[i] = roundedBF16(input[i]) }
+                let prepared = try graph.allocate(tokens * (cols / 256) * 160)
+                memset(actual.pointer,0xff,countOut*4)
+                try graph.begin()
+                try graph.dispatch("canonical_pair_gate", [w,s,b,up,b,s,values,order,reference], params, countOut*16)
+                try graph.dispatch("prepare_expert_gate", [values,prepared], [], tokens*cols/8)
+                try graph.dispatch("prepared_expert_gate", [w,s,b,up,b,s,prepared,order,actual], params, countOut*16)
             } else {
                 let params = [rows,cols,4,64,1,1,ProjectionOutput.unrounded.rawValue]
                 try graph.dispatch("canonical_pair_down", [w,s,b,values,reference,order], params, countOut*8)
@@ -273,6 +387,25 @@ func packedVocabularyPreservesFullScoresAndDraftRows() throws {
                 }
                 try graph.finish()
                 #expect(memcmp(baseline.pointer, result.pointer, n * rows * 4) == 0)
+            }
+            let rounded = try graph.allocate(width * columns)
+            for i in 0..<(width * columns) {
+                let value = inputs.pointer.assumingMemoryBound(to:Float.self)[i]
+                rounded.pointer.assumingMemoryBound(to:Float.self)[i] = roundedBF16(value)
+            }
+            for n in 4...width {
+                let groups = (n+3)/4, params = [rows,columns,n,ProjectionOutput.unrounded.rawValue]
+                memset(result.pointer,0xff,rows*width*4)
+                let panel = try graph.allocate(columns/8*5*4*groups)
+                try graph.begin()
+                try graph.dispatch("prepare_bf_panel",[rounded,panel],[columns,n],columns/8*groups)
+                try graph.dispatch("vocabulary_projection",[tiles,rounded,baseline],params,rows/2*groups*32)
+                try graph.dispatch("vocabulary_panel",[tiles,panel,result],params,rows/2*groups*32)
+                try graph.finish()
+                #expect(memcmp(baseline.pointer,result.pointer,n*rows*4) == 0)
+                for i in n*rows..<width*rows {
+                    #expect(result.pointer.assumingMemoryBound(to:UInt32.self)[i] == UInt32.max)
+                }
             }
             try graph.begin()
             try graph.dispatch("vocabulary_candidates", [tiles, inputs, ids, result], [columns], candidates.count * 32)

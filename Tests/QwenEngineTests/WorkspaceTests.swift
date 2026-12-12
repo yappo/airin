@@ -158,6 +158,49 @@ private func withWorkspace(_ body: (CodingWorkspace) throws -> Void) throws {
     }
 }
 
+@Test func rebuildExplainsWhenAProjectRunnerWasCleared() throws {
+    try withWorkspace { ws in
+        try ws.write("demo.py",content:"print(201)")
+        let build = ToolCall(name:"build",arguments:["command":"python3","arguments":#"["-m","py_compile","demo.py"]"#])
+        let explicit = ToolCall(name:"run_program",arguments:["command":"python3","arguments":#"["demo.py"]"#])
+        let implicit = ToolCall(name:"run_program",arguments:["arguments":#"["demo.py"]"#])
+        let first = try AgentTools.execute(build,in:ws)
+        try #require(first.success)
+        #expect(!first.message.contains("run_program.command"))
+        #expect(try AgentTools.execute(explicit,in:ws).message == "exit 0\n201\n")
+        #expect(try AgentTools.execute(implicit,in:ws).success)
+        try ws.write("demo.py",content:"print(202)")
+        let next = try AgentTools.execute(build,in:ws)
+        try #require(next.success)
+        #expect(next.message.contains("run_program.command"))
+        let log = try #require(next.logs?["stdout"])
+        #expect(try Data(contentsOf:ws.state.appendingPathComponent(log)).isEmpty)
+        #expect(ws.lastProjectRunner == nil)
+        #expect(throws:EngineError.self) { try AgentTools.execute(implicit,in:ws) }
+        #expect(try AgentTools.execute(explicit,in:ws).message == "exit 0\n202\n")
+        try ws.write("demo.py",content:"print(")
+        let failed = try AgentTools.execute(build,in:ws)
+        #expect(!failed.success && !failed.message.contains("run_program.command"))
+        #expect(throws:EngineError.self) { try AgentTools.execute(explicit,in:ws) }
+    }
+}
+
+@Test func anEmptyRunIsVisibleWithoutInventingProgramOutput() throws {
+    try withWorkspace { ws in
+        try ws.write("main.swift",content:"if let line = readLine() { print(line) }")
+        let build = try AgentTools.execute(ToolCall(name:"build",arguments:[:]),in:ws)
+        try #require(build.success)
+        #expect(!build.message.contains("stdout: 0 bytes"))
+        let empty = try AgentTools.execute(ToolCall(name:"run_program",arguments:[:]),in:ws)
+        #expect(empty.message == "exit 0\nstdout: 0 bytes (no output)")
+        #expect(empty.success && ws.lastRunPassed)
+        let log = try #require(empty.logs?["stdout"])
+        #expect(try Data(contentsOf:ws.state.appendingPathComponent(log)).isEmpty)
+        let newline = try AgentTools.execute(ToolCall(name:"run_program",arguments:["stdin":"\n"]),in:ws)
+        #expect(newline.message == "exit 0\n\n")
+    }
+}
+
 @Test func checksExpectedFailureWithoutDiscardingVerifiedHappyPath() throws {
     try withWorkspace { ws in
         try ws.write("main.swift",content:"import Darwin\nexit(CommandLine.arguments.count == 1 ? 0 : 2)")
@@ -281,5 +324,76 @@ private func withWorkspace(_ body: (CodingWorkspace) throws -> Void) throws {
         try #require(result.status == 0,"\(result.output)")
         let run = try ws.run([],stdin:"",command:"./selected-driver")
         #expect(run.output == "37\n","\(run.output)")
+    }
+}
+
+@Test func invalidCommandsReturnHintsWithoutRunningOrRewritingThem() throws {
+    try withWorkspace { workspace in
+        let call = ToolCall(name:"build",arguments:["arguments":#"["-m","unittest"]"#])
+        do {
+            _ = try AgentTools.execute(call,in:workspace)
+            Issue.record("An option alone cannot name a build command")
+        } catch let error as EngineError {
+            #expect(error.description.contains("build.command"))
+        }
+        do {
+            _ = try workspace.utility("invalid-utility",arguments:[],input:"")
+            Issue.record("Unknown utility executed")
+        } catch let error as EngineError {
+            #expect(error.description.contains("run_program"))
+        }
+        #expect(!workspace.lastRunPassed)
+        #expect(workspace.lastProjectRunner == nil)
+        #expect(!workspace.hasBuiltChanges)
+    }
+
+    let duplicate = "\n<function=list_files>\n</function>\n</function>\n"
+    do {
+        _ = try AgentTools.parse(duplicate)
+        Issue.record("Duplicate closing tag accepted")
+    } catch let error as EngineError {
+        #expect(error.description.contains("after </function>"))
+    }
+    #expect(throws:EngineError.self) { try AgentTools.parse("<function=list_files>\n") }
+}
+
+@Test func versionSuggestionsOnlyIncludeExecutableFilesInTheSearchPath() throws {
+    try withWorkspace { ws in
+        let paths = [ws.root.path]
+        let fm = FileManager.default
+        try fm.createDirectory(at:ws.root.appendingPathComponent("tool2"),withIntermediateDirectories:false)
+        try ws.write("tool3",content:"")
+        try ws.write("tool4",content:"")
+        try fm.setAttributes([.posixPermissions:0o755], ofItemAtPath:ws.root.path+"/tool4")
+        let suggestion = try #require(ProjectCommand.versionHint("tool",directories:paths))
+        #expect(suggestion.contains("tool4"))
+        #expect(!suggestion.contains("tool3"))
+        #expect(!suggestion.contains("tool2"))
+        #expect(ProjectCommand.versionHint("tool4",directories:paths) == nil)
+        #expect(ProjectCommand.versionHint("./tool",directories:paths) == nil)
+        #expect(ProjectCommand.versionHint("tool",directories:[]) == nil)
+        try ws.write("tool",content:"")
+        try fm.setAttributes([.posixPermissions:0o755], ofItemAtPath:ws.root.path+"/tool")
+        #expect(ProjectCommand.versionHint("tool",directories:paths) == nil)
+    }
+}
+
+@Test func failedTestGetsARebuildHintButTheNextRunStillRequiresANewBuild() throws {
+    try withWorkspace { ws in
+        let write = ToolCall(name:"write_file", arguments:["path":"demo.py","content":"exit(1)"])
+        #expect(try AgentTools.execute(write,in:ws).message == "Wrote demo.py")
+        let build = ToolCall(name:"build", arguments:["command":"python3","arguments":#"["-m","py_compile","demo.py"]"#])
+        let run = ToolCall(name:"run_program", arguments:["command":"python3","arguments":#"["demo.py"]"#])
+        try #require(try AgentTools.execute(build,in:ws).success)
+        try #require(try !AgentTools.execute(run,in:ws).success)
+        let edit = ToolCall(name:"edit_file", arguments:["path":"demo.py","old_text":"exit(1)","new_text":"print(1)"])
+        let result = try AgentTools.execute(edit,in:ws)
+        #expect(result.message.contains("build before run_program"))
+        #expect(throws:EngineError.self) { try AgentTools.execute(run,in:ws) }
+        try #require(try AgentTools.execute(build,in:ws).success)
+        try #require(try AgentTools.execute(run,in:ws).success)
+        let next = ToolCall(name:"edit_file", arguments:["path":"demo.py","old_text":"print(1)","new_text":"print(2)"])
+        #expect(try AgentTools.execute(next,in:ws).message == "Wrote demo.py")
+        #expect(throws:EngineError.self) { try AgentTools.execute(run,in:ws) }
     }
 }

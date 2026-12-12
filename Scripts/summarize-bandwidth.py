@@ -2,12 +2,89 @@
 import argparse
 from bisect import bisect_right
 from collections import Counter, defaultdict
+import csv
 import json
 import math
 from pathlib import Path
 from statistics import mean, median
 
 COUNTERS = ("GFX DCS RD", "GFX DCS WR", "DCS RD", "DCS WR")
+
+
+def _gpu_residency(a, b, key, dt):
+    """Validate the time base before using these optional M4 driver counters."""
+    ca, cb = a.get(key), b.get(key)
+    if not ca or not cb or ca.keys() != cb.keys():
+        return None
+    if key == "gpu_cltm_24Mticks":
+        if not {"NO_CLTM", "OFF"} <= ca.keys() or not any(k.startswith("P") and k[1:].isdigit() for k in ca):
+            return None
+    elif "PWR_ZONE" not in ca:
+        return None
+    ticks = {k: cb[k] - ca[k] for k in ca}
+    total = sum(ticks.values())
+    if min(ticks.values()) < 0 or not math.isclose(total / 24e6, dt, rel_tol=0.05):
+        return None
+    return {k: v / total for k, v in ticks.items() if v}
+
+
+def thermal_during_decode(samples, windows):
+    """Estimate the thermal readings over ordered, disjoint generation windows only."""
+    rows = [r["thermal"] for r in samples if "thermal" in r]
+    if len(rows) < 2:
+        return None
+    seconds = sum(w["endUptime"] - w["startUptime"] for w in windows)
+    measured, totals, peaks = Counter(), Counter(), Counter()
+    states = defaultdict(Counter)
+    i = 0
+    for a, b in zip(rows, rows[1:]):
+        left, right = a["uptime"], b["uptime"]
+        dt = right - left
+        if not 0 < dt <= 1.75:  # Don't extrapolate across missing one-second readings.
+            continue
+        while i < len(windows) and windows[i]["endUptime"] <= left:
+            i += 1
+        overlap = moment = 0.0
+        j = i
+        while j < len(windows) and windows[j]["startUptime"] < right:
+            lo = max(left, windows[j]["startUptime"])
+            hi = min(right, windows[j]["endUptime"])
+            overlap += hi - lo
+            # Integrate linear temperature interpolation over the intersection.
+            moment += (hi - lo) * ((lo - left) + (hi - left)) / (2 * dt)
+            j += 1
+        if overlap <= 0:
+            continue
+        if "state" in a:
+            states["macos_thermal_state"][str(a["state"])] += overlap
+        if "low_power_mode" in a:
+            states["low_power_mode"]["on" if a["low_power_mode"] else "off"] += overlap
+        for group in ("gpu_cltm", "gpu_power"):
+            fractions = _gpu_residency(a, b, group + "_24Mticks", dt)
+            for k, fraction in (fractions or {}).items():
+                states[group][k] += fraction * overlap
+        for group, prefixes in (("gpu", ("Tg",)), ("cpu", ("Te", "Tp"))):
+            start, end = [
+                {k: v for k, v in row.get("sensors_c", {}).items() if k.startswith(prefixes) and 0 < v < 140}
+                for row in (a, b)
+            ]
+            if not start or start.keys() != end.keys():
+                continue
+            totals[group] += (overlap - moment) * mean(start.values()) + moment * mean(end.values())
+            measured[group] += overlap
+            peaks[group] = max(peaks[group], max(start.values()), max(end.values()))
+
+    result = {key + "_sensors": dict(coverage=duration / seconds, mean_c=totals[key] / duration,
+                                     peak_neighboring_sample_c=peaks[key])
+              for key, duration in measured.items()}
+    for group, counts in states.items():
+        duration = sum(counts.values())
+        fractions = {k: v / duration for k, v in counts.items()}
+        result[group] = dict(coverage=duration / seconds, fractions=fractions)
+        if group == "gpu_cltm":
+            result[group]["p_state_fraction"] = sum(
+                v for k, v in fractions.items() if k.startswith("P") and k[1:].isdigit())
+    return result or None
 
 
 def sampled_bandwidth(samples, overlap_seconds, peak_gb_s, states=()):
@@ -241,6 +318,9 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
         }
         if proposal_rounds == rounds:
             result["target_gpu_ms_per_evaluated_position"] = target_ms / target_positions
+    thermal = thermal_during_decode(samples, windows)
+    if thermal:
+        result["thermal"] = thermal
     if states:
         ticks = sum(total[s] for s in states)
         if ticks <= 0:
@@ -332,6 +412,48 @@ def target_stage_profile(samples, windows, **options):
     }
 
 
+def write_thermal_csv(path, samples, windows, bin_seconds=10):
+    """Write a compact elapsed-time series, keeping missing measurements blank."""
+    if not windows or not any("thermal" in s for s in samples):
+        return
+    if bin_seconds <= 0:
+        raise ValueError("Expected a positive thermal interval")
+    times = [s["uptime"] for s in samples]
+    start = windows[0]["startUptime"]
+    groups = defaultdict(list)
+    for w in windows:
+        groups[int((w["startUptime"] - start) // bin_seconds)].append(w)
+    with path.open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["elapsed_s", "jobs", "confirmed_tokens", "decode_s", "tokens_per_second",
+                         "gpu_GB_per_s", "gpu_GB_per_token", "gpu_p15_fraction", "gpu_mean_c",
+                         "gpu_peak_neighboring_sample_c", "gpu_sensor_coverage", "cpu_mean_c",
+                         "cpu_sensor_coverage", "gpu_cltm_p_fraction", "gpu_cltm_coverage",
+                         "gpu_power_zone_fraction", "macos_thermal_states", "low_power_modes"])
+        for index in range(max(groups) + 1):
+            selected = groups[index]
+            if not selected:
+                writer.writerow([index * bin_seconds, "", 0, 0] + [None] * 14)
+                continue
+            left = max(0, bisect_right(times, selected[0]["startUptime"] - 2) - 1)
+            right = bisect_right(times, selected[-1]["endUptime"] + 2) + 1
+            stats = summarize(samples[left:right], selected)
+            thermal = stats.get("thermal", {})
+            gpu, cpu = (thermal.get(k + "_sensors", {}) for k in ("gpu", "cpu"))
+            cltm = thermal.get("gpu_cltm", {})
+            power = thermal.get("gpu_power", {}).get("fractions", {})
+            jobs = " ".join(dict.fromkeys(w["job"] for w in selected if "job" in w))
+            writer.writerow([index * bin_seconds, jobs, stats["confirmed_tokens"], stats["decode_seconds"],
+                             stats["confirmed_tokens_per_second"], stats["gpu_dram_GB_per_second"],
+                             stats["gpu_dram_GB_per_confirmed_token"],
+                             stats.get("gpu_reported_state_fraction", {}).get("P15"),
+                             gpu.get("mean_c"), gpu.get("peak_neighboring_sample_c"), gpu.get("coverage"),
+                             cpu.get("mean_c"), cpu.get("coverage"), cltm.get("p_state_fraction"),
+                             cltm.get("coverage"), power.get("PWR_ZONE", 0) if power else None,
+                             " ".join(sorted(thermal.get("macos_thermal_state", {}).get("fractions", {}))),
+                             " ".join(sorted(thermal.get("low_power_mode", {}).get("fractions", {})))])
+
+
 def resident_timeline(samples, windows, start, end, **options):
     """Measure sustained decode in five-minute wall-clock bins on the monitor's uptime clock."""
     if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end):
@@ -347,13 +469,14 @@ def resident_timeline(samples, windows, start, end, **options):
                "rounds": len(selected), "confirmed_tokens": 0, "decode_seconds": 0}
         if not selected:
             return row
-        left = max(0, bisect_right(times, selected[0]["startUptime"]) - 1)
-        right = bisect_right(times, selected[-1]["endUptime"]) + 1
+        # Include neighboring thermal readings even when AMC samples are much denser.
+        left = max(0, bisect_right(times, selected[0]["startUptime"] - 2) - 1)
+        right = bisect_right(times, selected[-1]["endUptime"] + 2) + 1
         report = summarize(samples[left:right], selected, **options)
         for key in ("confirmed_tokens", "decode_seconds", "confirmed_tokens_per_second",
                     "gpu_dram_GB_per_second", "system_dram_GB_per_second",
                     "gpu_dram_GB_per_confirmed_token", "gpu_command_time_fraction",
-                    "system_gpu_device_utilization_percent", "gpu_reported_state_fraction", "target_budget"):
+                    "system_gpu_device_utilization_percent", "gpu_reported_state_fraction", "target_budget", "thermal"):
             if key in report:
                 row[key] = report[key]
         return row
@@ -378,6 +501,7 @@ if __name__ == "__main__":
     parser.add_argument("--target-tok-s", type=float, help="Calculate required bandwidth at the observed traffic per confirmed token")
     parser.add_argument("--include-late", action="store_true",
                         help="Also report complete rounds starting after half the cumulative decode time")
+    parser.add_argument("--thermal-csv", type=Path, help="Also save ten-second bins when thermal readings are present")
     parser.add_argument("--resident-uptime", nargs=2, type=float, metavar=("START", "END"),
                         help="Also report five-minute wall-clock bins and the latter half of the model-resident interval")
     args = parser.parse_args()
@@ -403,6 +527,8 @@ if __name__ == "__main__":
             report["target_stage_profile"] = stages
         if args.resident_uptime:
             report["resident_timeline"] = resident_timeline(rows, selected, *args.resident_uptime, **options)
+        if args.thermal_csv:
+            write_thermal_csv(args.thermal_csv, rows, selected)
         print(json.dumps(report, indent=2))
     except (KeyError, ValueError) as e:
         parser.exit(1, f"Cannot summarize bandwidth: {e}\n")

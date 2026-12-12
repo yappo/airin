@@ -19,7 +19,7 @@ func withSmallGraph(_ run: (MetalGraph) throws -> Void) throws {
             let values = (0..<count).map { Float(($0 / 5) % 13) }
             values.withUnsafeBytes { scores.pointer.copyMemory(from:$0.baseAddress!,byteCount:$0.count) }
             try graph.begin()
-            try graph.dispatch("index_select",[scores,blocks],[count],128)
+            try graph.dispatch("index_select",[scores,blocks],[count,count*4],128)
             try graph.finish()
             let actual = Array(UnsafeBufferPointer(start:blocks.pointer.assumingMemoryBound(to:UInt32.self),count:512)).map(Int.init)
             let expected = values.indices.sorted { (values[$0],$0) > (values[$1],$1) }.prefix(512).sorted()
@@ -63,7 +63,7 @@ func withSmallGraph(_ run: (MetalGraph) throws -> Void) throws {
                 }
             }
             try graph.begin()
-            try graph.dispatch("softmax_rows",[dense],[n],16*32)
+            try graph.dispatch("softmax_rows",[dense],[n,n],16*32)
             try graph.dispatch("sparse_softmax_rows",[compact,ids],[width,n],16*128)
             try graph.finish()
             let equal = (0..<16).allSatisfy { head in
@@ -108,5 +108,75 @@ func committedHistoryPreservesFutureAttentionExactly() throws {
             return Data(bytes:output.pointer,count:2048*4)
         }
         #expect(try next(full)==next(partial))
+    }
+}
+
+@Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+func submittedLayersCompleteBeforeReuseOrReset() throws {
+    try withSmallGraph { graph in
+        let n = 16384
+        let x = try graph.allocate(n), y = try graph.allocate(n), z = try graph.allocate(n)
+        memset(x.pointer, 23, n * 4)
+        try graph.begin()
+        try graph.dispatch("copy_floats", [x,y], [], n)
+        try graph.submitPrefix()
+        try graph.dispatch("copy_floats", [y,z], [], n)
+        try graph.finish()
+        #expect(memcmp(x.pointer, z.pointer, n * 4) == 0)
+
+        memset(y.pointer, 0, n * 4)
+        try graph.begin()
+        try graph.dispatch("copy_floats", [x,y], [], n)
+        try graph.submitPrefix()
+        try graph.dispatch("copy_floats", [y,z], [], n)
+        graph.discard()
+        #expect(memcmp(x.pointer, y.pointer, n * 4) == 0)
+        try graph.begin()
+        try graph.dispatch("copy_floats", [y,z], [], n)
+        try graph.finish()
+        #expect(memcmp(x.pointer, z.pointer, n * 4) == 0)
+    }
+}
+
+@Test(.enabled(if: MTLCreateSystemDefaultDevice()?.name == "Apple M4"))
+func packedSelectionKeepsTiedBlocksInTimeOrderAndUsesEachQueryLength() throws {
+    try withSmallGraph { g in
+        // At 2049...2051 all complete blocks must be returned. In later
+        // rows put large scores in the unavailable columns to expose leaks.
+        for first in [2049, 2052, 4129, 32761, 65529, 262133] {
+            let rows = 8, pitch = (first + rows - 1) / 4
+            let scores = try g.allocate(pitch * rows)
+            let blocks = try g.allocate(512 * rows)
+            let data = scores.pointer.assumingMemoryBound(to:Float.self)
+            var expected = [UInt32]()
+            for t in 0..<rows {
+                let count = (first + t) / 4
+                let start = data.advanced(by:t * pitch)
+                for i in 0..<pitch {
+                    if i >= count { start[i] = .infinity }
+                    else {
+                        switch t % 4 {
+                        case 0: start[i] = 0
+                        case 1: start[i] = Float(bitPattern:0x3f80_0000 + UInt32(i * 117 % 53))
+                        case 2: start[i] = Float((i * 29) % 1997)
+                        default: start[i] = Float(i < 512 ? 100 : 0)
+                        }
+                    }
+                }
+                let selection = (0..<count).sorted { (start[$0],$0) > (start[$1],$1) }.prefix(512)
+                expected += selection.sorted().map(UInt32.init)
+            }
+            try g.begin()
+            try g.dispatch("index_select_packed",[scores,blocks],[pitch,first],rows * 256)
+            try g.finish()
+            let actual = UnsafeBufferPointer(start:blocks.pointer.assumingMemoryBound(to:UInt32.self),count:512 * rows)
+            #expect(actual.elementsEqual(expected))
+        }
+        let one = try g.allocate(1)
+        for args in [[65536,262144],[511,2049],[512,2052],[512,2048]] {
+            try g.begin()
+            #expect(throws:EngineError.self) { try g.dispatch("index_select_packed",[one,one],args,256) }
+            g.discard()
+        }
     }
 }

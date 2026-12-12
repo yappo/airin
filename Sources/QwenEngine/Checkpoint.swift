@@ -28,7 +28,7 @@ final class MappedShard: @unchecked Sendable {
         defer { close(fd) }
         var st = stat()
         guard fstat(fd, &st) == 0, st.st_size >= 8,
-              let ptr = mmap(nil, Int(st.st_size), PROT_READ, MAP_PRIVATE, fd, 0),
+              let ptr = mmap(nil, Int(st.st_size), PROT_READ, MAP_SHARED, fd, 0),
               ptr != MAP_FAILED else { throw EngineError("Cannot map \(url.path)") }
         let bytes = Int(st.st_size)
         do {
@@ -162,6 +162,23 @@ final class Checkpoint {
         config = quant
         maximumPositions = text["max_position_embeddings"] as? Int
     }
+    // Estimate the weights needed for a long, fully mapped conversation.
+    // The vision tower is unused. Both embedding tables are read a row
+    // at a time on the CPU. The runtime guard also checks actual allocations.
+    func mappedTextBytes() throws -> Int {
+        var bytes = 0
+        for name in index.keys {
+            guard name.hasPrefix("language_model.") || name.hasPrefix("mtp."),
+                  !name.hasPrefix(QwenDecoder.root + ".embed_tokens."),
+                  !name.hasPrefix(QwenDecoder.ple + ".ple_embedding.") else { continue }
+            let size = try tensor(name).byteCount
+            let (next, overflow) = bytes.addingReportingOverflow(size)
+            guard !overflow else { throw EngineError("Text weight size overflow") }
+            bytes = next
+        }
+        return bytes
+    }
+
     func tensor(_ name: String) throws -> Tensor {
         if let tensor = resolved[name] { return tensor }
         guard let file = index[name], URL(fileURLWithPath: file).lastPathComponent == file else { throw EngineError("Missing tensor \(name)") }

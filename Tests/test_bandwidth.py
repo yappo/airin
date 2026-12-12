@@ -1,4 +1,6 @@
+import csv
 import importlib.util
+import tempfile
 from pathlib import Path
 import unittest
 
@@ -12,6 +14,59 @@ eval_spec.loader.exec_module(evaluate)
 
 
 class SampledBandwidthTests(unittest.TestCase):
+    def test_thermal_uses_only_generation_and_keeps_physical_and_limit_states_separate(self):
+        samples = []
+        for t in (0, 1, 2):
+            sensors = dict(Tg0G=60 + 8*t, Tg0H=64 + 8*t, Tp01=50, Te05=60)
+            limits = dict(P3=18_000_000 * min(t, 1), NO_CLTM=6_000_000 * min(t, 1),
+                          OFF=24_000_000 * max(t-1, 0))
+            power = dict(PWR_ZONE=3_000_000 * t, OTHER=21_000_000 * t)
+            row = dict(uptime=t, sensors_c=sensors, state=t, low_power_mode=False,
+                       gpu_cltm_24Mticks=limits, gpu_power_24Mticks=power)
+            samples.append(dict.fromkeys(bandwidth.COUNTERS, t * 10**9) |
+                           {"uptime": t, "thermal": row, "GPUPH OFF": 0, "GPUPH P15": 24_000_000 * t})
+        windows = [dict(startUptime=a, endUptime=b, confirmedTokens=1)
+                   for a, b in [(0, .25), (.5, .75), (1, 1.5)]]
+        report = bandwidth.summarize(samples, windows)
+        self.assertEqual(report["gpu_reported_state_fraction"]["P15"], 1)
+        t = report["thermal"]
+        self.assertEqual(t["gpu_sensors"], dict(coverage=1, mean_c=68.5, peak_neighboring_sample_c=80))
+        self.assertEqual(t["cpu_sensors"]["mean_c"], 55)
+        self.assertEqual(t["gpu_cltm"]["p_state_fraction"], .375)
+        self.assertEqual(t["gpu_power"]["fractions"]["PWR_ZONE"], .125)
+        self.assertEqual(t["low_power_mode"]["fractions"], {"off": 1})
+        self.assertEqual(t["macos_thermal_state"]["fractions"], {"0": .5, "1": .5})
+
+    def test_thermal_omits_resets_clock_mismatch_and_sensor_gaps(self):
+        windows = [dict(startUptime=0, endUptime=5, confirmedTokens=5)]
+        def reading(t, ticks, **extras):
+            return dict(thermal=dict(uptime=t, gpu_cltm_24Mticks=dict(P3=ticks, NO_CLTM=0, OFF=0),
+                                     **extras))
+        samples = [reading(0, 100), reading(1, 0, sensors_c=dict(Tg0G=41)),
+                   reading(2, 400, sensors_c=dict(Tg0G=43)), reading(5, 72_000_400, sensors_c=dict(Tg0G=79))]
+        t = bandwidth.thermal_during_decode(samples, windows)
+        self.assertEqual(t, {"gpu_sensors": dict(coverage=.2, mean_c=42, peak_neighboring_sample_c=43)})
+        self.assertIsNone(bandwidth.thermal_during_decode([{}, {}], windows))
+        self.assertIsNone(bandwidth.thermal_during_decode(samples[:2], windows))
+
+    def test_thermal_csv_keeps_idle_time_and_unavailable_channels_blank(self):
+        samples = [dict.fromkeys(bandwidth.COUNTERS, t * 10**9) |
+                   dict(uptime=t, thermal=dict(uptime=t, sensors_c=dict(Tg0G=40+t)))
+                   for t in range(26)]
+        windows = [dict(startUptime=a, endUptime=a+1, confirmedTokens=5, job="002") for a in (1, 22)]
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "thermal.csv"
+            bandwidth.write_thermal_csv(out, [{"uptime": 1}], windows)
+            self.assertFalse(out.exists())
+            bandwidth.write_thermal_csv(out, samples, windows)
+            with out.open() as f:
+                rows = list(csv.DictReader(f))
+        self.assertEqual([r["elapsed_s"] for r in rows], ["0", "10", "20"])
+        self.assertEqual([r["gpu_mean_c"] for r in rows], ["41.5", "", "62.5"])
+        self.assertEqual([r["jobs"] for r in rows], ["002", "", "002"])
+        self.assertTrue(all(r["gpu_cltm_p_fraction"] == "" for r in rows))
+        self.assertEqual(rows[1]["tokens_per_second"], "")
+
     def test_resident_late_rate_uses_wall_time_and_complete_rounds(self):
         samples = [dict.fromkeys(bandwidth.COUNTERS, t * 10**9) | {"uptime": t}
                    for t in range(0, 1101, 100)]

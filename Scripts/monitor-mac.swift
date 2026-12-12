@@ -10,6 +10,33 @@ guard CommandLine.arguments.count == 3,
     FileHandle.standardError.write(Data("Usage: swift Scripts/monitor-mac.swift DURATION_SECONDS INTERVAL_SECONDS\n".utf8))
     exit(2)
 }
+// Launch Services can briefly omit Xcode during a long run. A prior PID
+// alone is not proof that Xcode is still alive. Ask the kernel for the
+// process start time again so that exits and PID reuse still stop the test.
+func processStart(_ pid: pid_t) -> UInt64? {
+    guard pid > 0 else { return nil }
+    var usage = rusage_info_v4()
+    let status = withUnsafeMutableBytes(of: &usage) {
+        proc_pid_rusage(pid, RUSAGE_INFO_V4, $0.baseAddress!.assumingMemoryBound(to: rusage_info_t?.self))
+    }
+    guard status == 0, usage.ri_proc_start_abstime > 0, usage.ri_proc_exit_abstime == 0 else { return nil }
+    return usage.ri_proc_start_abstime
+}
+
+struct XcodeMonitor {
+    private var lastSeen = [pid_t: UInt64]()
+    mutating func count(_ listed: [pid_t], startTime: (pid_t) -> UInt64?) -> Int {
+        if !listed.isEmpty {
+            lastSeen.removeAll(keepingCapacity: true)
+            for pid in listed { lastSeen[pid] = startTime(pid) }
+            return listed.count
+        }
+        lastSeen = lastSeen.filter { pid, start in startTime(pid) == start }
+        return lastSeen.count
+    }
+}
+
+var xcode = XcodeMonitor()
 let start = ProcessInfo.processInfo.systemUptime
 let host = mach_host_self()
 let gpu = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AGXAccelerator"))
@@ -18,13 +45,16 @@ while true {
     let uptime = ProcessInfo.processInfo.systemUptime
     let elapsed = uptime - start
     let agents = NSRunningApplication.runningApplications(withBundleIdentifier: "local.qwen.CodingAgent")
+    let listed = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dt.Xcode")
+    let xcodeCount = xcode.count(listed.map { $0.processIdentifier }, startTime: processStart)
     var sample: [String: Any] = [
         "timestamp": Date().timeIntervalSince1970,
         "uptime": uptime,
         "elapsed_seconds": elapsed,
         "thermal_state": ProcessInfo.processInfo.thermalState.rawValue,
         "low_power_mode": ProcessInfo.processInfo.isLowPowerModeEnabled,
-        "xcode_instances": NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dt.Xcode").count,
+        "xcode_instances": xcodeCount,
+        "xcode_listed_instances": listed.count,
         "safari_instances": NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").count,
         "agent_instances": agents.count
     ]

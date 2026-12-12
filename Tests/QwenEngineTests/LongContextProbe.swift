@@ -257,7 +257,8 @@ func genuineCodeRetrieval() throws {
     let configHash = SHA256.hash(data: config).map { String(format:"%02x",$0) }.joined()
     let series = try #require(rows.first { $0["stage"] as? String == "series" })
     try #require(series["model_config_sha256"] as? String == configHash)
-    let expertMode = try ExpertWeightMode.configured().rawValue
+    let mode = try ExpertWeightMode.configured()
+    let expertMode = mode.rawValue
     try #require((series["expert_weight_mode"] as? String ?? "mapped") == expertMode)
     try #require(series["kv_element_bytes"] as? Int == AttentionState.cacheElementBytes)
     let url = URL(fileURLWithPath: path)
@@ -298,7 +299,12 @@ func genuineCodeRetrieval() throws {
             "short_input_tokens":short.count, "prompt_sha256":hash, "prompt_file":source.lastPathComponent,
             "system_swap_before_bytes":swap], to: file)
         try guardrail.check(device, additional: measuredBytes)
-        let decoder = try QwenDecoder(directory: directory, capacity: target)
+        let decoder: QwenDecoder
+        if QwenDecoder.contextChoices(for: mode).contains(target) {
+            decoder = try QwenDecoder(directory: directory, contextLength: target, expertWeightMode: mode)
+        } else {
+            decoder = try QwenDecoder(directory: directory, capacity: target, expertWeightMode: mode)
+        }
         let ends = try [tokenizer.special("<|im_end|>"), tokenizer.special("<|endoftext|>")]
         for (name, ids) in [("short",short), ("long",long.ids)] {
             phase = name
@@ -306,10 +312,15 @@ func genuineCodeRetrieval() throws {
             decoder.reset()
             var logits = [Float]()
             let start = ProcessInfo.processInfo.systemUptime
-            for (i, id) in ids.enumerated() {
-                if i.isMultiple(of: 8) { try guardrail.check(device) }
-                logits = try decoder.step(id, logits: i + 1 == ids.count)
-                processed = i + 1
+            // Use the actual prompt path. Mapped weights allow a wider
+            // batch. With selected experts the decoder still consumes one
+            // token at a time. Check pressure before and after each batch.
+            try guardrail.check(device)
+            while processed < ids.count {
+                let end = min(processed + decoder.prefillWidth, ids.count)
+                logits = try decoder.prefill(ids[processed..<end], logits:end == ids.count)
+                processed = end
+                try guardrail.check(device)
                 if processed.isMultiple(of: 1024) {
                     try appendProbeRow(["stage":"reading", "phase":name, "processed":processed,
                         "elapsed_seconds":ProcessInfo.processInfo.systemUptime - start,
@@ -330,6 +341,7 @@ func genuineCodeRetrieval() throws {
             let elapsed = ProcessInfo.processInfo.systemUptime - start
             let decode = elapsed - prefill
             try appendProbeRow(["stage":"result", "phase":name, "input_tokens":processed,
+                "prefill_width":decoder.prefillWidth,
                 "generated_tokens":response.count, "answer":answer, "retrieved":retrieved, "exact":answer == testCase.marker,
                 "prefill_seconds":prefill, "elapsed_seconds":elapsed, "decode_seconds":decode,
                 "prefill_tokens_per_second":Double(processed)/prefill, "decode_tokens_per_second":Double(response.count)/decode,

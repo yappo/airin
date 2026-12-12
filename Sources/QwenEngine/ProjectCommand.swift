@@ -22,7 +22,29 @@ enum ProjectCommand {
             // Multi-call drivers select their mode using the invoked executable name.
             if files.isExecutableFile(atPath:url.path) { return url }
         }
+        if let hint = versionHint(name) { throw EngineError(hint) }
         throw EngineError("Installed command not found: " + name)
+    }
+
+    // Only suggest commands from the same fixed directories used by build.
+    // Never substitute a different program on the caller's behalf.
+    static func versionHint(_ name: String, directories: [String] = searchPath) -> String? {
+        guard !name.isEmpty, name.utf8.count < 255, name.allSatisfy({
+            $0.isASCII && ($0.isLetter || $0.isNumber || "+-_.".contains($0))
+        }), name.first?.isLetter == true else { return nil }
+        func present(_ label: String) -> Bool {
+            let fm = FileManager.default
+            return directories.contains { root in
+                let path = root + "/" + label
+                var directory: ObjCBool = false
+                return fm.fileExists(atPath:path, isDirectory:&directory)
+                    && !directory.boolValue && fm.isExecutableFile(atPath:path)
+            }
+        }
+        guard !present(name) else { return nil }
+        let versions = (1...9).map { name + String($0) }.filter(present)
+        guard !versions.isEmpty else { return nil }
+        return "No installed command named " + name + ". Found " + versions.joined(separator:", ") + "."
     }
 
     /// Include modes and link targets so a verified test never runs a different artifact.

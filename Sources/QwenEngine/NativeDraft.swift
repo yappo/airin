@@ -3,12 +3,38 @@ import Foundation
 // The native MTP head owns its attention cache. Target sampling always
 // decides which tokens to expose. Rebuild the draft history on committed tokens.
 final class NativeDraft {
+  // The decoder serves one request at a time. Keep just its scratch storage
+  // between requests. The positions, candidate IDs and history below always
+  // belong to a fresh NativeDraft.
+  final class Storage {
+    let attention: AttentionState
+    let embeddings, inputHidden, outputHidden, lastHidden, idsBuffer: Slice
+
+    init(_ model: QwenDecoder) throws {
+      let graph = model.graph
+      attention = try AttentionState(graph: graph, contextLength: model.contextLength)
+      embeddings = try graph.allocate(model.prefillWidth * 2048)
+      inputHidden = try graph.allocate(model.prefillWidth * 8192)
+      outputHidden = try graph.allocate(model.prefillWidth * 8192)
+      lastHidden = try graph.allocate(8192)
+      idsBuffer = try graph.allocate(NativeDraft.historyCapacity)
+    }
+  }
+
   private let model: QwenDecoder
-  private let attention: AttentionState
-  private let embeddings, inputHidden, outputHidden, lastHidden: Slice
-  private let idsBuffer: Slice
-  private static let historyCapacity = 4096
-  private var ids = [Int](), known = Set<Int>(), replaceSlot = 256
+  let storage: Storage
+  private var attention: AttentionState { storage.attention }
+  private var embeddings: Slice { storage.embeddings }
+  private var inputHidden: Slice { storage.inputHidden }
+  private var outputHidden: Slice { storage.outputHidden }
+  private var lastHidden: Slice { storage.lastHidden }
+  private var idsBuffer: Slice { storage.idsBuffer }
+  // The first vocabulary rows and recent target candidates are shared
+  // by every task. Only the draft head uses this smaller projection.
+  private static let fixedRows = 2048
+  private static let historyCapacity = fixedRows + 3840
+  private var ids = [Int](), known = Set<Int>(), replaceSlot = NativeDraft.fixedRows
+  private var history = HistoryDraft()
   func remember(_ id: Int) {
     guard known.insert(id).inserted else { return }
     let slot: Int
@@ -19,7 +45,7 @@ final class NativeDraft {
       slot = replaceSlot
       known.remove(ids[slot])
       ids[slot] = id
-      replaceSlot = slot + 1 == Self.historyCapacity ? 256 : slot + 1
+      replaceSlot = slot + 1 == Self.historyCapacity ? Self.fixedRows : slot + 1
     }
     idsBuffer.pointer.assumingMemoryBound(to: UInt32.self)[slot] = UInt32(id)
   }
@@ -28,27 +54,32 @@ final class NativeDraft {
   private var count = 0
   private(set) var gpuTime = DraftGPUTime()
 
-  init(_ model: QwenDecoder) throws {
+  init(_ model: QwenDecoder, storage: Storage? = nil) throws {
     self.model = model
-    let graph = model.graph
-    attention = try AttentionState(graph: graph, contextLength: model.contextLength)
-    embeddings = try graph.allocate(16 * 2048)
-    inputHidden = try graph.allocate(16 * 8192)
-    outputHidden = try graph.allocate(16 * 8192)
-    lastHidden = try graph.allocate(8192)
-    idsBuffer = try graph.allocate(Self.historyCapacity)
-    for id in 0..<256 { remember(id) }
+    self.storage = try storage ?? Storage(model)
+    reset()
   }
   func reset() {
+    history = HistoryDraft()
+    ids.removeAll(keepingCapacity: true)
+    known.removeAll(keepingCapacity: true)
+    replaceSlot = Self.fixedRows
+    for id in 0..<Self.fixedRows { remember(id) }
     hasHidden = false
     count = 0
     observedAnchor = nil
   }
 
   private func forward(_ tokens: ArraySlice<Int>, hidden: Slice, predict: Bool) throws -> [Float]? {
+    // The MTP pass runs outside QwenDecoder's per-batch autorelease pool.
+    // Release completed encoders and their buffers even on a long-lived worker.
+    try autoreleasepool { try encode(tokens, hidden:hidden, predict:predict) }
+  }
+
+  private func encode(_ tokens: ArraySlice<Int>, hidden: Slice, predict: Bool) throws -> [Float]? {
     let graph = model.graph
     let n = tokens.count
-    guard n > 0, n <= 16, count + n <= model.contextLength else {
+    guard n > 0, n <= model.prefillWidth, count + n <= model.contextLength else {
       throw EngineError("Invalid MTP batch")
     }
     for (i, token) in tokens.enumerated() {
@@ -65,7 +96,8 @@ final class NativeDraft {
     let pe = try graph.linear("mtp.fc_embedding", e, tokens: n)
     let h = try graph.norm(
       hidden, weight: "mtp.pre_fc_norm_hidden", groups: 1, width: 8192, shared: true, tokens: n)
-    let ph = try graph.linear("mtp.fc_hidden", h, tokens: 4 * n)
+    let panel = try graph.preparePanel(h, columns: 2048, tokens: 4 * n)
+    let ph = try graph.linear("mtp.fc_hidden", panel, tokens: 4 * n)
     try graph.dispatch("mtp_fuse", [pe, ph, outputHidden], [], n * 8192)
     graph.resetScratch()
     let name = "mtp.layers.0"
@@ -108,8 +140,8 @@ final class NativeDraft {
   func observe(_ tokens: ArraySlice<Int>) throws {
     let n = tokens.count
     let bytes = 8192 * 4
-    guard n > 0, n <= 16 else { throw EngineError("Invalid MTP observation") }
-    for token in tokens { remember(token) }
+    guard n > 0, n <= model.prefillWidth else { throw EngineError("Invalid MTP observation") }
+    for token in tokens { remember(token); history.append(token) }
     let target = model.streams
     if let anchor = observedAnchor {
       guard anchor == tokens.first else { throw EngineError("Uncommitted MTP anchor") }
@@ -126,9 +158,11 @@ final class NativeDraft {
     hasHidden = true
   }
   func propose<G: RandomNumberGenerator>(
-    anchor: Int, limit: Int, stops: Set<Int>, generator: inout G, history: HistoryDraft
+    anchor: Int, limit: Int, stops: Set<Int>, generator: inout G
   ) throws -> [Int] {
     guard hasHidden, limit > 0 else { return [] }
+    let repeated = history.continuePrefix([anchor], limit:limit).prefix { !stops.contains($0) }
+    if !repeated.isEmpty { return Array(repeated) }
     var savedCount = count
     var sum = Data(bytes: attention.sum.pointer, count: 512)
     defer {
@@ -172,25 +206,33 @@ final class NativeDraft {
         count += 1
         if total >= cutoff { break }
       }
-      let next = RaceSampler.draw(top.map { $0.id }, weights, count:count, key:generator.next())
+      let race = RaceSampler.race(top.map { $0.id }, weights, count:count, key:generator.next())
+      let next = top[race.index].id
       if stops.contains(next) { break }
+      let probability = weights[race.index] / total
+      if !result.isEmpty {
+        let margin = log(race.second / race.first)
+        if margin < 0.37 || (probability < 0.38 && margin < 1.5) { break }
+      }
       result.append(next)
       token = next
-      do {
-        let extra = history.continuePrefix(
-          [anchor] + result, limit: limit - result.count, minimum: 4)
-        if !extra.isEmpty {
-          result += extra.prefix { !stops.contains($0) }
-          break
-        }
-        let probability = weights[top.firstIndex { $0.id == next }!] / total
-        if probability < 0.60 || (result.count >= 3 && probability < 0.90) { break }
+      let extra = history.continuePrefix([anchor] + result, limit:limit - result.count)
+      if !extra.isEmpty {
+        result += extra.prefix { !stops.contains($0) }
+        break
       }
+      // Going beyond the first four positions requires a second tile.
+      // Extend that far only when the truncated distribution has one choice.
+      if result.count == 1 && probability < 0.95 { break }
+      if result.count == 2 && probability < 0.80 { break }
+      if result.count >= 3 && probability < 1 { break }
     }
     return result
   }
 }
 
+// A suffix match can replace several serial draft passes. Restrict it
+// to this request's committed context, including observations from tools.
 struct HistoryDraft {
   private var tokens = [Int]()
   private var pairs = [UInt64: [Int]]()
@@ -199,29 +241,40 @@ struct HistoryDraft {
     if let previous = tokens.last { pairs[key(previous, token), default: []].append(tokens.count) }
     tokens.append(token)
   }
-  func continuePrefix(_ prefix: [Int], limit: Int, minimum: Int = 3) -> [Int]
-  {
+  func continuePrefix(_ prefix: [Int], limit: Int) -> [Int] {
     guard limit > 0, !prefix.isEmpty else { return [] }
     let endIndex = tokens.count + prefix.count - 1
-    guard endIndex >= 1 else { return [] }
+    guard endIndex >= 9 else { return [] }
     func token(at index: Int) -> Int {
       index < tokens.count ? tokens[index] : prefix[index - tokens.count]
     }
-    guard let matches = pairs[key(token(at: endIndex - 1), token(at: endIndex))] else { return [] }
-    var best = 1
-    var next = 0
+    guard let matches = pairs[key(token(at:endIndex-1), token(at:endIndex))] else { return [] }
+    var best = 9, next = 0
     for end in matches.suffix(48).reversed() where end + 1 < tokens.count {
       var size = 2
-      while size < 48, end >= size, endIndex >= size,
-        tokens[end - size] == token(at: endIndex - size)
-      { size += 1 }
+      while size < 48, end >= size, endIndex >= size, tokens[end-size] == token(at:endIndex-size) {
+        size += 1
+      }
       if size > best {
         best = size
         next = end + 1
       }
     }
-    guard best >= minimum else { return [] }
-    let span = min(limit, best == 3 ? 2 : (best < 6 ? 3 : limit))
-    return Array(tokens[next..<min(next + span, tokens.count)])
+    guard next > 0 else { return [] }
+    return Array(tokens[next..<min(next + limit,tokens.count)])
   }
+}
+
+extension NativeDraft {
+    func promptRegions(count: Int) -> [(Slice,Int)] {
+        // The first input supplies a hidden state, so MTP starts at token two.
+        attention.promptRegions(count:count - 1) + [(lastHidden,8192 * 4)]
+    }
+
+    func resumeToolPrefix(_ tokens: [Int]) {
+        for token in tokens { remember(token); history.append(token) }
+        count = tokens.count - 1
+        hasHidden = true
+        observedAnchor = nil
+    }
 }

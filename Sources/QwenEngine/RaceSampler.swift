@@ -15,12 +15,25 @@ enum RaceSampler {
         return a
     }
     static func draw(_ ids: [Int], _ weights: [Double], count: Int, key: UInt64) -> Int {
-        var best = Double.infinity, token = ids[0]
+        ids[race(ids,weights,count:count,key:key).index]
+    }
+
+    // The gap to the runner-up lets the draft stop when a small change in
+    // scores could flip the winner. The target only uses the winning index.
+    static func race(_ ids: [Int], _ weights: [Double], count: Int, key: UInt64)
+        -> (index: Int, first: Double, second: Double) {
+        var first = Double.infinity, second = Double.infinity, winner = 0
         for j in 0..<count {
             let uniform = (Double(word(UInt64(ids[j]),key:key) >> 12) + 0.5) * 0x1p-52
             let arrival = -log(uniform) / weights[j]
-            if arrival < best { best = arrival; token = ids[j] }
+            if arrival < first {
+                second = first
+                first = arrival
+                winner = j
+            } else if arrival < second {
+                second = arrival
+            }
         }
-        return token
+        return (winner, first, second)
     }
 }

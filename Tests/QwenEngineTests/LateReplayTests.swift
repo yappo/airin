@@ -66,7 +66,7 @@ func verifiedGenerationMatchesHeldOutContinuation() throws {
         guard !stops.contains(id) else { throw EngineError("Replay ended after \(confirmed.count) tokens") }
         let room = min(limit - confirmed.count, 128 - confirmed.count % 128)
         let round = try verifier.advance(anchor: id, limit: room, generator: &generator) {
-            try agent.sample($0, using: &$1, verified: true)
+            try agent.sample($0, using: &$1, verified: true, remember: verifier.draft)
         }
         let end = ProcessInfo.processInfo.systemUptime
         try #require(missing == graph.missingGPUIntervals)

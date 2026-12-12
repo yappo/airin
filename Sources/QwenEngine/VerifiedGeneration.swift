@@ -4,15 +4,16 @@ public enum AgentGeneration: String, Sendable {
     case standard
     case verified
 
-    static func selected(_ requested: Self?, expertWeights: String) throws -> Self {
+    static func selected(_ requested: Self?, expertWeights: String,
+                         environmentMode: String? = ProcessInfo.processInfo.environment["QWEN_AGENT_DECODING"]) throws -> Self {
         let mode: Self
         if let requested {
             mode = requested
-        } else if let value = ProcessInfo.processInfo.environment["QWEN_AGENT_DECODING"] {
+        } else if let value = environmentMode {
             guard let parsed = Self(rawValue:value) else { throw EngineError("Choose standard or verified generation") }
             mode = parsed
         } else {
-            mode = .standard
+            mode = expertWeights == ExpertWeightMode.mapped.rawValue ? .verified : .standard
         }
         guard mode != .verified || expertWeights == ExpertWeightMode.mapped.rawValue else {
             throw EngineError("Verified generation requires all expert weights on the GPU")
@@ -25,75 +26,63 @@ public enum AgentGeneration: String, Sendable {
 /// target can commit them, including when the draft uses an incomplete vocabulary.
 final class VerifiedGeneration {
     let draft: NativeDraft
-    private var history = HistoryDraft()
     private let decoder: QwenDecoder
     private let stopIDs: Set<Int>
 
-    init(decoder: QwenDecoder, stopIDs: Set<Int>) throws {
+    init(decoder: QwenDecoder, stopIDs: Set<Int>, storage: NativeDraft.Storage? = nil) throws {
         self.decoder = decoder
         self.stopIDs = stopIDs
-        draft = try NativeDraft(decoder)
+        draft = try NativeDraft(decoder,storage:storage)
     }
 
     func reset() {
         draft.reset()
-        history = HistoryDraft()
     }
 
     func observe(_ tokens: ArraySlice<Int>) throws {
         try draft.observe(tokens)
-        for token in tokens { history.append(token) }
     }
 
     func advance(anchor: Int, limit: Int, generator: inout SamplingGenerator,
-                 sample: (ArraySlice<Float>, inout SamplingGenerator) throws -> Int) throws
+                 sample: (UnsafeBufferPointer<Float>, inout SamplingGenerator) throws -> Int) throws
         -> (tokens: [Int], scores: [Float], proposed: Int, targetBatchWidths: [Int]) {
-        let maximum = min(7, limit - 1)
-        var guesses = history.continuePrefix([anchor], limit:maximum)
-        guesses = Array(guesses.prefix { !stopIDs.contains($0) })
-        if guesses.isEmpty && maximum > 0 {
-            var peek = generator
-            guesses = try draft.propose(anchor:anchor,limit:maximum,stops:stopIDs,generator:&peek,history:history)
-        }
-        let block = [anchor] + guesses
-        var confirmed = [Int](), lastScores = [Float](), widths = [Int]()
-        // The final score of the first batch can reject the next guess before
-        // its position or any following position goes through the target.
-        for batch in [block.prefix(3), block.dropFirst(3)] where !batch.isEmpty {
-            if !confirmed.isEmpty {
-                var next = generator
-                guard try sample(lastScores[...], &next) == batch[batch.startIndex] else { break }
-                generator = next
-            }
-
-            let scores: [Float]
-            if batch.count == 1 {
-                scores = try decoder.step(batch[batch.startIndex])
-            } else {
-                try decoder.beginVerification(length:batch.count)
-                scores = try decoder.prefillChunk(batch, logits:true, allScores:true)
-            }
-            widths.append(batch.count)
-            let vocabulary = scores.count / batch.count
-            var accepted = 1
-            for guess in batch.dropFirst() {
-                var next = generator
+        guard limit > 0 else { throw EngineError("No room for the next token") }
+        // At most two tiles per verification. A lone fifth position does
+        // not amortize the cost of starting the second tile on the M4.
+        var peek = generator
+        var guesses = try draft.propose(anchor:anchor, limit:min(7,limit-1), stops:stopIDs, generator:&peek)
+        if guesses.count == 4 { guesses.removeLast() }
+        let batch = [anchor] + guesses
+        var accepted = 1
+        let lastScores: [Float]
+        if guesses.isEmpty {
+            lastScores = try decoder.step(anchor)
+        } else {
+            lastScores = try decoder.withVerificationScores(batch[...]) { scores in
+                let vocabulary = scores.count / batch.count
+                for guess in guesses {
+                    var next = generator
+                    let start = (accepted - 1) * vocabulary
+                    let row = UnsafeBufferPointer(rebasing:scores[start..<start + vocabulary])
+                    guard try sample(row, &next) == guess else { break }
+                    generator = next
+                    accepted += 1
+                }
+                // Only this row is needed after the draft reuses the scratch buffer.
                 let start = (accepted - 1) * vocabulary
-                guard try sample(scores[start..<start + vocabulary], &next) == guess else { break }
-                generator = next
-                accepted += 1
+                return Array(scores[start..<start + vocabulary])
             }
-
-            let prefix = batch.prefix(accepted)
-            if batch.count > 1 {
-                try decoder.commitVerification(Array(prefix), of:batch.count)
-            }
-            try observe(prefix)
-            confirmed.append(contentsOf:prefix)
-            let start = (accepted - 1) * vocabulary
-            lastScores = scores.count == vocabulary ? scores : Array(scores[start..<start + vocabulary])
-            if accepted < batch.count { break }
         }
-        return (confirmed, lastScores, guesses.count, widths)
+
+        let confirmed = Array(batch.prefix(accepted))
+        if !guesses.isEmpty {
+            try decoder.commitVerification(confirmed, of:batch.count)
+        }
+        try observe(confirmed[...])
+        return (confirmed, lastScores, guesses.count, [batch.count])
+    }
+
+    func resumeToolPrefix(_ tokens: [Int]) {
+        draft.resumeToolPrefix(tokens)
     }
 }

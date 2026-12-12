@@ -8,11 +8,12 @@ import Testing
 func layerMajorPrefillMatchesSequentialLogitsAndNextToken() throws {
     let path = try #require(ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"])
     let model = try QwenDecoder(directory: URL(fileURLWithPath:path), contextLength:8192, expertWeightMode:.mapped)
-    let tokens = [9707,11,1917,0,17,101,248046,5,71,83,13,42,1,80,17,31,97,2,0,
+    let prefix = [9707,11,1917,0,17,101,248046,5,71,83,13,42,1,80,17,31,97,2,0,
                   54,13,11,17,211,3,4,291,79,1,31,97,83,2,9,9707,42,1]
-    // Include an unaligned slice crossing an internal 16-token boundary,
-    // a complete tile, a short tail, and one subsequent scalar decode step.
-    let chunks = [0..<3,3..<22,22..<30,30..<36,36..<37]
+    // Exercise an unaligned slice crossing a full prompt block, an odd
+    // tail with only one valid panel in its final tile, and a scalar step.
+    let tokens = prefix + (0..<69).map { ($0 * 21371 + 859) % 248320 }
+    let chunks = [0..<3,3..<22,22..<30,30..<36,36..<105,105..<106]
     var expected = [[Float]]()
     for (i,id) in tokens.enumerated() {
         let boundary = chunks.contains { $0.upperBound == i+1 }
@@ -27,6 +28,23 @@ func layerMajorPrefillMatchesSequentialLogitsAndNextToken() throws {
         }}
         #expect(equal)
     }
+    if model.prefillWidth == 64 {
+        // Compare every vocabulary score, including rows never sampled during plain
+        // prompt processing. The three pieces finish on different tails.
+        model.reset()
+        let full = try model.prefillChunk(tokens[1..<65],logits:true,allScores:true)
+        #expect(full.count == 64 * 248320)
+        model.reset()
+        for part in [1..<18,18..<38,38..<65] {
+            let other = try model.prefillChunk(tokens[part],logits:true,allScores:true)
+            let start = (part.lowerBound - 1) * 248320
+            let same = full.withUnsafeBytes { a in other.withUnsafeBytes { b in
+                b.count == part.count * 248320 * 4 &&
+                    memcmp(a.baseAddress!.advanced(by:start * 4),b.baseAddress!,b.count) == 0
+            }}
+            #expect(same)
+        }
+    }
     let invalidTail = Array(repeating: 11, count: model.prefillWidth) + [-1]
     #expect(throws: EngineError.self) { _ = try model.prefill(invalidTail[...], logits:false) }
     #expect(throws: EngineError.self) { _ = try model.step(11, logits:false) }
@@ -39,7 +57,7 @@ func layerMajorPrefillMatchesSequentialLogitsAndNextToken() throws {
 func promptAttentionMatchesSequentialAcrossSparseBoundary() throws {
     let path = try #require(ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"])
     let graph = try MetalGraph(Checkpoint(URL(fileURLWithPath:path)), expertWeightMode:.mapped)
-    let start = 2046, tokens = 16, capacity = start + tokens
+    let start = 2046, tokens = graph.promptWidth, capacity = start + tokens
     let serial = try AttentionState(graph:graph,contextLength:capacity)
     let batched = try AttentionState(graph:graph,contextLength:capacity)
     // Both executions start with the same nonzero prefix, including the

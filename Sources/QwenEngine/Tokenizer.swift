@@ -35,6 +35,13 @@ public final class QwenTokenizer {
         for id in ids where tokens.indices.contains(id) { bytes.append(tokens[id]) }
         return String(decoding: bytes, as: UTF8.self)
     }
+    // A BPE token can end inside a UTF-8 scalar. Defer that chunk until
+    // the next token rather than emitting a transient replacement character.
+    func completeText(_ ids: ArraySlice<Int>) -> String? {
+        var bytes = Data()
+        for id in ids { bytes.append(tokens[id]) }
+        return String(data: bytes, encoding: .utf8)
+    }
     public func special(_ name: String) throws -> Int {
         guard let id = specials[name] else { throw EngineError("Unknown Qwen control token \(name)") }
         return id

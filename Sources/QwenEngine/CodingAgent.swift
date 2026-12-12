@@ -82,8 +82,11 @@ enum AgentTools {
             guard args[key] == nil, definition.parameters.contains(where: { $0.0 == key }) else { throw EngineError("Invalid \(name) parameter \(key)") }
             args[key] = try parameterValue()
         }
-        guard consume("</function>"), input.allSatisfy(\.isWhitespace),
+        guard consume("</function>"),
               Set(definition.parameters.map(\.0)).subtracting(definition.optional).isSubset(of:Set(args.keys)) else { throw EngineError("Incomplete \(name) call") }
+        guard input.allSatisfy(\.isWhitespace) else {
+            throw EngineError("Unexpected text after </function> in \(name). Close each function exactly once.")
+        }
         return ToolCall(name:name, arguments:args)
     }
     static func execute(_ call: ToolCall, in workspace: CodingWorkspace) throws -> AgentEvent {
@@ -114,14 +117,22 @@ enum AgentTools {
                 if matches.count == 50 { break }
             }
             message = matches.joined(separator:"\n")
-        case "write_file":
-            artifact = try workspace.write(args["path"]!, content: args["content"]!)
-            message = "Wrote " + args["path"]!
-        case "edit_file":
-            artifact = try workspace.edit(args["path"]!,old:args["old_text"]!,new:args["new_text"]!)
-            message = "Wrote " + args["path"]!
+        case "write_file","edit_file":
+            let path = args["path"]!
+            // After a failed test the runner may still be unknown. A known
+            // runner already receives a separate reminder on rebuild.
+            let needsBuildHint = workspace.hasBuiltChanges && !workspace.lastRunPassed
+                && workspace.lastProjectRunner == nil
+            if call.name == "write_file" {
+                artifact = try workspace.write(path, content:args["content"]!)
+            } else {
+                artifact = try workspace.edit(path,old:args["old_text"]!,new:args["new_text"]!)
+            }
+            message = "Wrote " + path
+            if needsBuildHint { message += "\nRebuild changed sources with build before run_program." }
         case "build","run_program","run_command":
             let result: ProcessResult
+            let replacingRunner = call.name == "build" && workspace.lastProjectRunner != nil
             var expectedExit: Int32 = 0
             var inputReceipt = ""
             guard let argv = try? JSONDecoder().decode([String].self, from: Data((args["arguments"] ?? "[]").utf8)) else {
@@ -132,6 +143,9 @@ enum AgentTools {
                     result = try workspace.buildProject(command, arguments:argv)
                 } else {
                     if let program = argv.first {
+                        guard !program.hasPrefix("-") else {
+                            throw EngineError("Missing build.command. Give the compiler or interpreter in command, and its options in arguments.")
+                        }
                         result = try workspace.buildProject(program, arguments:Array(argv.dropFirst()))
                     } else {
                         result = try workspace.build()
@@ -166,6 +180,16 @@ enum AgentTools {
             logs = result.logs
             artifact = result.artifact
             message = inputReceipt + "exit \(result.status)" + (expectedExit == 0 ? "" : " (expected \(expectedExit))") + "\n" + result.output
+            // Executables and interpreters are scoped to the current build.
+            if replacingRunner, success, result.artifact != nil {
+                if !message.hasSuffix("\n") { message += "\n" }
+                message += "Rebuilding cleared the last runner. Include run_program.command on the next run."
+            }
+            // A zero exit status says nothing about the expected output. Make
+            // silence visible to the next turn while preserving the raw logs.
+            if call.name == "run_program", result.output.isEmpty {
+                message += "stdout: 0 bytes (no output)"
+            }
         default: throw EngineError("Unknown tool")
         }
         return AgentEvent(operation:call.name, message:message, success:success,artifact:artifact,logs:logs)
@@ -187,7 +211,7 @@ enum AgentTools {
 }
 
 extension QwenTokenizer {
-    func agentPrompt(_ request: String, effort: String, projectInstructions: String = "") throws -> [Int] {
+    func toolInstructions(effort: String) throws -> [Int] {
         guard ["off","low","high","xhigh"].contains(effort) else { throw EngineError("Invalid reasoning effort") }
         var input = try [special("<|im_start|>")] + encode("system\n")
         input += encode("Reasoning effort is set to \(effort).")
@@ -202,6 +226,12 @@ extension QwenTokenizer {
         input += encode("<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n")
         input += try [special("</tool_call>"),special("<|im_end|>")] + encode("\n")
         input += try frame(role:"system", content:AgentTools.system)
+        return input
+    }
+
+    func agentPrompt(_ request: String, effort: String, projectInstructions: String = "",
+                     instructions: [Int]? = nil) throws -> [Int] {
+        var input = try instructions ?? toolInstructions(effort:effort)
         if !projectInstructions.isEmpty { input += try frame(role:"system",content:projectInstructions) }
         input += try frame(role:"user", content:request)
         input += try assistantPrefix(effort:effort)
@@ -213,18 +243,33 @@ public final class CodingAgent {
     let tokenizer: QwenTokenizer
     let decoder: QwenDecoder
     let modelDirectory: URL
+    var conversation: Conversation?
+    private let reuseToolPrefix: Bool
+    var toolPrefix: ToolPrefix?
+    private var draftStorage: NativeDraft.Storage?
+
+    func newVerifier(stops: Set<Int>) throws -> VerifiedGeneration {
+        let verifier = try VerifiedGeneration(decoder:decoder,stopIDs:stops,storage:draftStorage)
+        draftStorage = verifier.draft.storage
+        return verifier
+    }
+
     public init(modelDirectory: URL, contextLength: Int = QwenDecoder.defaultContextLength,
-                expertWeightMode: ExpertWeightMode? = nil) throws {
+                expertWeightMode: ExpertWeightMode? = nil, reuseToolPrefix: Bool = true) throws {
+        self.reuseToolPrefix = reuseToolPrefix
         self.modelDirectory = modelDirectory
         tokenizer = try QwenTokenizer(directory:modelDirectory)
         decoder = try QwenDecoder(directory:modelDirectory, contextLength:contextLength, expertWeightMode:expertWeightMode)
     }
 
     static func topCandidates(_ logits: ArraySlice<Float>) -> [(Int, Float)] {
+        logits.withUnsafeBufferPointer { topCandidates($0) }
+    }
+
+    private static func topCandidates(_ scores: UnsafeBufferPointer<Float>) -> [(Int, Float)] {
         var top = [(Int, Float)]()
         top.reserveCapacity(21)
-        logits.withUnsafeBufferPointer { scores in
-            guard let base = scores.baseAddress else { return }
+        if let base = scores.baseAddress {
             var start = 0, cutoff = -Float.infinity
             while start < scores.count {
                 let end = min(start + 16, scores.count)
@@ -252,6 +297,13 @@ public final class CodingAgent {
 
     func sample(_ logits: ArraySlice<Float>, using generator: inout SamplingGenerator,
                 verified: Bool, remember: NativeDraft? = nil) throws -> Int {
+        try logits.withUnsafeBufferPointer {
+            try sample($0,using:&generator,verified:verified,remember:remember)
+        }
+    }
+
+    func sample(_ logits: UnsafeBufferPointer<Float>, using generator: inout SamplingGenerator,
+                verified: Bool, remember: NativeDraft? = nil) throws -> Int {
         let top = Self.topCandidates(logits)
         if let remember { for (id,_) in top { remember.remember(id) } }
         guard let best = top.first else { throw EngineError("Model produced no finite logits") }
@@ -272,17 +324,15 @@ public final class CodingAgent {
         guard resume || !request.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw EngineError("Empty request") }
         let mode = try AgentGeneration.selected(generation,expertWeights:decoder.expertWeightMode)
         try decoder.beginAgentRequest()
-        let initialSeed: UInt64
-        if let seed { initialSeed = seed }
-        else if let value = ProcessInfo.processInfo.environment["QWEN_AGENT_SEED"] {
-            guard let parsed = UInt64(value) else { throw EngineError("QWEN_AGENT_SEED must be an unsigned 64-bit integer") }
-            initialSeed = parsed
-        } else { initialSeed = UInt64.random(in:UInt64.min...UInt64.max) }
+        conversation = nil
+        let initialSeed = try Self.samplingSeed(seed)
         let ws = try CodingWorkspace(root:directory, stop:stop, resume:resume)
         var metrics = RunMetrics(contextTokens:decoder.contextLength)
         let graph = decoder.graph
         if graph.measuresDecodeGPU { metrics.decodeMeasurements = [] }
         if mode == .verified { metrics.verification = VerificationMetrics() }
+        // Never attribute the last request's context length to a new project.
+        decoder.reset()
         metrics.sample(decoder)
         defer {
             metrics.sample(decoder)
@@ -290,13 +340,17 @@ public final class CodingAgent {
             let file = ws.state.appendingPathComponent("metrics-" + UUID().uuidString + ".json")
             try? JSONEncoder().encode(metrics).write(to:file,options:.atomic)
         }
-        var pending = try tokenizer.agentPrompt(ws.sessionRequest(request), effort:effort,projectInstructions:ws.projectInstructions())
+        let fixed = try tokenizer.toolInstructions(effort:effort)
+        var pending = try tokenizer.agentPrompt(ws.sessionRequest(request), effort:effort,
+                                                projectInstructions:ws.projectInstructions(), instructions:fixed)
         var generator = SamplingGenerator(state:initialSeed)
         try ws.recordConfiguration(model:modelDirectory,revision:decoder.modelRevision,effort:effort,contextLength:decoder.contextLength,expertWeightMode:decoder.expertWeightMode,seed:generator.state,generation:mode)
         let end = try tokenizer.special("<|im_end|>"), stopText = try tokenizer.special("<|endoftext|>")
-        let verified = mode == .verified ? try VerifiedGeneration(decoder:decoder,stopIDs:[end,stopText]) : nil
+        let verified = mode == .verified ? try newVerifier(stops:[end,stopText]) : nil
+        let prefixSize = fixed.count / decoder.prefillWidth * decoder.prefillWidth
+        let cacheable = reuseToolPrefix && verified != nil && decoder.contextLength > 2048
+            ? Array(fixed.prefix(prefixSize)) : []
         let turns = ToolTurns(tokenizer:tokenizer, effort:effort, ws:ws)
-        decoder.reset()
         var turnsUsed = 0
         var unfinishedReplies = 0
         replyLoop: while turnsUsed < 40 {
@@ -321,88 +375,10 @@ public final class CodingAgent {
                 event(AgentEvent(operation:"progress",message:"依頼、作業ファイルの一覧、直近の実行結果を読み直しています",success:true))
             }
             guard pending.count + 128 < decoder.remainingTokens else { throw EngineError("The request and retained work history exceed the context window") }
-            event(AgentEvent(operation:"progress",message:"入力を処理中 0 / \(pending.count) トークン",success:true))
-            var logits = [Float]()
-            for offset in stride(from: 0, to: pending.count, by: decoder.prefillWidth) {
-                let end = min(offset + decoder.prefillWidth, pending.count)
-                try stop.check()
-                if stop.hasInstructions { continue replyLoop }
-                let start = ProcessInfo.processInfo.systemUptime
-                logits = try decoder.prefill(pending[offset..<end],logits:end == pending.count)
-                try verified?.observe(pending[offset..<end])
-                metrics.prefillSeconds += ProcessInfo.processInfo.systemUptime - start
-                metrics.inputTokens += end - offset
-                if end.isMultiple(of:64), metrics.prefillSeconds > 0 {
-                    metrics.sample(decoder)
-                    let speed = String(format:"%.1f",Double(metrics.inputTokens)/metrics.prefillSeconds)
-                    event(AgentEvent(operation:"progress",message:"入力を処理中 \(end) / \(pending.count) トークン（\(speed) tok/s）",success:true))
-                }
-            }
-            let firstMeasurement = metrics.decodeMeasurements?.count
-            var answer = [Int]()
-            var ended = false
-            while decoder.remainingTokens > 0 {
-                try stop.check()
-                if stop.hasInstructions { continue replyLoop }
-                let start = ProcessInfo.processInfo.systemUptime
-                let previousGPU = graph.commandGPUSeconds
-                let previousMissing = graph.missingGPUIntervals
-                let previousDraft = graph.measuresDecodeGPU ? verified?.draft.gpuTime : nil
-                let id = try sample(logits[...],using:&generator,verified:verified != nil,remember:verified?.draft)
-                if id == end || id == stopText { ended = true; break }
-                let count: Int
-                var proposed: Int?, targetBatchWidths: [Int]?
-                if let verified {
-                    let limit = min(decoder.remainingTokens, 128 - metrics.generatedTokens % 128, 128 - answer.count % 128)
-                    let round = try verified.advance(anchor:id,limit:limit,generator:&generator) { scores,next in
-                        try sample(scores,using:&next,verified:true)
-                    }
-                    answer += round.tokens
-                    logits = round.scores
-                    count = round.tokens.count
-                    proposed = round.proposed
-                    targetBatchWidths = round.targetBatchWidths
-                    if round.proposed > 0 {
-                        metrics.verification?.rounds += 1
-                        metrics.verification?.proposedTokens += round.proposed
-                        metrics.verification?.acceptedTokens += count - 1
-                    }
-                } else {
-                    answer.append(id)
-                    logits = try decoder.step(id)
-                    count = 1
-                }
-                let finish = ProcessInfo.processInfo.systemUptime
-                metrics.decodeSeconds += finish - start
-                if graph.measuresDecodeGPU {
-                    let gpuSeconds = graph.missingGPUIntervals == previousMissing ? graph.commandGPUSeconds - previousGPU : nil
-                    let draftTime = gpuSeconds == nil ? nil : previousDraft.flatMap { verified?.draft.gpuTime.since($0) }
-                    metrics.decodeMeasurements?.append(DecodeMeasurement(startUptime:start, endUptime:finish,
-                                                                       gpuSeconds:gpuSeconds, confirmedTokens:count,
-                                                                       draftGPUTime:draftTime, proposedDraftTokens:proposed,
-                                                                       targetBatchWidths:targetBatchWidths))
-                }
-                metrics.generatedTokens += count
-                if metrics.generatedTokens.isMultiple(of:128) {
-                    metrics.decodeSecondsAt128TokenIntervals.append(metrics.decodeSeconds)
-                    metrics.sample(decoder)
-                }
-                metrics.longestReplyTokens = max(metrics.longestReplyTokens,answer.count)
-                if answer.count.isMultiple(of:128), metrics.decodeSeconds > 0 {
-                    let speed = String(format:"%.1f",Double(metrics.generatedTokens)/metrics.decodeSeconds)
-                    event(AgentEvent(operation:"progress",message:"応答を生成中 \(answer.count) トークン（\(speed) tok/s）",success:true))
-                }
-            }
-            if let firstMeasurement, let end = metrics.decodeMeasurements?.count, end > firstMeasurement {
-                let kinds = tokenizer.measurementKinds(answer, thinking:effort != "off")
-                var offset = 0
-                for i in firstMeasurement..<end {
-                    let limit = offset + metrics.decodeMeasurements![i].confirmedTokens
-                    let kind = kinds[offset]
-                    metrics.decodeMeasurements![i].outputKind = kinds[offset..<limit].allSatisfy { $0 == kind } ? kind : "boundary"
-                    offset = limit
-                }
-            }
+            guard let (answer, ended) = try generateTurn(
+                pending, effort:effort, stops:[end,stopText], verified:verified, generator:&generator,
+                metrics:&metrics, stop:stop, event:event, toolInstructions:turnsUsed == 0 ? cacheable : []
+            ) else { continue replyLoop }
             if !ended {
                 metrics.sample(decoder)
                 metrics.contextRefreshes += 1

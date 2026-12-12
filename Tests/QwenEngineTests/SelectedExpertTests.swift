@@ -4,14 +4,28 @@ import Testing
 @testable import QwenEngine
 
 @Test func contextChoicesFollowExpertMemoryMode() throws {
-    #expect(try QwenDecoder.selectedContextLength(nil,expertWeightMode:.selected) == 32768)
+    for mode in [ExpertWeightMode.mapped, .selected, .hybrid] {
+        #expect(try QwenDecoder.selectedContextLength(nil,expertWeightMode:mode) == 32768)
+        #expect(throws: EngineError.self) {
+            try QwenDecoder.selectedContextLength("131072",expertWeightMode:mode)
+        }
+    }
     #expect(try QwenDecoder.selectedContextLength("65536",expertWeightMode:.selected) == 65536)
+    #expect(try QwenDecoder.selectedContextLength("65536",expertWeightMode:.mapped) == 65536)
     #expect(throws: EngineError.self) {
-        try QwenDecoder.selectedContextLength("65536",expertWeightMode:.mapped)
+        try QwenDecoder.selectedContextLength("65536",expertWeightMode:.hybrid)
     }
-    #expect(throws: EngineError.self) {
-        try QwenDecoder.selectedContextLength("131072",expertWeightMode:.selected)
-    }
+}
+
+// The manifest fixes the tensor sizes for this checkpoint. Exercise the
+// public initializer with the same reservation that a 64K request uses.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"] != nil))
+func mappedLongContextReservesPinnedTextWeights() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"])
+    let directory = URL(fileURLWithPath: path)
+    let decoder = try QwenDecoder(directory: directory, contextLength: 65536, expertWeightMode: .mapped)
+    #expect(decoder.remainingTokens == 65536)
+    #expect(try decoder.weights.mappedTextBytes() == 20_981_246_848)
 }
 
 // All elements of a plane have the expert ID as their 4-bit quantized value.

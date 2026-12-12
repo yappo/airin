@@ -2,6 +2,22 @@ import Foundation
 import Testing
 @testable import QwenEngine
 
+@Test func mappedGenerationUsesVerificationUnlessOverridden() throws {
+    #expect(try AgentGeneration.selected(nil,expertWeights:"mapped",environmentMode:nil) == .verified)
+    for mode in ["selected", "hybrid"] {
+        #expect(try AgentGeneration.selected(nil,expertWeights:mode,environmentMode:nil) == .standard)
+        #expect(throws: EngineError.self) {
+            try AgentGeneration.selected(nil,expertWeights:mode,environmentMode:"verified")
+        }
+    }
+    #expect(try AgentGeneration.selected(nil,expertWeights:"mapped",environmentMode:"standard") == .standard)
+    #expect(try AgentGeneration.selected(.standard,expertWeights:"mapped",environmentMode:"verified") == .standard)
+    #expect(try AgentGeneration.selected(.verified,expertWeights:"mapped",environmentMode:"standard") == .verified)
+    #expect(throws: EngineError.self) {
+        try AgentGeneration.selected(nil,expertWeights:"mapped",environmentMode:"unknown")
+    }
+}
+
 @Test func vocabularyScanPreservesFiniteScoresAndTokenOrder() {
     let special: [Float] = [.nan, .infinity, -.infinity, -0.0, 0.0, 1, 1, 3, 2]
     let values = (0..<156).map { special[($0 * 7 + $0 / 13) % special.count] }
@@ -29,6 +45,40 @@ import Testing
     for (actual,expected) in zip(counts,[1000,2000,7000]) {
         #expect(abs(actual-expected) < 160)
     }
+}
+
+@Test func draftConfidenceUsesTheSameDrawAndRunnerUp() {
+    let ids = [217, 13, 8823, 42, 8]
+    let weights = [1.0, 0.9, 0.35, 0.1, 0.02]
+    for key in UInt64(0)..<100 {
+        for n in 1...ids.count {
+            var arrivals = [(Int,Double)]()
+            for j in 0..<n {
+                let word = RaceSampler.word(UInt64(ids[j]),key:key)
+                let uniform = (Double(word >> 12) + 0.5) * 0x1p-52
+                arrivals.append((j, -log(uniform) / weights[j]))
+            }
+            arrivals.sort { $0.1 < $1.1 }
+            let race = RaceSampler.race(ids,weights,count:n,key:key)
+            #expect(race.index == arrivals[0].0)
+            #expect(race.first == arrivals[0].1)
+            #expect(race.second == (n > 1 ? arrivals[1].1 : .infinity))
+            #expect(RaceSampler.draw(ids,weights,count:n,key:key) == ids[arrivals[0].0])
+        }
+    }
+}
+
+@Test func draftOnlyReusesLongMatchesInTheCommittedHistory() {
+    var history = HistoryDraft()
+    let sequence = Array(1...10)
+    #expect(history.continuePrefix(sequence,limit:7).isEmpty)
+    for id in sequence + [11,12,13] { history.append(id) }
+    #expect(history.continuePrefix(Array(sequence.dropFirst()),limit:7).isEmpty)
+    #expect(history.continuePrefix(sequence,limit:0).isEmpty)
+    #expect(history.continuePrefix(sequence,limit:7) == [11,12,13])
+    for id in sequence + [21,22] + Array(sequence.prefix(8)) { history.append(id) }
+    #expect(history.continuePrefix([9,10],limit:1) == [21])
+    #expect(history.continuePrefix([9,10],limit:7) == [21,22,1,2,3,4,5])
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"] != nil))
@@ -77,11 +127,12 @@ func repeatedDraftRejectionsAcrossConvolutionWrapsPreserveScores() throws {
     _ = try model.prefill(prefix[...], logits: false)
     for (turn, tokens) in accepted.enumerated() {
         let proposals = tokens + (tokens.count..<8).map { 900 + turn * 8 + $0 }
-        try model.beginVerification(length: proposals.count)
-        let scores = try model.prefillChunk(proposals[...], logits: true, allScores: true)
         let vocabulary = expected[turn].count
         let lastAccepted = (tokens.count - 1) * vocabulary
-        let actual = Array(scores[lastAccepted..<lastAccepted + vocabulary])
+        let actual = try model.withVerificationScores(proposals[...]) { scores in
+            #expect(scores.count == proposals.count * vocabulary)
+            return Array(scores[lastAccepted..<lastAccepted + vocabulary])
+        }
         #expect(actual.withUnsafeBytes { a in expected[turn].withUnsafeBytes { a.elementsEqual($0) } })
         try model.commitVerification(tokens, of: proposals.count)
     }
@@ -95,4 +146,15 @@ func repeatedDraftRejectionsAcrossConvolutionWrapsPreserveScores() throws {
     _ = try model.prefill(prefix[...], logits: false)
     let restarted = try model.prefill(accepted[0][...])
     #expect(restarted.withUnsafeBytes { a in expected[0].withUnsafeBytes { a.elementsEqual($0) } })
+
+    // A throwing consumer leaves a partially evaluated block. The caller
+    // must reset before reading any subsequent scores.
+    #expect(throws: CancellationError.self) {
+        try model.withVerificationScores([10,11][...]) { _ in throw CancellationError() }
+    }
+    #expect(throws: EngineError.self) { try model.step(12) }
+    model.reset()
+    _ = try model.prefill(prefix[...], logits:false)
+    let retried = try model.prefill(accepted[0][...])
+    #expect(retried.withUnsafeBytes { a in expected[0].withUnsafeBytes { a.elementsEqual($0) } })
 }

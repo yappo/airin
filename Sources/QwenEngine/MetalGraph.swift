@@ -5,6 +5,9 @@ struct Slice {
     let buffer: MTLBuffer
     let offset: Int
     var fileBacked = false
+    // Optional read-only view of four BF16 activations in the current
+    // scratch arena. A subslice never inherits a panel for the whole input.
+    var panel: (offset: Int, columns: Int, tokens: Int)?
     func advanced(_ bytes: Int) -> Self { Self(buffer: buffer, offset: offset + bytes) }
     var pointer: UnsafeMutableRawPointer { buffer.contents() + offset }
 }
@@ -36,7 +39,12 @@ final class MetalGraph {
     let queue: MTLCommandQueue
     private let library: MTLLibrary
     private let activationPrecision: MTLFunctionConstantValues
+    private let roundsActivations: Bool
+    private let useConcurrentMix: Bool
+    private static let widePromptTokens = 64
     private static let baseScratchBytes = 24 * 1024 * 1024
+    // Includes space to compare all 64 vocabulary rows in diagnostics.
+    private static let wideScratchBytes = 80 * 1024 * 1024
     private let scratch: MTLBuffer
     private var used = 0
     private var weights: [String: Slice] = [:]
@@ -57,26 +65,82 @@ final class MetalGraph {
     var activeStageProfiler: MetalStageProfiler?
     private var command: MTLCommandBuffer?
     private var encoder: MTLComputeCommandEncoder?
+    private var submitted = [MTLCommandBuffer]()
 
     init(_ checkpoint: Checkpoint, roundActivations: Bool = true, expertWeightMode: ExpertWeightMode? = nil) throws {
         self.expertWeightMode = try expertWeightMode ?? ExpertWeightMode.configured()
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
-              let scratch = device.makeBuffer(length: Self.baseScratchBytes, options: .storageModeShared),
               let url = Bundle.module.url(forResource: "Qwen", withExtension: "metal", subdirectory: "Shaders") else {
             throw EngineError("Metal device, queue, or shader resources unavailable")
         }
+        let wide = roundActivations && self.expertWeightMode == .mapped && device.name == "Apple M4"
+        useConcurrentMix = wide
+        let large = wide ? device.makeBuffer(length: Self.wideScratchBytes, options: .storageModeShared) : nil
+        guard let scratch = large ?? device.makeBuffer(length: Self.baseScratchBytes, options: .storageModeShared) else {
+            throw EngineError("Cannot allocate Metal scratch space")
+        }
         self.device = device; self.queue = queue; self.scratch = scratch; self.checkpoint = checkpoint
+        roundsActivations = roundActivations
         var bf16 = roundActivations
         activationPrecision = MTLFunctionConstantValues()
         activationPrecision.setConstantValue(&bf16, type:.bool, index:0)
-        if let compiled = Bundle.main.url(forResource: "Qwen", withExtension: "metallib") {
-            library = try device.makeLibrary(URL: compiled)
-            return
+        if let compiled = Bundle.main.url(forResource: "Qwen", withExtension: "metallib"),
+           let binary = try? device.makeLibrary(URL: compiled) {
+            library = binary
+        } else {
+            let source = try String(contentsOf: url, encoding: .utf8)
+            let options = MTLCompileOptions()
+            options.mathMode = .safe
+            if large != nil, let optimized = try? device.makeLibrary(source:source, options:options) {
+                library = optimized
+            } else {
+                // A compiler without matrix fragment access can still use all
+                // the ordinary projection kernels.
+                options.preprocessorMacros = ["QWEN_DISABLE_MATRIX": NSNumber(value:1)]
+                library = try device.makeLibrary(source:source, options:options)
+            }
         }
-        let source = try String(contentsOf: url, encoding: .utf8)
-        let options = MTLCompileOptions()
-        options.mathMode = .safe
-        library = try device.makeLibrary(source: source, options: options)
+        if large != nil, let pipeline = try? checkedMatrixProjection() {
+            pipelines["affine_q8_matrix"] = pipeline
+        }
+    }
+
+    var usesMatrixProjection: Bool { pipelines["affine_q8_matrix"] != nil }
+    var promptWidth: Int {
+        guard expertWeightMode == .mapped else { return 1 }
+        return usesMatrixProjection ? Self.widePromptTokens : 16
+    }
+
+    // A GPU or compiler with a different lane layout must keep the scalar
+    // implementation. Also check how simd_sum combines the FP32 lanes.
+    private func checkedMatrixProjection() throws -> MTLComputePipelineState? {
+        guard device.maxThreadgroupMemoryLength >= 16384,
+              let probe = library.makeFunction(name:"check_matrix_layout") else { return nil }
+        let check = try device.makeComputePipelineState(function:probe)
+        let inputBytes = 64 * MemoryLayout<UInt16>.stride
+        let outputBytes = 65 * MemoryLayout<Float>.stride
+        guard check.threadExecutionWidth == 32, check.maxTotalThreadsPerThreadgroup >= 32,
+              let buf = device.makeBuffer(length:inputBytes + outputBytes,options:.storageModeShared),
+              let cmd = queue.makeCommandBuffer(), let enc = cmd.makeComputeCommandEncoder() else { return nil }
+        enc.setComputePipelineState(check)
+        enc.setBuffer(buf,offset:0,index:0)
+        enc.setBuffer(buf,offset:inputBytes,index:1)
+        enc.dispatchThreadgroups(MTLSize(width:1,height:1,depth:1),
+                                 threadsPerThreadgroup:MTLSize(width:32,height:1,depth:1))
+        enc.endEncoding()
+        cmd.commit()
+        cmd.waitUntilCompleted()
+        guard cmd.status == .completed else { return nil }
+        let input = buf.contents().assumingMemoryBound(to:UInt16.self)
+        let output = buf.contents().advanced(by:inputBytes).assumingMemoryBound(to:Float.self)
+        for i in 0..<64 {
+            guard input[i] == UInt16(Float(i).bitPattern >> 16), output[i] == Float(i) else { return nil }
+        }
+        guard output[64] == 1 else { return nil }
+        let function = try library.makeFunction(name:"affine_q8_matrix",constantValues:activationPrecision)
+        let pipeline = try device.makeComputePipelineState(function:function)
+        guard pipeline.threadExecutionWidth == 32, pipeline.maxTotalThreadsPerThreadgroup >= 512 else { return nil }
+        return pipeline
     }
 
     // Successful command buffers are submitted serially by this graph.
@@ -91,23 +155,60 @@ final class MetalGraph {
         command = cmd; encoder = enc
         resetScratch()
     }
-    deinit { encoder?.endEncoding() }
+    deinit { discard() }
+
+    // The streams and scratch buffer use tracked resources on one queue.
+    // Let the GPU start the first layers while Swift encodes the rest.
+    func submitPrefix() throws {
+        guard activeStageProfiler == nil,
+              let command, let encoder else { throw EngineError("Invalid GPU prefix") }
+        encoder.endEncoding()
+        command.commit()
+        submitted.append(command)
+        self.command = nil
+        self.encoder = nil
+        try begin()
+    }
+
     func finish() throws {
         guard let command, let encoder else { throw EngineError("No active GPU work") }
         encoder.endEncoding()
         command.commit()
-        command.waitUntilCompleted()
-        self.command = nil; self.encoder = nil
-        if let error = command.error { throw error }
-        guard command.status == .completed else { throw EngineError("Incomplete GPU work") }
+        submitted.append(command)
+        defer { submitted.removeAll(keepingCapacity:true) }
+        for buffer in submitted { buffer.waitUntilCompleted() }
+        self.command = nil
+        self.encoder = nil
+        for buffer in submitted {
+            if let error = buffer.error { throw error }
+            guard buffer.status == .completed else { throw EngineError("Incomplete GPU work") }
+        }
         try activeStageProfiler?.resolveCompletedCommand()
         if measuresDecodeGPU {
-            let start = command.gpuStartTime, end = command.gpuEndTime
-            if start > 0 && end >= start { commandGPUSeconds += end - start }
-            else { missingGPUIntervals += 1 }
+            // Measure the union of command intervals. Leave idle gaps out
+            // of GPU time, while decode wall time still includes them.
+            var previousEnd = 0.0
+            for buffer in submitted.sorted(by: { $0.gpuStartTime < $1.gpuStartTime }) {
+                let start = buffer.gpuStartTime, end = buffer.gpuEndTime
+                guard start > 0, end >= start else { missingGPUIntervals += 1; continue }
+                commandGPUSeconds += max(0, end - max(start,previousEnd))
+                previousEnd = max(previousEnd,end)
+            }
         }
     }
     func resetScratch() { used = 0 }
+
+    /// Call immediately after producing BF16 activations, before any
+    /// independent projection encoders. A panel lives as long as that input.
+    func preparePanel(_ input: Slice, columns: Int, tokens: Int) throws -> Slice {
+        guard tokens >= 4, tokens <= promptWidth, roundsActivations, columns.isMultiple(of:256) else { return input }
+        let octets = columns / 8 * ((tokens + 3) / 4)
+        let tile = try temporary(octets * 5 * 4)
+        try dispatch("prepare_bf_panel", [input, tile], [columns,tokens], octets)
+        var result = input
+        result.panel = (tile.offset, columns, tokens)
+        return result
+    }
 
     /// The closure may only read existing inputs and write disjoint new projections.
     /// Ending this encoder orders those writes before the next serial consumer.
@@ -172,6 +273,9 @@ final class MetalGraph {
         encoder?.endEncoding()
         encoder = nil
         command = nil
+        // A failed encode must not leave writes racing the next reset.
+        for buffer in submitted { buffer.waitUntilCompleted() }
+        submitted.removeAll(keepingCapacity:true)
         resetScratch()
     }
     func temporary(_ floats: Int) throws -> Slice {
@@ -213,14 +317,27 @@ final class MetalGraph {
         let pipeline: MTLComputePipelineState
         if let cached = pipelines[name] { pipeline = cached }
         else {
+            guard name != "affine_q8_matrix" else { throw EngineError("Matrix layout not verified") }
             let function = try library.makeFunction(name:name, constantValues:activationPrecision)
             pipeline = try device.makeComputePipelineState(function: function)
             pipelines[name] = pipeline
         }
+        if name == "affine_q8_matrix" {
+            guard params.count == 6, params[0] > 0, params[0].isMultiple(of:32),
+                  params[1] > 0, params[1].isMultiple(of:256), params[2] == 8,
+                  params[3] >= 16, params[3].nonzeroBitCount == 1, params[1].isMultiple(of:params[3]),
+                  (6...Self.widePromptTokens).contains(params[4]),
+                  threads == params[0] / 32 * ((params[4] + 7) / 8) * 512 else {
+                throw EngineError("Invalid matrix projection shape")
+            }
+        }
         encoder.setComputePipelineState(pipeline)
         let requiresOffsets = name == "affine_mv" || name == "affine_mv_four" || name == "affine_prompt"
+            || name == "affine_q8_2" || name == "affine_q8_3" || name == "affine_q8_4" || name == "affine_q8_tiles"
+            || name == "affine_q8_matrix"
             || name == "draft_rows" || name == "canonical_pair_down" || name == "canonical_pair_gate"
-            || name == "stream_projection_8192" || name == "grouped_expert_down" || name == "grouped_expert_gate"
+            || name == "stream_projection_8192" || name == "grouped_expert_down"
+            || name == "grouped_expert_gate" || name == "prepared_expert_gate"
         withUnsafeTemporaryAllocation(of: UInt32.self, capacity: params.count + buffers.count) { words in
             var appendOffsets = requiresOffsets
             for (index, value) in params.enumerated() { words[index] = UInt32(value) }
@@ -233,8 +350,19 @@ final class MetalGraph {
             let count = params.count + (appendOffsets ? buffers.count : 0)
             if count > 0 { encoder.setBytes(words.baseAddress!, length: count * 4, index: buffers.count) }
         }
+        let group: Int
+        if name == "index_select_packed" {
+            guard params.count == 2, (512...Int(UInt16.max)).contains(params[0]), params[1] > 2048,
+                  threads.isMultiple(of:256), (params[1] + threads/256 - 1)/4 <= params[0],
+                  pipeline.threadExecutionWidth == 32, pipeline.maxTotalThreadsPerThreadgroup >= 256 else {
+                throw EngineError("Invalid block selection shape")
+            }
+            group = 256
+        } else {
+            group = name == "affine_q8_matrix" ? 512 : min(128, pipeline.maxTotalThreadsPerThreadgroup, threads)
+        }
         encoder.dispatchThreads(MTLSize(width: threads, height: 1, depth: 1),
-                                threadsPerThreadgroup: MTLSize(width: min(128, pipeline.maxTotalThreadsPerThreadgroup, threads), height: 1, depth: 1))
+                                threadsPerThreadgroup: MTLSize(width: group, height: 1, depth: 1))
     }
     private func matrix(_ name: String, mapped: Bool) throws -> Matrix {
         if let cached = matrices[name], !mapped || cached.mapped != nil { return cached }
@@ -287,7 +415,15 @@ final class MetalGraph {
         if name == "language_model.lm_head", route == nil, let tiles = try vocabularyTiles() {
             let rows = 248320, columns = 2048
             let out = try temporary(rows * tokens)
-            try dispatch("vocabulary_projection", [tiles, input, out], [rows, columns, tokens, output.rawValue],
+            let kernel: String, source: Slice
+            if let panel = input.panel, panel.columns == columns, panel.tokens == tokens {
+                kernel = "vocabulary_panel"
+                source = Slice(buffer:scratch, offset:panel.offset)
+            } else {
+                kernel = "vocabulary_projection"
+                source = input
+            }
+            try dispatch(kernel, [tiles, source, out], [rows, columns, tokens, output.rawValue],
                          rows / 2 * ((tokens + 3) / 4) * 32)
             return out
         }
@@ -306,8 +442,34 @@ final class MetalGraph {
             try dispatch("stream_projection_8192", weights + [input, out],
                          [output.rawValue, rows], rows * tokens * 128)
         } else if let q = matrix.quantization, tokens > 1, route == nil {
-            try dispatch("affine_prompt", [weights[0], weights[1], weights[2], input, out],
-                         [rows,cols,q.bits,q.group,tokens,output.rawValue], ((rows+1)/2) * ((tokens+3)/4) * 32)
+            let kernel: String
+            let source: Slice
+            if q.bits == 8, rows >= 128, rows.isMultiple(of:2), cols.isMultiple(of:256),
+               tokens == 2 || tokens == 3 {
+                kernel = tokens == 2 ? "affine_q8_2" : "affine_q8_3"
+                source = input
+            } else if q.bits == 8, rows >= 128, rows.isMultiple(of:2),
+                      let panel = input.panel, panel.columns == cols, panel.tokens == tokens {
+                // Large projections can amortize the transpose for a single
+                // nearly full 8-position tile. Keep 9...12 on four-wide tiles.
+                let matrixWidth = (6...8).contains(tokens) || (13...Self.widePromptTokens).contains(tokens)
+                let large = rows == 8192 || (cols >= 2048 && (rows >= 2048 || cols > 2048))
+                if matrixWidth, large, rows.isMultiple(of:32),
+                   q.group >= 16, q.group.nonzeroBitCount == 1,
+                   usesMatrixProjection {
+                    kernel = "affine_q8_matrix"
+                } else {
+                    kernel = tokens == 4 ? "affine_q8_4" : "affine_q8_tiles"
+                }
+                source = Slice(buffer:scratch, offset:panel.offset)
+            } else {
+                kernel = "affine_prompt"
+                source = input
+            }
+            let count = kernel == "affine_q8_matrix" ? rows/32 * ((tokens+7)/8) * 512
+                                                      : ((rows+1)/2) * ((tokens+3)/4) * 32
+            try dispatch(kernel, [weights[0], weights[1], weights[2], source, out],
+                         [rows,cols,q.bits,q.group,tokens,output.rawValue], count)
         } else if let q = matrix.quantization {
             let routing = route == nil ? 0 : (route?.selected == nil ? 1 : 2)
             // An expert down projection has one input per slot. The eight
@@ -323,6 +485,8 @@ final class MetalGraph {
             }
             try dispatch(kernel, [weights[0], weights[1], weights[2], input, out, paired ?? route?.indices ?? input],
                          [rows,cols,q.bits,q.group,routing,inputLayout,output.rawValue], rows * tokens * slots * (tiled ? 8 : 32))
+        } else if cols == 2048, rows == 256, (1...4).contains(tokens) {
+            try dispatch("router_\(tokens)", [weights[0],input,out], [cols,output.rawValue,rows], rows * 32)
         } else {
             try dispatch("dense_bf_mv", [weights[0],input,out], [cols,output.rawValue,rows], rows * tokens * 32)
         }
@@ -347,6 +511,30 @@ final class MetalGraph {
         return out
     }
 
+    func parallelMix(_ tokens: Int) -> Bool {
+        useConcurrentMix && (2...8).contains(tokens)
+    }
+
+    /// The router and the shared expert always read the same mixed stream.
+    /// Only the routed experts depend on the router's selection.
+    func sharedProjections(_ name: String, _ input: Slice, tokens: Int) throws
+        -> (router: Slice, scalar: Slice, activated: Slice) {
+        let shared = name + ".shared_expert"
+        let gateName = shared + ".gate_proj", upName = shared + ".up_proj"
+        let gate = try matrix(gateName,mapped:true), up = try matrix(upName,mapped:true)
+        guard gate.rank == 2, up.rank == 2, gate.rows == up.rows, gate.columns == up.columns else {
+            throw EngineError("Incompatible expert projections: " + shared)
+        }
+        let (router, gates, values, scalar) = try independentProjections(enabled:true) {
+            (try linear(name+".gate",input,tokens:tokens),
+             try linear(gateName,input,tokens:tokens),
+             try linear(upName,input,tokens:tokens),
+             try linear(name+".shared_expert_gate",input,tokens:tokens))
+        }
+        let hidden = try element(1,gates,values,count:tokens * gate.rows)
+        return (router,scalar,try preparePanel(hidden,columns:gate.rows,tokens:tokens))
+    }
+
     func gatedExpert(_ name: String, _ input: Slice, route: ExpertRoute? = nil, tokens: Int) throws -> Slice {
         let gateName = name + ".gate_proj", upName = name + ".up_proj"
         let mapped = route?.selected == nil
@@ -361,25 +549,47 @@ final class MetalGraph {
            let g = gate.mapped, let u = up.mapped {
             let out = try temporary(count)
             let paired = q.bits == 4 && q.group == 64 ? route?.ordered : nil
+            var source = input
             let kernel: String
-            if paired != nil {
-                kernel = gate.rows == 512 && gate.columns == 2048 ? "grouped_expert_gate" : "canonical_pair_gate"
-            } else {
+            if paired == nil {
                 kernel = "gated_experts"
+            } else if gate.rows != 512 || gate.columns != 2048 {
+                kernel = "canonical_pair_gate"
+            } else if let panel = input.panel, panel.columns == gate.columns, panel.tokens == tokens {
+                // Only inputs already rounded to BF16 can have a dense panel.
+                source = try temporary(tokens * (gate.columns / 256) * 160)
+                try dispatch("prepare_expert_gate", [input,source], [], tokens*gate.columns/8)
+                kernel = "prepared_expert_gate"
+            } else {
+                kernel = "grouped_expert_gate"
             }
             try dispatch(kernel,
-                         [g[0],g[1],g[2],u[0],u[1],u[2],input,paired ?? route?.indices ?? input,out],
+                         [g[0],g[1],g[2],u[0],u[1],u[2],source,paired ?? route?.indices ?? input,out],
                          [gate.rows,gate.columns,q.bits,q.group,route == nil ? 0 : 1], count*16)
             return out
         }
         let gates = try linear(gateName,input,route:route,tokens:tokens)
         let values = try linear(upName,input,route:route,tokens:tokens)
-        return try element(1,gates,values,count:count)
+        let result = try element(1,gates,values,count:count)
+        return try route == nil ? preparePanel(result,columns:gate.rows,tokens:tokens) : result
     }
 
     func norm(_ input: Slice, weight name: String, groups: Int, width: Int, shared: Bool, fold: Bool = true, tokens: Int = 1) throws -> Slice {
-        let output = try temporary(tokens * groups * width)
-        try dispatch("norm", [input,weight(name + ".weight"),output], [width,shared ? 0 : 1,fold ? 1 : 0, groups], tokens * groups * 32)
+        let count = tokens * groups
+        let output = try temporary(count * width)
+        let weights = try weight(name + ".weight")
+        let params = [width, shared ? 0 : 1, fold ? 1 : 0, groups]
+        if width == 2048, tokens <= 3 {
+            // A handful of streams would otherwise leave most of the GPU
+            // idle. Parallelize the scaling over all 2048 channels.
+            let inverse = try temporary(count)
+            try dispatch("stream_factors", [input,inverse], [], count * 32)
+            try dispatch("apply_stream_factors", [input,weights,output,inverse], params, count * width)
+        } else if width == 2048 {
+            try dispatch("stream_norm", [input,weights,output], params, count * 128)
+        } else {
+            try dispatch("norm", [input,weights,output], params, count * 32)
+        }
         return output
     }
     func element(_ op: Int, _ a: Slice, _ b: Slice, count: Int, into existing: Slice? = nil) throws -> Slice {

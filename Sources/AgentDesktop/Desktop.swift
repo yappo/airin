@@ -9,7 +9,7 @@ private actor ModelWorker {
     private var engine: CodingAgent?
 
     func run(model directory: URL, contextLength selectedLength: Int, expertWeightMode mode: ExpertWeightMode,
-             workspace: URL, request: String, resume: Bool, generation: AgentGeneration,
+             workspace: URL?, request: String, resume: Bool, generation: AgentGeneration,
              stop: StopToken, updates: AsyncStream<AgentEvent>.Continuation) throws {
         defer { updates.finish() }
         if model != directory || contextLength != selectedLength || expertWeightMode != mode || engine == nil {
@@ -22,10 +22,21 @@ private actor ModelWorker {
         try stop.checkCancellation()
         let process = ProcessInfo.processInfo
         let activity = process.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
-                                             reason: "依頼されたコードの生成と動作確認")
+                                             reason: "ローカルモデルで依頼を処理中")
         defer { process.endActivity(activity) }
         do {
-            _ = try engine?.implement(request, workspace:workspace, resume:resume, generation:generation, stop:stop) { updates.yield($0) }
+            guard let engine else { throw EngineError("モデルの初期化に失敗しました。") }
+            if let workspace {
+                _ = try engine.implement(request, workspace:workspace, resume:resume, generation:generation, stop:stop) { updates.yield($0) }
+            } else {
+                let reply = try engine.chat(request, continuing:resume, generation:generation, stop:stop,
+                    event: { updates.yield($0) },
+                    partial: { updates.yield(AgentEvent(operation:"partial",message:$0,success:true)) })
+                updates.yield(AgentEvent(operation:"回答",message:reply.text,success:true))
+                if let speed = reply.tokensPerSecond {
+                    updates.yield(AgentEvent(operation:"progress",message:String(format:"完了（%.1f tok/s）",speed),success:true))
+                }
+            }
         } catch {
             if selectedLength > QwenDecoder.defaultContextLength { engine = nil }
             throw error
@@ -50,6 +61,11 @@ private final class Session: ObservableObject {
         return FileManager.default.fileExists(atPath:bundled.appendingPathComponent("config.json").path) ? bundled : nil
     }
     @Published var request = ""
+    @Published var chatting = false
+    @Published var conversation = [AgentEvent]()
+    @Published var partial = ""
+    private var hasConversation = false
+    private var otherRequest = ""
     @Published var originalRequest = ""
     @Published var events = [AgentEvent]()
     @Published var status = "待機中"
@@ -69,6 +85,7 @@ private final class Session: ObservableObject {
         contextLength = QwenDecoder.contextChoices(for:mode).contains(stored) ? stored : QwenDecoder.defaultContextLength
     }
     var canResume: Bool {
+        if chatting { return hasConversation }
         guard let workspace else { return false }
         return FileManager.default.fileExists(atPath:workspace.appendingPathComponent(".qwen-agent/request.txt").path)
     }
@@ -95,6 +112,13 @@ private final class Session: ObservableObject {
             do { contextLength = try QwenDecoder.selectedContextLength(override,expertWeightMode:expertWeightMode) }
             catch { self.error = error.localizedDescription; return }
         }
+        if let index = arguments.firstIndex(of:"--chat"), arguments.indices.contains(index+1) {
+            chatting = true
+            request = arguments[index+1]
+            quitAfterRun = arguments.contains("--quit-after-run")
+            start()
+            return
+        }
         guard let index = arguments.firstIndex(of:"--workspace") else { return }
         guard arguments.indices.contains(index+1) else {
             error = "--workspace に作業フォルダを指定してください。"
@@ -118,15 +142,17 @@ private final class Session: ObservableObject {
         panel.canChooseDirectories = true
         panel.prompt = selectingModel ? "モデルを選ぶ" : "作業フォルダを選ぶ"
         if panel.runModal() == .OK, let url = panel.url {
-            if selectingModel { model = url }
+            if selectingModel { newConversation(); model = url }
             else { selectWorkspace(url) }
         }
     }
     func chooseContextLength(_ value: Int) {
+        newConversation()
         contextLength = value
         UserDefaults.standard.set(value,forKey:"contextTokens")
     }
     func chooseExpertWeightMode(_ mode: ExpertWeightMode) {
+        newConversation()
         expertWeightMode = mode
         UserDefaults.standard.set(mode.rawValue,forKey:"expertWeightMode")
         if !QwenDecoder.contextChoices(for:mode).contains(contextLength) { chooseContextLength(QwenDecoder.defaultContextLength) }
@@ -141,31 +167,62 @@ private final class Session: ObservableObject {
             originalRequest = (try? String(contentsOf:file,encoding:.utf8)) ?? ""
         }
     }
+    func selectChat(_ enabled: Bool) {
+        guard !running, enabled != chatting else { return }
+        let draft = request
+        request = otherRequest
+        otherRequest = draft
+        chatting = enabled
+        error = nil
+        status = "待機中"
+    }
+    func newConversation() {
+        hasConversation = false
+        conversation.removeAll()
+        partial = ""
+        error = nil
+        status = "待機中"
+    }
     func start() {
-        guard !running, let model, let workspace else { return }
+        guard !running, let model, chatting || workspace != nil else { return }
+        let directory = chatting ? nil : workspace
         let resume = canResume
         let prompt = request
-        guard resume || !prompt.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return }
+        guard (!chatting && resume) || !prompt.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return }
         let stop = StopToken()
-        if !resume { originalRequest = prompt }
+        if chatting {
+            if !resume { newConversation() }
+            conversation.append(AgentEvent(operation:"依頼",message:prompt,success:true))
+        } else {
+            hasConversation = false
+            if !resume { originalRequest = prompt }
+        }
         request = ""
         token = stop; running = true; error = nil; status = "モデルを読み込み、依頼を処理中"
         let (stream, continuation) = AsyncStream<AgentEvent>.makeStream()
         let task = Task {
             let generation = launchGeneration ?? (expertWeightMode == .mapped && prefersVerified ? .verified : .standard)
             try await worker.run(model:model,contextLength:contextLength,expertWeightMode:expertWeightMode,
-                                 workspace:workspace,request:prompt,resume:resume,generation:generation,stop:stop,updates:continuation)
+                                 workspace:directory,request:prompt,resume:resume,generation:generation,stop:stop,updates:continuation)
         }
         Task {
             for await event in stream {
                 if event.operation == "progress" { status = event.message; continue }
+                if event.operation == "partial" { partial += event.message; status = "回答を生成中"; continue }
+                if chatting {
+                    conversation.append(event)
+                    partial = ""
+                    status = "完了"
+                    if quitAfterRun { print(event.message) }
+                    continue
+                }
                 events.append(event)
                 status = event.operation == "start" ? event.message : "次の操作を生成中"
             }
             var succeeded = false
             do {
                 try await task.value
-                status = "完了"
+                if !chatting { status = "完了" }
                 succeeded = true
             } catch is CancellationError { status = "停止しました" }
             catch {
@@ -173,6 +230,10 @@ private final class Session: ObservableObject {
                 FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
                 status = "中断しました"
                 if !canResume && request.isEmpty { request = prompt }
+            }
+            if chatting {
+                hasConversation = succeeded
+                if !succeeded && request.isEmpty { request = prompt }
             }
             running = false; token = nil
             if quitAfterRun {
@@ -196,17 +257,33 @@ private struct SessionView: View {
     var body: some View {
         NavigationSplitView {
             List {
-                Section("作業フォルダ") {
-                    Button { session.choose(model:false) } label: {
-                        Label(session.workspace?.lastPathComponent ?? "フォルダを選ぶ…", systemImage:"folder")
-                    }.disabled(session.running)
+                Picker("依頼の種類",selection:Binding(get:{session.chatting},set:session.selectChat)) {
+                    Text("実装").tag(false)
+                    Text("相談").tag(true)
+                }.pickerStyle(.segmented).disabled(session.running)
+                if session.chatting {
+                    Section("ローカルで相談") {
+                        Text("作業フォルダにアクセスせずに回答します。実装を開始すると会話の引き継ぎは終了します。")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Button("新しい相談",systemImage:"plus",action:session.newConversation)
+                            .disabled(session.running || session.conversation.isEmpty)
+                    }
+                } else {
+                    Section("作業フォルダ") {
+                        Button { session.choose(model:false) } label: {
+                            Label(session.workspace?.lastPathComponent ?? "フォルダを選ぶ…", systemImage:"folder")
+                        }.disabled(session.running)
+                    }
                 }
                 Section("ローカルモデル") {
                     Button { session.choose(model:true) } label: {
                         Label(session.model?.lastPathComponent ?? "モデルを選ぶ…", systemImage:"cpu")
                     }.disabled(session.running)
                     if session.expertWeightMode == .mapped {
-                        Toggle("検証付き先読み", isOn:$session.prefersVerified)
+                        Toggle("検証付き先読み", isOn:Binding(get:{ session.prefersVerified }, set:{
+                            session.newConversation()
+                            session.prefersVerified = $0
+                        }))
                             .disabled(session.running)
                             .help("同梱モデルが候補を先読みし、本体が確かめたトークンを出力します。")
                     }
@@ -218,7 +295,7 @@ private struct SessionView: View {
                         Text("選ばれた8個を転送").tag(ExpertWeightMode.selected)
                     }.disabled(session.running)
                 }
-                if let directory = session.workspace {
+                if !session.chatting, let directory = session.workspace {
                     Button("Finder で開く", systemImage:"arrow.up.forward.square") { NSWorkspace.shared.open(directory) }
                     if session.canResume {
                         Button("実行記録を開く", systemImage:"doc.text") { NSWorkspace.shared.open(directory.appendingPathComponent(".qwen-agent")) }
@@ -231,18 +308,19 @@ private struct SessionView: View {
             }.navigationSplitViewColumnWidth(min:205,ideal:250)
         } detail: {
             VStack(alignment:.leading, spacing:14) {
-                if !session.originalRequest.isEmpty {
+                if !session.chatting, !session.originalRequest.isEmpty {
                     DisclosureGroup("依頼内容") {
                         Text(session.originalRequest).textSelection(.enabled)
                             .frame(maxWidth:.infinity,alignment:.leading)
                     }
                 }
-                Text(session.running ? "追加の指示" : "実装する内容").font(.headline)
+                let label = session.chatting ? "相談する内容" : (session.running ? "追加の指示" : "実装する内容")
+                Text(label).font(.headline)
                 TextEditor(text:$session.request)
                     .font(.body).frame(minHeight:65,maxHeight:110)
                     .padding(6).background(.background, in:RoundedRectangle(cornerRadius:6))
                     .overlay(RoundedRectangle(cornerRadius:6).stroke(.quaternary))
-                    .accessibilityLabel(session.running ? "追加の指示" : "実装する内容")
+                    .accessibilityLabel(label)
                 HStack {
                     if session.running {
                         ProgressView().controlSize(.small)
@@ -250,23 +328,26 @@ private struct SessionView: View {
                     Text(session.status).foregroundStyle(.secondary)
                     Spacer()
                     if session.running {
-                        Button("指示を送る",action:session.steer)
-                            .disabled(session.request.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        if !session.chatting {
+                            Button("指示を送る",action:session.steer)
+                                .disabled(session.request.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        }
                         Button("停止",action:session.stop)
                     } else {
-                        Button(session.canResume ? "再開" : "実装を開始",action:session.start)
+                        Button(session.chatting ? "送信" : (session.canResume ? "再開" : "実装を開始"),action:session.start)
                             .keyboardShortcut(.return, modifiers:.command)
-                            .disabled(session.workspace == nil || session.model == nil || (!session.canResume && session.request.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
+                            .disabled((!session.chatting && session.workspace == nil) || session.model == nil ||
+                                      ((session.chatting || !session.canResume) && session.request.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
                     }
                 }
                 Divider()
                 if let error = session.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                 ScrollView {
                     LazyVStack(alignment:.leading,spacing:12) {
-                        ForEach(Array(session.events.enumerated()),id:\.offset) { _, event in
+                        ForEach(Array((session.chatting ? session.conversation : session.events).enumerated()),id:\.offset) { _, event in
                             VStack(alignment:.leading,spacing:3) {
                                 Text(event.operation).font(.caption.bold()).foregroundStyle(event.success ? Color.secondary : Color.red)
-                                Text(event.message).font(.system(.body, design:.monospaced)).textSelection(.enabled)
+                                Text(event.message).font(session.chatting ? .body : .system(.body, design:.monospaced)).textSelection(.enabled)
                                 if let file = event.artifact, let dir = session.workspace {
                                     Button("変更差分を開く") { selectedLog = SessionLog(directory:dir,name:file,title:"変更差分") }
                                 }
@@ -281,6 +362,9 @@ private struct SessionView: View {
                                     }.buttonStyle(.link)
                                 }
                             }
+                        }
+                        if session.chatting && !session.partial.isEmpty {
+                            Text(session.partial).textSelection(.enabled)
                         }
                     }.frame(maxWidth:.infinity,alignment:.leading)
                 }

@@ -1,0 +1,124 @@
+import Foundation
+import Metal
+import Testing
+@testable import QwenEngine
+
+// A busy loop can hide memory pressure that appears when Metal releases
+// the mapped pages between requests. Exercise the normal 32K conversation
+// both immediately and after real pauses. Keep the time asleep out of TPS.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["QWEN_IDLE_CHAT_REPORT"] != nil))
+func chatResumesAfterIdleWithTheSameAnswers() throws {
+    let env = ProcessInfo.processInfo.environment
+    let model = try #require(env["QWEN_PREFILL_PARITY_MODEL"])
+    let report = URL(fileURLWithPath:try #require(env["QWEN_IDLE_CHAT_REPORT"]))
+    try Data().write(to:report, options:.withoutOverwriting)
+    let file = try FileHandle(forWritingTo:report)
+    defer { try? file.close() }
+    let agent = try CodingAgent(modelDirectory:URL(fileURLWithPath:model), expertWeightMode:.mapped)
+    let device = agent.decoder.graph.device
+    var monitor = try ContextMemoryGuard.start(on:device)
+    let messages = [
+        "火曜日に東京を出発し、仙台で水曜と木曜に研修を受け、金曜日に帰ります。水曜日の夕食は予約済みです。曜日ごとの予定を日本語で短く整理してください。",
+        "帰るのが木曜の夜に変わりました。夕食を予約した曜日と、研修を受ける曜日も入れて新しい予定表を作ってください。",
+        "更新後の帰宅日を家族に伝える短い文面だけを作ってください。送信はしません。"
+    ]
+    struct Turn: Encodable {
+        let pause: Int
+        let index: Int
+        let start, end: Double
+        let reply: ChatReply
+    }
+    var reference = [ChatReply]()
+    for pause in [0,22] {
+        var position = 0
+        for (i, message) in messages.enumerated() {
+            if i > 0 {
+                for _ in 0..<(pause * 4) {
+                    Thread.sleep(forTimeInterval:0.25)
+                    try monitor.check(device)
+                }
+            }
+            try monitor.check(device)
+            let start = ProcessInfo.processInfo.systemUptime
+            let reply = try agent.chat(message, continuing:i > 0, seed:i == 0 ? 207196387 : nil, generation:.verified)
+            let turn = Turn(pause:pause,index:i,start:start,end:ProcessInfo.processInfo.systemUptime,reply:reply)
+            try file.write(contentsOf:JSONEncoder().encode(turn) + [10])
+            try file.synchronize()
+            try monitor.check(device)
+            #expect(!reply.text.isEmpty)
+            #expect(reply.metrics.verification != nil)
+            position += reply.metrics.inputTokens + reply.metrics.generatedTokens
+            #expect(reply.metrics.peakContextTokens == position)
+            if pause == 0 {
+                reference.append(reply)
+            } else {
+                #expect(reply.text == reference[i].text)
+                #expect(reply.metrics.inputTokens == reference[i].metrics.inputTokens)
+                #expect(reply.metrics.generatedTokens == reference[i].metrics.generatedTokens)
+            }
+        }
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"] != nil))
+func chatAppendsOnlyNewInputAndResetsBetweenConversations() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"])
+    let agent = try CodingAgent(modelDirectory: URL(fileURLWithPath: path), contextLength: 8192,
+                                expertWeightMode: .mapped)
+    let first = "次の文字列だけをそのまま返してください。北海道と沖縄、山と海、川と湖。"
+    let second = "直前の回答の最初の地名だけを答えてください。"
+    #expect(throws: EngineError.self) { try agent.chat(second, continuing:true) }
+    #expect(throws: EngineError.self) { try agent.chat("  ") }
+
+    var fragments = [String]()
+    let initial = try agent.chat(first, seed:981, generation:.verified, partial:{ fragments.append($0) })
+    #expect(!initial.text.isEmpty)
+    #expect(fragments.joined().trimmingCharacters(in:.whitespacesAndNewlines) == initial.text)
+    let input = try agent.tokenizer.chatPrompt(first, system:Conversation.system, effort:"off")
+    #expect(initial.metrics.inputTokens == input.count)
+    #expect(initial.metrics.peakContextTokens == input.count + initial.metrics.generatedTokens)
+    #expect(initial.metrics.verification != nil)
+
+    let next = try agent.chat(second, continuing:true)
+    let followUpCount = try 1 + agent.tokenizer.encode("\n").count +
+        agent.tokenizer.frame(role:"user", content:second).count + agent.tokenizer.assistantPrefix(effort:"off").count
+    #expect(next.metrics.inputTokens == followUpCount)
+    #expect(next.metrics.peakContextTokens == initial.metrics.peakContextTokens + followUpCount + next.metrics.generatedTokens)
+    #expect(next.seed == initial.seed)
+
+    let storage = try #require(agent.conversation?.verified?.draft.storage)
+    let reset = try agent.chat(first, seed:981, generation:.verified)
+    #expect(reset.text == initial.text)
+    #expect(reset.metrics.peakContextTokens == initial.metrics.peakContextTokens)
+    #expect(agent.conversation?.verified?.draft.storage === storage)
+    // The preceding conversation must not keep an additional 8K MTP cache alive.
+    #expect(reset.metrics.metalAllocatedBytes < next.metrics.metalAllocatedBytes + 8 * 1024 * 1024)
+    let stop = StopToken()
+    #expect(throws: CancellationError.self) {
+        try agent.chat(second, continuing:true, stop:stop, event:{ _ in stop.cancel() })
+    }
+    #expect(throws: EngineError.self) { try agent.chat(second, continuing:true) }
+
+    let ids = agent.tokenizer.encode("🪿")
+    #expect(agent.tokenizer.completeText(ids[...]) == "🪿")
+    if ids.count > 1 {
+        #expect(agent.tokenizer.completeText(ids.dropLast()) == nil)
+    }
+
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at:directory, withIntermediateDirectories:false)
+    defer { try? FileManager.default.removeItem(at:directory) }
+    let projectStop = StopToken()
+    #expect(throws: CancellationError.self) {
+        try agent.implement("テキストを読み込むCLIを作る", workspace:directory, generation:.verified, stop:projectStop) {
+            if $0.operation == "progress" { projectStop.cancel() }
+        }
+    }
+    let files = try FileManager.default.contentsOfDirectory(at:directory.appendingPathComponent(".qwen-agent"),
+                                                            includingPropertiesForKeys:nil)
+    let metrics = try #require(files.first { $0.lastPathComponent.hasPrefix("metrics-") })
+    let fields = try #require(try JSONSerialization.jsonObject(with:Data(contentsOf:metrics)) as? [String:Any])
+    #expect(fields["inputTokens"] as? Int == 0)
+    #expect(fields["peakContextTokens"] as? Int == 0)
+    #expect(throws: EngineError.self) { try agent.chat(second, continuing:true) }
+}

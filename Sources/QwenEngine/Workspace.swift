@@ -47,6 +47,12 @@ public struct AgentEvent: Codable, Sendable {
     public var timestamp: TimeInterval? = Date().timeIntervalSince1970
 }
 
+extension AgentEvent {
+    public init(operation: String, message: String, success: Bool) {
+        self.init(operation: operation, message: message, success: success, artifact: nil)
+    }
+}
+
 struct ProcessResult {
     let status: Int32
     let output: String
@@ -426,7 +432,11 @@ final class CodingWorkspace {
         }
         let commands = ["mkdir":"/bin/mkdir","ls":"/bin/ls","cat":"/bin/cat","sort":"/usr/bin/sort",
                         "wc":"/usr/bin/wc","cmp":"/usr/bin/cmp","diff":"/usr/bin/diff","test":"/bin/test"]
-        guard let cmd = commands[name] else { throw EngineError("Unknown workspace utility") }
+        guard let cmd = commands[name] else {
+            var message = "run_command only supports workspace utilities. For project tests, first compile or syntax-check the current sources with build, then use run_program."
+            if let hint = ProjectCommand.versionHint(name) { message += " " + hint }
+            throw EngineError(message)
+        }
         return try process(cmd,arguments,input:input,compiling:false)
     }
     func record(_ event: AgentEvent) throws {

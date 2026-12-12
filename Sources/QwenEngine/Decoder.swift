@@ -6,7 +6,7 @@ public final class QwenDecoder {
     public static let defaultContextLength = 32768
     public static let contextChoices = [8192,16384,32768]
     public static func contextChoices(for mode: ExpertWeightMode) -> [Int] {
-        mode == .selected ? contextChoices + [65536] : contextChoices
+        mode == .hybrid ? contextChoices : contextChoices + [65536]
     }
     public static func selectedContextLength(_ value: String?, expertWeightMode: ExpertWeightMode? = nil) throws -> Int {
         guard let value else { return defaultContextLength }
@@ -22,9 +22,7 @@ public final class QwenDecoder {
     let streams: Slice
     let pleInput: Slice
     private var pleHistory: Slice
-    private let ngram: NGramHash
-    private let shardRows: Int
-    private let pleScale: Float
+    private let ngram: NGramEmbedding
     private var previous = [248044,248044]
     private var position = 0
     public private(set) var contextLength: Int
@@ -61,7 +59,12 @@ public final class QwenDecoder {
             limits = try ContextMemoryGuard.start(on:device, additional:attentionCacheBytes(contextLength))
         }
         try self.init(directory: directory, capacity: contextLength, expertWeightMode: mode)
-        try limits?.check(graph.device)
+        if limits != nil {
+            // Caches are already allocated. The first prompt will also bind
+            // the main and draft projections, which aren't Metal buffers yet.
+            let pending = mode == .mapped ? try weights.mappedTextBytes() : 0
+            try limits?.check(graph.device, additional:pending)
+        }
         memoryGuard = limits
     }
 
@@ -84,16 +87,11 @@ public final class QwenDecoder {
         self.contextLength = contextLength
         weights = g.checkpoint
         graph = g
-        prefillWidth = g.expertWeightMode == .mapped ? 16 : 1
+        prefillWidth = g.promptWidth
         streams = try g.allocate(prefillWidth * 8192)
         pleInput = try g.allocate(prefillWidth * 2048)
         pleHistory = try g.allocate(8192 * 9)
-        let layer = Self.ple + ".ple_embedding."
-        ngram = try NGramHash(weights)
-        let scale = try weights.tensor(layer + "ngram_embedding.weight_scale")
-        guard scale.spec.dtype == "BF16", scale.spec.shape == [1] else { throw EngineError("Invalid PLE weight scale") }
-        pleScale = Float(bitPattern: UInt32(scale.address.loadUnaligned(as: UInt16.self)) << 16)
-        shardRows = try weights.tensor(layer + "ngram_embedding.shards.0.weight").spec.shape[0]
+        ngram = try NGramEmbedding(weights)
         layers = try (0..<40).map { n in
             if n % 4 == 3 { return .attention(try AttentionState(graph:g,contextLength:contextLength)) }
             return .recurrent(conv: try g.allocate(8192*3), matrix: try g.allocate(32*128*128))
@@ -162,26 +160,21 @@ public final class QwenDecoder {
         }
     }
 
-    private func prepare(_ token: Int, previous: [Int], streams: Slice, pleInput: Slice) throws {
+    private func prepare(_ token: Int, streams: Slice) throws {
         guard (0..<248320).contains(token) else { throw EngineError("Invalid token ID") }
         let row = try weights.row(Self.root + ".embed_tokens", token)
         guard row.count == 2048 else { throw EngineError("Invalid embedding width") }
         row.withUnsafeBytes { source in
             for h in 0..<4 { streams.pointer.advanced(by: h*8192).copyMemory(from: source.baseAddress!, byteCount: 8192) }
         }
-        let prefix = Self.ple + ".ple_embedding.ngram_embedding.shards."
-        for (head,global) in ngram.rows(token:token,previous:previous).enumerated() {
-            let values = try weights.row(prefix + String(global / shardRows), global % shardRows).map { roundedBF16($0 * pleScale) }
-            guard values.count == 128 else { throw EngineError("Invalid PLE width") }
-            values.withUnsafeBytes { pleInput.pointer.advanced(by: head*512).copyMemory(from: $0.baseAddress!, byteCount: 512) }
-        }
     }
 
     private func injectPLE(streams: Slice, pleInput: Slice, position: Int, tokens: Int = 1) throws {
         let g = graph, name = Self.ple, count = tokens * 8192
-        let projectedKey = try g.linear(name + ".key_proj", pleInput, tokens:tokens)
+        let input = try g.preparePanel(pleInput,columns:2048,tokens:tokens)
+        let projectedKey = try g.linear(name + ".key_proj", input, tokens:tokens)
         let key = try g.norm(projectedKey, weight:name + ".norm_key", groups:4, width:2048, shared:false, tokens:tokens)
-        let value = try g.linear(name + ".value_proj", pleInput, tokens:tokens)
+        let value = try g.linear(name + ".value_proj", input, tokens:tokens)
         let query = try g.norm(streams, weight:name + ".norm_query", groups:4, width:2048, shared:false, tokens:tokens)
         let gated = try g.temporary(count)
         try g.dispatch("ple_gate", [query,key,value,gated], [], tokens*128)
@@ -198,7 +191,8 @@ public final class QwenDecoder {
         reset()
         var snapshots = [[Float]]()
         for token in tokens {
-            try prepare(token, previous:previous, streams:streams, pleInput:pleInput)
+            try prepare(token, streams:streams)
+            _ = ngram.read([token][...], previous:previous, into:pleInput, overlap:false)
             try graph.begin()
             try injectPLE(streams:streams, pleInput:pleInput, position:position)
             try graph.finish()
@@ -216,10 +210,7 @@ public final class QwenDecoder {
         try autoreleasepool {
             guard !invalid, remainingTokens > 0 else { throw EngineError("Reset required or context exhausted") }
             if position.isMultiple(of:8) { try memoryGuard?.check(graph.device) }
-            try prepare(token, previous:previous, streams:streams, pleInput:pleInput)
-            let scores = try forward(tokens:1, logits:logits, capture:capture)
-            previous = [previous[1],token]
-            return scores
+            return try process([token][...], logits:logits, capture:capture) { Array($0) }
         }
     }
 
@@ -249,26 +240,58 @@ public final class QwenDecoder {
         if tokens.count == 1 { return try step(tokens[tokens.startIndex], logits:logits) }
         return try autoreleasepool {
             try memoryGuard?.check(graph.device)
-            var history = previous
-            for (slot, token) in tokens.enumerated() {
-                try prepare(token, previous:history, streams:streams.advanced(slot*8192*4),
-                            pleInput:pleInput.advanced(slot*2048*4))
-                history = [history[1],token]
-            }
-            let scores = try forward(tokens:tokens.count, logits:logits, capture:nil, allScores:allScores)
-            previous = history
-            return scores
+            return try process(tokens, logits:logits, capture:nil, allScores:allScores) { Array($0) }
         }
     }
 
-    private func forward(tokens: Int, logits: Bool, capture: ((Int,[Float]) throws -> Void)?, allScores: Bool = false) throws -> [Float] {
+    /// The caller may inspect the completed Metal buffer until the closure
+    /// returns. Starting another graph operation reuses this scratch memory.
+    func withVerificationScores(_ tokens: ArraySlice<Int>,
+                                _ read: (UnsafeBufferPointer<Float>) throws -> [Float]) throws -> [Float] {
+        try autoreleasepool {
+            try memoryGuard?.check(graph.device)
+            try beginVerification(length:tokens.count)
+            return try process(tokens, logits:true, capture:nil, allScores:true, read:read)
+        }
+    }
+
+    private func process(_ input: ArraySlice<Int>, logits: Bool, capture: ((Int,[Float]) throws -> Void)?,
+                         allScores: Bool = false,
+                         read: (UnsafeBufferPointer<Float>) throws -> [Float]) throws -> [Float] {
+        guard !input.isEmpty, input.count <= prefillWidth, input.count <= remainingTokens,
+              input.allSatisfy({ (0..<248320).contains($0) }) else {
+            throw EngineError("Invalid token ID or batch size")
+        }
+        let overlap = graph.expertWeightMode == .mapped && capture == nil && targetStageProfiler == nil
+        var reading = ngram.read(input, previous:previous, into:pleInput, overlap:overlap)
+        // On an encoding error the caller may immediately reset and reuse pleInput.
+        defer { reading?.wait() }
+        var history = previous
+        for (slot, token) in input.enumerated() {
+            try prepare(token, streams:streams.advanced(slot*8192*4))
+            history = [history[1],token]
+        }
+        let tokens = input.count
         let pending = tape?.pending ?? 0
         targetStageProfiler?.beginBatch(width: tokens)
         graph.activeStageProfiler = targetStageProfiler
         defer { graph.activeStageProfiler = nil }
         try graph.begin()
         invalid = true
+        defer { if invalid { graph.discard() } }
         for (i,state) in layers.enumerated() {
+            // Only the second layer needs the n-gram data. Run the first
+            // layer while the CPU reads those rows and encodes the rest.
+            if i == 1, overlap {
+                try graph.submitPrefix()
+            } else if i == 6, overlap, recording {
+                // The command containing layer 1 may only start once its
+                // input rows are ready. Keep the GPU busy with layers 1–5
+                // while the CPU encodes the rest of this verification.
+                reading?.wait()
+                reading = nil
+                try graph.submitPrefix()
+            }
             graph.resetScratch()
             let name = Self.root + ".layers." + String(i)
             if i == 1 {
@@ -300,12 +323,21 @@ public final class QwenDecoder {
             let (x,_) = try graph.mix(Self.root+".hyper_connection_mixer",streams:allScores ? streams : streams.advanced((tokens-1)*8192*4),final:true,tokens:allScores ? tokens : 1)
             result = try graph.linear("language_model.lm_head",x,tokens:allScores ? tokens : 1)
         } else { result = nil }
+        reading?.wait()
+        reading = nil
         try graph.finish()
         if !recording { tape?.pending = 0 }
         position += tokens
+        previous = history
+        let scores: [Float]
+        if let result {
+            let pointer = result.pointer.assumingMemoryBound(to: Float.self)
+            scores = try read(UnsafeBufferPointer(start:pointer, count:248320 * (allScores ? tokens : 1)))
+        } else {
+            scores = []
+        }
         invalid = false
-        if let result { return Array(UnsafeBufferPointer(start: result.pointer.assumingMemoryBound(to: Float.self),count:248320*(allScores ? tokens : 1))) }
-        return []
+        return scores
     }
 }
 
@@ -393,5 +425,36 @@ extension QwenDecoder {
         }
         position = t.start+n
         previous = Array((t.previous+accepted).suffix(2))
+    }
+}
+
+extension QwenDecoder {
+    func promptRegions(count: Int, draft: NativeDraft) -> [(Slice,Int)] {
+        var regions = [(Slice,Int)]()
+        func history(_ ring: Slice, window: Int) {
+            // Verification may have enlarged the ring since the first prompt.
+            // Serialize only the live window in chronological order.
+            let stride = 8192 * MemoryLayout<Float>.stride
+            for time in (count - window)..<count {
+                regions.append((ring.advanced(time % (window + historyExtension) * stride), stride))
+            }
+        }
+        history(pleHistory, window:9)
+        for layer in layers {
+            switch layer {
+            case let .recurrent(conv, matrix):
+                history(conv, window:3)
+                regions.append((matrix, 32 * 128 * 128 * MemoryLayout<Float>.stride))
+            case let .attention(state):
+                regions += state.promptRegions(count:count)
+            }
+        }
+        regions += draft.promptRegions(count:count)
+        return regions
+    }
+
+    func resumeToolPrefix(_ tokens: [Int]) {
+        position = tokens.count
+        previous = Array(tokens.suffix(2))
     }
 }

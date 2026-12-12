@@ -40,8 +40,9 @@ struct ContextMemoryGuard {
         guard pressure == 1 else { throw ContextLimit("System memory pressure level \(pressure)") }
         guard swap <= swapAtStart + UInt64(256 * mib) else { throw ContextLimit("System swap grew by more than 256 MiB") }
         guard thermal < ProcessInfo.ThermalState.serious.rawValue else { throw ContextLimit("Thermal state \(thermal)") }
-        let projected = device.currentAllocatedSize + additional
-        guard UInt64(projected + 2048 * mib) <= device.recommendedMaxWorkingSetSize else {
+        let reserved = UInt64(device.currentAllocatedSize) + UInt64(2048 * mib)
+        let limit = device.recommendedMaxWorkingSetSize
+        guard additional >= 0, reserved <= limit, UInt64(additional) <= limit - reserved else {
             throw ContextLimit("Stage would leave less than 2 GiB under the Metal working-set recommendation", plannedLimit: true)
         }
     }
