@@ -343,6 +343,13 @@ public final class CodingAgent {
         let fixed = try tokenizer.toolInstructions(effort:effort)
         var pending = try tokenizer.agentPrompt(ws.sessionRequest(request), effort:effort,
                                                 projectInstructions:ws.projectInstructions(), instructions:fixed)
+        // sessionRequest has already saved this instruction and included it in the prompt.
+        // Record its position in the transcript just like an instruction sent mid-run.
+        if resume && !request.isEmpty {
+            let update = AgentEvent(operation:"instruction",message:request,success:true)
+            try ws.record(update)
+            event(update)
+        }
         var generator = SamplingGenerator(state:initialSeed)
         try ws.recordConfiguration(model:modelDirectory,revision:decoder.modelRevision,effort:effort,contextLength:decoder.contextLength,expertWeightMode:decoder.expertWeightMode,seed:generator.state,generation:mode)
         let end = try tokenizer.special("<|im_end|>"), stopText = try tokenizer.special("<|endoftext|>")

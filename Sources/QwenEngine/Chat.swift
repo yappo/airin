@@ -18,10 +18,35 @@ public struct ChatReply: Encodable {
     public var tokensPerSecond: Double? { metrics.decodeTokensPerSecond }
 }
 
+/// Only completed exchanges can be replayed after another task used the decoder.
+public struct ChatExchange: Sendable {
+    public let request: String
+    public let answer: String
+
+    public init(request: String, answer: String) {
+        self.request = request
+        self.answer = answer
+    }
+}
+
+extension QwenTokenizer {
+    func replayChat(_ history: [ChatExchange], request: String) throws -> [Int] {
+        var input = try chatPrompt(history.first?.request ?? request, system: Conversation.system, effort: "off")
+        for (index, turn) in history.enumerated() {
+            input += encode(turn.answer)
+            input += try [special("<|im_end|>")] + encode("\n")
+            let next = index + 1 < history.count ? history[index + 1].request : request
+            input += try frame(role: "user", content: next)
+            input += try assistantPrefix(effort: "off")
+        }
+        return input
+    }
+}
+
 extension CodingAgent {
     /// A chat owns the decoder until a new conversation or a project starts.
     /// No workspace, tool definitions, journals or project instructions are used.
-    public func chat(_ request: String, continuing: Bool = false, seed: UInt64? = nil,
+    public func chat(_ request: String, continuing: Bool = false, history: [ChatExchange] = [], seed: UInt64? = nil,
                      generation: AgentGeneration? = nil, stop: StopToken = StopToken(),
                      event: (AgentEvent) -> Void = { _ in }, partial: ((String) -> Void)? = nil) throws -> ChatReply {
         guard !request.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw EngineError("Empty request") }
@@ -31,7 +56,7 @@ extension CodingAgent {
         var state: Conversation
         let input: [Int]
         if continuing {
-            guard let previous = conversation, seed == nil else {
+            guard let previous = conversation, seed == nil, history.isEmpty else {
                 throw EngineError("会話を引き継げません。新しい相談を始めてください。")
             }
             if let generation, (generation == .verified) != (previous.verified != nil) {
@@ -43,7 +68,7 @@ extension CodingAgent {
         } else {
             let mode = try AgentGeneration.selected(generation,expertWeights:decoder.expertWeightMode)
             let initial = try Self.samplingSeed(seed)
-            input = try tokenizer.chatPrompt(request,system:Conversation.system,effort:"off")
+            input = try tokenizer.replayChat(history, request: request)
             conversation = nil
             try decoder.beginAgentRequest()
             decoder.reset()

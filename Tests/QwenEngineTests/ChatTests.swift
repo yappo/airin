@@ -122,3 +122,26 @@ func chatAppendsOnlyNewInputAndResetsBetweenConversations() throws {
     #expect(fields["peakContextTokens"] as? Int == 0)
     #expect(throws: EngineError.self) { try agent.chat(second, continuing:true) }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"] != nil))
+func replayUsesChatFramesForEveryCompletedExchange() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"])
+    let tokenizer = try QwenTokenizer(directory: URL(fileURLWithPath: path))
+    let history = [
+        ChatExchange(request: "到着は金曜です。", answer: "金曜に到着します。"),
+        ChatExchange(request: "木曜に変更しました。", answer: "出発は不明で、到着は木曜です。")
+    ]
+    let next = "到着する曜日は？"
+    var expected = try tokenizer.chatPrompt(history[0].request, system: Conversation.system, effort: "off")
+    for (i, turn) in history.enumerated() {
+        expected += tokenizer.encode(turn.answer)
+        expected.append(try tokenizer.special("<|im_end|>"))
+        expected += tokenizer.encode("\n")
+        expected += try tokenizer.frame(role: "user", content: i == 0 ? history[1].request : next)
+        expected += try tokenizer.assistantPrefix(effort: "off")
+    }
+    let input = try tokenizer.replayChat(history, request: next)
+    #expect(input == expected)
+    let fresh = try tokenizer.chatPrompt(next, system: Conversation.system, effort: "off")
+    #expect(try tokenizer.replayChat([], request: next) == fresh)
+}

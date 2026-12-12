@@ -1,0 +1,298 @@
+import AppKit
+import SwiftUI
+import QwenEngine
+
+struct Transcript: View {
+    let session: Session
+    @Binding var review: ReviewSelection?
+    @State private var follow = true
+
+    private struct Viewport: Equatable {
+        let height: CGFloat
+        let bottom: CGFloat
+        let entries: Int
+        var atEnd: Bool { bottom >= height - 35 }
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            let count = session.chat?.exchanges.count ?? session.project.activities.count
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let chat = session.chat {
+                        ForEach(chat.exchanges.indices, id: \.self) { i in
+                            let exchange = chat.exchanges[i]
+                            Question(text: exchange.request)
+                            Response(text: exchange.answer, chat: true,
+                                     speed: i == chat.exchanges.count - 1 ? chat.lastSpeed : nil)
+                        }
+                        if !chat.question.isEmpty {
+                            Question(text: chat.question)
+                            if !chat.partial.isEmpty {
+                                Response(text: chat.partial, chat: true, streaming: session.running, interrupted: !session.running)
+                            }
+                        }
+                    } else if let directory = session.workspace {
+                        Question(text: session.project.request)
+                        if !session.project.savedInstructions.isEmpty {
+                            DisclosureGroup("保存済みの追加指示") {
+                                Text(verbatim: session.project.savedInstructions).textSelection(.enabled)
+                            }
+                        }
+                        if let notice = session.project.notice {
+                            Text(notice).foregroundStyle(.secondary)
+                        }
+                        ProjectTimeline(project: session.project, directory: directory, selection: $review)
+                    }
+                    Color.clear.frame(height: 1).id("latest")
+                }
+                .frame(maxWidth: 780, alignment: .leading)
+                .padding(.top, 24).padding(.horizontal, 24)
+                .frame(maxWidth: .infinity)
+            }
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .onScrollGeometryChange(for: Viewport.self) { geometry in
+                Viewport(height: geometry.contentSize.height, bottom: geometry.visibleRect.maxY, entries: count)
+            } action: { old, new in
+                // Follow a new reply even if it fills the viewport in one update.
+                // Leave the reader in place when they scroll or unfold past work.
+                if new.atEnd { follow = true }
+                else if follow && (old.entries != new.entries || (session.running && old.height != new.height)) {
+                    proxy.scrollTo("latest", anchor: .bottom)
+                } else { follow = false }
+            }
+            .onChange(of: session.started) {
+                if session.running { follow = true; proxy.scrollTo("latest", anchor: .bottom) }
+            }
+            .overlay(alignment: .bottom) {
+                if !follow {
+                    Button("最新へ", systemImage: "arrow.down") {
+                        follow = true
+                        proxy.scrollTo("latest", anchor: .bottom)
+                    }
+                        .buttonStyle(.bordered).padding(.bottom, 8)
+                }
+            }
+        }
+    }
+}
+
+private struct ProjectTimeline: View {
+    let project: ProjectRecord
+    let directory: URL
+    @Binding var selection: ReviewSelection?
+
+    private struct Section: Identifiable {
+        let id: UUID
+        var tools = [Activity]()
+        var message: AgentEvent?
+    }
+
+    // Keep every instruction and response visible. Only group the tool calls
+    // between them so reviewing a completed project doesn't require paging
+    // through the entire journal.
+    private var sections: [Section] {
+        var items = [Section]()
+        for item in project.activities {
+            if items.isEmpty || items.last?.message != nil { items.append(Section(id: item.id)) }
+            let index = items.count - 1
+            if let result = item.result, result.operation == "instruction" || result.operation == "complete" {
+                items[index].message = result
+            } else { items[index].tools.append(item) }
+        }
+        return items
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(sections) { section in
+                if section.tools.count > 4 && (project.completed || section.message?.operation == "complete") {
+                    DisclosureGroup("操作履歴  \(section.tools.count)件") {
+                        rows(section.tools)
+                    }.padding(.vertical, 5)
+                } else {
+                    rows(section.tools)
+                }
+                if let message = section.message {
+                    if message.operation == "instruction" {
+                        Question(text: message.message).padding(.vertical, 12)
+                    } else {
+                        Response(text: message.message.isEmpty ? "ビルドと実行が完了しました。" : message.message, chat: false)
+                            .padding(.vertical, 14)
+                    }
+                }
+            }
+        }
+    }
+
+    private func rows(_ items: [Activity]) -> some View {
+        ForEach(items) { item in
+            ToolRow(activity: item, directory: directory, selection: $selection)
+        }
+    }
+}
+
+private struct ToolRow: View {
+    let activity: Activity
+    let directory: URL
+    @Binding var selection: ReviewSelection?
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    expanded.toggle()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                            .font(.caption.bold()).frame(width: 12).foregroundStyle(.tertiary)
+                        OutcomeIcon(activity: activity)
+                        Text(activity.title).font(.callout.weight(.medium)).fixedSize()
+                        Text(verbatim: activity.detail)
+                            .font(.system(.callout, design: .monospaced)).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        if activity.isCheck {
+                            Text(verbatim: activity.outcome).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(minHeight: 27)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(expanded ? "詳細を閉じる" : "操作内容と結果を表示")
+                .accessibilityValue(expanded ? "展開中" : "折りたたみ")
+                if activity.patch != nil || activity.result?.logs?.isEmpty == false || activity.product != nil {
+                    Button(activity.patch != nil ? "差分" : "出力") {
+                        selection = ReviewSelection(directory: directory, activity: activity)
+                    }.buttonStyle(.link).font(.callout).fixedSize()
+                }
+            }
+            if expanded {
+                VStack(alignment: .leading, spacing: 9) {
+                    if let intent = activity.start {
+                        Text(verbatim: intent.message).foregroundStyle(.secondary)
+                    }
+                    if let result = activity.result {
+                        Text(verbatim: result.message.isEmpty ? "（出力なし）" : String(result.message.prefix(8000)))
+                        if result.message.count > 8000 {
+                            Button("全文を表示") { selection = ReviewSelection(directory: directory, activity: activity) }
+                        }
+                    } else { Text(activity.outcome) }
+                }
+                .textSelection(.enabled)
+                .font(.system(.callout, design: .monospaced))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12).background(.quinary, in: RoundedRectangle(cornerRadius: 9))
+                .padding(.leading, 20)
+            }
+        }
+    }
+}
+
+struct OutcomeIcon: View {
+    let activity: Activity
+
+    var body: some View {
+        Group {
+            if activity.interrupted || activity.result?.operation == "skipped" {
+                Image(systemName: "pause.circle").foregroundStyle(.secondary)
+            } else if let result = activity.result {
+                Image(systemName: result.success ? "checkmark.circle" : "exclamationmark.triangle")
+                    .foregroundStyle(result.success ? Color.green : .orange)
+            } else {
+                ProgressView().controlSize(.mini)
+            }
+        }.frame(width: 16).accessibilityLabel(activity.outcome)
+    }
+}
+
+private struct Question: View {
+    let text: String
+    @State private var expanded = false
+    @State private var truncated = false
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 32)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: text).textSelection(.enabled).font(.system(size: 14)).lineSpacing(4)
+                    .lineLimit(expanded ? nil : 8)
+                    .background {
+                        if !expanded {
+                            GeometryReader { displayed in
+                                let height = displayed.size.height
+                                Text(verbatim: text).font(.system(size: 14)).lineSpacing(4)
+                                    .fixedSize(horizontal: false, vertical: true).hidden()
+                                    .onGeometryChange(for: Bool.self) { $0.size.height > height + 1 } action: {
+                                        truncated = $0
+                                    }
+                            }
+                        }
+                    }
+                if expanded || truncated {
+                    Button(expanded ? "折りたたむ" : "依頼内容をすべて表示") { expanded.toggle() }.buttonStyle(.link)
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .background(Color.accentColor.opacity(0.095), in: RoundedRectangle(cornerRadius: 16))
+            .contextMenu { Button("依頼をコピー") { copyText(text) } }
+        }
+    }
+}
+
+private struct Response: View {
+    let text: String
+    let chat: Bool
+    var speed: Double?
+    var streaming = false
+    var interrupted = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 8) {
+                AgentMark(chatting: chat).frame(width: 24, height: 24)
+                Text(chat ? "Qwen4" : "実装結果").font(.headline)
+                if interrupted { Text("回答を中断").foregroundStyle(.secondary) }
+                if let speed {
+                    Text(String(format: "%.1f tok/s", speed)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                Spacer()
+                CopyButton(text: text)
+            }
+            if streaming {
+                Text(verbatim: text).textSelection(.enabled).lineSpacing(4)
+            } else {
+                MessageBody(text: text)
+            }
+        }.font(.system(size: 14)).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+func copyText(_ text: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+}
+
+struct CopyButton: View {
+    let text: String
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            copyText(text)
+            copied = true
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 20, height: 20)
+        }
+        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+        .help(copied ? "コピーしました" : "コピー")
+        .accessibilityLabel(copied ? "コピーしました" : "コピー")
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(for: .seconds(1.6))
+            copied = false
+        }
+    }
+}

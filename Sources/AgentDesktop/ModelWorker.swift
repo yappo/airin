@@ -1,0 +1,123 @@
+import Foundation
+import QwenEngine
+
+struct ModelSettings: Equatable, Sendable {
+    var directory: URL?
+    var contextLength: Int
+    var weightMode: ExpertWeightMode
+    var prefersVerified: Bool
+    var generation: AgentGeneration { weightMode == .mapped && prefersVerified ? .verified : .standard }
+
+    static var bundled: URL? {
+        guard let url = Bundle.main.resourceURL?.appendingPathComponent("Qwen4-35B-A3B-oQ4e-mtp"),
+              FileManager.default.fileExists(atPath: url.appendingPathComponent("config.json").path) else { return nil }
+        return url
+    }
+
+    init(defaults: UserDefaults) {
+        directory = Self.bundled
+        weightMode = defaults.string(forKey: "expertWeightMode").flatMap(ExpertWeightMode.init) ?? .mapped
+        prefersVerified = defaults.object(forKey: "verifiedGeneration") as? Bool ?? true
+        contextLength = defaults.integer(forKey: "contextTokens")
+        checkLength()
+    }
+
+    mutating func checkLength() {
+        if !QwenDecoder.contextChoices(for: weightMode).contains(contextLength) {
+            contextLength = QwenDecoder.defaultContextLength
+        }
+    }
+
+    mutating func apply(_ environment: [String: String]) throws {
+        if let override = environment["QWEN_EXPERT_WEIGHTS"] {
+            guard let mode = ExpertWeightMode(rawValue: override) else {
+                throw EngineError("QWEN_EXPERT_WEIGHTS には mapped、hybrid、selected のいずれかを指定してください。")
+            }
+            weightMode = mode
+            checkLength()
+        }
+        if let override = environment["QWEN_AGENT_DECODING"] {
+            guard let value = AgentGeneration(rawValue: override), value != .verified || weightMode == .mapped else {
+                throw EngineError("生成方式には standard または verified を指定してください。verified は全層GPUで使用できます。")
+            }
+            prefersVerified = value == .verified
+        }
+        if let override = environment["QWEN_CONTEXT_TOKENS"] {
+            contextLength = try QwenDecoder.selectedContextLength(override, expertWeightMode: weightMode)
+        }
+    }
+
+    func save(to defaults: UserDefaults) {
+        defaults.set(weightMode.rawValue, forKey: "expertWeightMode")
+        defaults.set(prefersVerified, forKey: "verifiedGeneration")
+        defaults.set(contextLength, forKey: "contextTokens")
+    }
+}
+
+struct Job: Sendable {
+    enum Kind: Sendable {
+        case project(URL, resume: Bool)
+        case chat(UUID, history: [ChatExchange])
+    }
+
+    let kind: Kind
+    let settings: ModelSettings
+    let request: String
+}
+
+enum Update: Sendable {
+    case event(AgentEvent)
+    case fragment(String)
+    case answer(String, speed: Double?)
+}
+
+protocol Worker: Sendable {
+    func run(_ job: Job, stop: StopToken, updates: AsyncStream<Update>.Continuation) async throws
+}
+
+actor ModelWorker: Worker {
+    private var settings: ModelSettings?
+    private var engine: CodingAgent?
+    private var activeChat: UUID?
+
+    func run(_ job: Job, stop: StopToken, updates: AsyncStream<Update>.Continuation) throws {
+        if stop.isCancelled { throw CancellationError() }
+        let selected = job.settings
+        guard let directory = selected.directory else { throw EngineError("モデルを選んでください。") }
+        if settings?.directory != directory || settings?.contextLength != selected.contextLength ||
+            settings?.weightMode != selected.weightMode || engine == nil {
+            activeChat = nil
+            engine = nil
+            engine = try CodingAgent(modelDirectory: directory, contextLength: selected.contextLength,
+                                     expertWeightMode: selected.weightMode)
+        }
+        if settings?.generation != selected.generation { activeChat = nil }
+        settings = selected
+        guard let engine else { throw EngineError("モデルの初期化に失敗しました。") }
+        if stop.isCancelled { throw CancellationError() }
+        let process = ProcessInfo.processInfo
+        let activity = process.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
+                                             reason: "ローカルモデルで依頼を処理中")
+        defer { process.endActivity(activity) }
+        let previous = activeChat
+        activeChat = nil
+        do {
+            switch job.kind {
+            case let .project(workspace, resume):
+                _ = try engine.implement(job.request, workspace: workspace, resume: resume,
+                                         generation: selected.generation, stop: stop) { updates.yield(.event($0)) }
+            case let .chat(id, history):
+                let cached = previous == id && !history.isEmpty
+                let reply = try engine.chat(job.request, continuing: cached, history: cached ? [] : history,
+                                            generation: selected.generation, stop: stop,
+                                            event: { updates.yield(.event($0)) },
+                                            partial: { updates.yield(.fragment($0)) })
+                activeChat = id
+                updates.yield(.answer(reply.text, speed: reply.tokensPerSecond))
+            }
+        } catch {
+            if selected.contextLength > QwenDecoder.defaultContextLength { self.engine = nil }
+            throw error
+        }
+    }
+}

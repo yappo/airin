@@ -13,6 +13,8 @@ bin="$(swift build -c release --scratch-path "$staging/build" --show-bin-path)"
 app="$staging/$name"
 contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
+swift Scripts/render-app-icon.swift "$staging/Agent.iconset"
+iconutil -c icns "$staging/Agent.iconset" -o "$contents/Resources/Agent.icns"
 cp "$bin/LocalCodingAgent" "$contents/MacOS/"
 ditto "$bin/NewCodingAgent_QwenEngine.bundle" "$contents/Resources/NewCodingAgent_QwenEngine.bundle"
 xcrun --sdk macosx metal -fmetal-math-mode=safe -c Sources/QwenEngine/Shaders/Qwen.metal -o .build/Qwen.air
@@ -31,6 +33,7 @@ cat > "$contents/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>local.qwen.CodingAgent</string>
 <key>CFBundleName</key><string>Local Coding Agent</string>
+<key>CFBundleIconFile</key><string>Agent.icns</string>
 <key>CFBundleExecutable</key><string>LocalCodingAgent</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
