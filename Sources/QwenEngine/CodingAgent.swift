@@ -43,6 +43,7 @@ extension QwenTokenizer {
 }
 
 public final class CodingAgent {
+    var inferenceRecorder: InferenceRecorder?
     let tokenizer: QwenTokenizer
     let decoder: QwenDecoder
     let modelDirectory: URL

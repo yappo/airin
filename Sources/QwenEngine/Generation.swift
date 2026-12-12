@@ -29,6 +29,11 @@ extension CodingAgent {
             restored = toolInstructions.count
             metrics.cachedInputTokens += restored
         }
+        let recorder = inferenceRecorder
+        recorder?.begin(previous: decoder.contextLength - decoder.remainingTokens - restored,
+                        prompt: pending, restored: restored, thinking: effort != "off",
+                        metrics: metrics, now: ProcessInfo.processInfo.systemUptime)
+        defer { recorder?.send(metrics, now: ProcessInfo.processInfo.systemUptime) }
         event(AgentEvent(operation:"progress",message:"入力を処理中 \(restored) / \(pending.count) トークン",success:true))
         var logits = [Float]()
         for offset in stride(from: restored, to: pending.count, by: decoder.prefillWidth) {
@@ -38,8 +43,10 @@ extension CodingAgent {
             let start = ProcessInfo.processInfo.systemUptime
             logits = try decoder.prefill(pending[offset..<end],logits:end == pending.count)
             try verified?.observe(pending[offset..<end])
-            metrics.prefillSeconds += ProcessInfo.processInfo.systemUptime - start
+            let finish = ProcessInfo.processInfo.systemUptime
+            metrics.prefillSeconds += finish - start
             metrics.inputTokens += end - offset
+            recorder?.read(through: end, metrics: metrics, now: finish)
             if cacheable, end == toolInstructions.count, let verified {
                 let capture = ProcessInfo.processInfo.systemUptime
                 toolPrefix = nil
@@ -103,6 +110,7 @@ extension CodingAgent {
                 streamed = answer.count
             }
             metrics.generatedTokens += count
+            recorder?.generated(answer.suffix(count), metrics: metrics, now: finish)
             if metrics.generatedTokens.isMultiple(of:128) {
                 metrics.decodeSecondsAt128TokenIntervals.append(metrics.decodeSeconds)
                 metrics.sample(decoder)

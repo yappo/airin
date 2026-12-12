@@ -68,6 +68,7 @@ struct Job: Sendable {
 }
 
 enum Update: Sendable {
+    case inference(InferenceSnapshot)
     case event(AgentEvent)
     case interaction(AgentInteraction)
     case fragment(String)
@@ -104,6 +105,8 @@ actor ModelWorker: Worker {
         defer { process.endActivity(activity) }
         let previous = activeChat
         activeChat = nil
+        engine.observeInference { updates.yield(.inference($0)) }
+        defer { engine.observeInference(nil) }
         do {
             switch job.kind {
             case let .project(workspace, resume):

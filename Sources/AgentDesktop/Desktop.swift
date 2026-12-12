@@ -36,6 +36,14 @@ struct LocalCodingApp: App {
             }
             SidebarCommands()
         }
+
+        Window("推論モニタ", id: "inference-monitor") {
+            InferenceMonitorView(session: session)
+        }
+        .keyboardShortcut("m", modifiers: [.command, .shift])
+        .defaultSize(width: 820, height: 716)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
     }
 }
 

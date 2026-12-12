@@ -20,6 +20,7 @@ final class Discussion: Identifiable {
 
 @MainActor @Observable
 final class Session {
+    let monitor = RunMonitor()
     private let defaults: UserDefaults
     private let worker: any Worker
     private var launchHandled = false
@@ -305,6 +306,7 @@ final class Session {
             else if !prompt.isEmpty { pending.append(prompt) }
         } else { return }
         let job = Job(kind: kind, settings: settings, request: prompt, toolMode: toolMode, interactive: !quitAfterRun)
+        monitor.begin(job)
         let stop = StopToken()
         token = stop
         started = Date()
@@ -323,6 +325,8 @@ final class Session {
         }
         for await update in stream {
             switch update {
+            case let .inference(value):
+                monitor.receive(value)
             case let .interaction(request):
                 guard !stopping, pending.isEmpty else { request.respond(.deny); continue }
                 interaction = request
@@ -338,6 +342,7 @@ final class Session {
                 if quitAfterRun { print(AgentInteraction.display(answer)) }
             case let .event(event):
                 if event.operation == "progress" { progress = event.message; continue }
+                monitor.receive(event)
                 if quitAfterRun && event.operation == "complete" { print(AgentInteraction.display(event.reportedText)) }
                 if event.operation == "instruction", pending.first == event.message { pending.removeFirst() }
                 project.append(event)
@@ -346,7 +351,9 @@ final class Session {
         }
         do {
             try await task.value
+            monitor.finish(.finished)
         } catch {
+            monitor.finish(error is CancellationError ? .stopped : .failed)
             if let chat {
                 pending.insert(job.request, at: 0)
                 if chat.partial.isEmpty { chat.question = "" }
