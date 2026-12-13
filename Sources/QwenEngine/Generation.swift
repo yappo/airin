@@ -15,13 +15,13 @@ extension CodingAgent {
     /// Interrupting a project with a new instruction invalidates the unfinished turn.
     func generateTurn(_ pending: [Int], effort: String, stops: Set<Int>, verified: VerifiedGeneration?,
                       generator: inout SamplingGenerator, metrics: inout RunMetrics, stop: StopToken,
-                      event: (AgentEvent) -> Void, toolInstructions: [Int] = [],
+                      event: (AgentEvent) -> Void, prefixScope: ToolPrefix.Scope, toolInstructions: [Int],
                       partial: ((String) -> Void)? = nil) throws -> ([Int], Bool)? {
         let graph = decoder.graph
         let cacheable = toolInstructions.count >= 16 && toolInstructions.count < pending.count
             && decoder.remainingTokens == decoder.contextLength && pending.starts(with:toolInstructions)
         var restored = 0
-        if cacheable, let verified, let toolPrefix, toolPrefix.tokens == toolInstructions {
+        if cacheable, let verified, let toolPrefix = toolPrefixes[prefixScope], toolPrefix.tokens == toolInstructions {
             try stop.check()
             let start = ProcessInfo.processInfo.systemUptime
             try toolPrefix.restore(decoder:decoder,verifier:verified)
@@ -49,8 +49,8 @@ extension CodingAgent {
             recorder?.read(through: end, metrics: metrics, now: finish)
             if cacheable, end == toolInstructions.count, let verified {
                 let capture = ProcessInfo.processInfo.systemUptime
-                toolPrefix = nil
-                toolPrefix = try ToolPrefix(tokens:toolInstructions,decoder:decoder,verifier:verified)
+                toolPrefixes[prefixScope] = nil
+                toolPrefixes[prefixScope] = try ToolPrefix(tokens:toolInstructions,decoder:decoder,verifier:verified)
                 metrics.prefixCaptureSeconds += ProcessInfo.processInfo.systemUptime - capture
             }
             if end.isMultiple(of:64), metrics.prefillSeconds > 0 {

@@ -55,7 +55,7 @@ public final class CodingAgent {
     let modelDirectory: URL
     var conversation: Conversation?
     private let reuseToolPrefix: Bool
-    var toolPrefix: ToolPrefix?
+    var toolPrefixes = [ToolPrefix.Scope: ToolPrefix]()
     private var draftStorage: NativeDraft.Storage?
 
     // Capture whole prefill batches of built-in instructions only. No user
@@ -255,7 +255,8 @@ public final class CodingAgent {
             guard pending.count + 128 < decoder.remainingTokens else { throw EngineError("The request and retained work history exceed the context window") }
             guard let (answer, ended) = try generateTurn(
                 pending, effort:effort, stops:[end,stopText], verified:verified, generator:&generator,
-                metrics:&metrics, stop:stop, event:event, toolInstructions:turnsUsed == 0 ? cacheable : []
+                metrics:&metrics, stop:stop, event:event, prefixScope:.project,
+                toolInstructions:turnsUsed == 0 ? cacheable : []
             ) else { continue replyLoop }
             if !ended {
                 metrics.sample(decoder)

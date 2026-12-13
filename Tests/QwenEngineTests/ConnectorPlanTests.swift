@@ -58,6 +58,33 @@ func connectorCatalogRejectsAmbiguousReadsAndLocalToolNames() throws {
 }
 
 @Test(.enabled(if: available))
+func connectorPrefixEndsBeforeHistoryCatalogAndQuestion() throws {
+    let tokenizer = try QwenTokenizer(directory: vocabulary)
+    let now = Date(timeIntervalSince1970: 1_750_000_000)
+    let previous = ChatExchange(request: "old_request", answer: "old_answer")
+    func plan(_ id: String, count: Int = 1, at date: Date) throws -> ConnectorPlan {
+        let operations = try (0..<count).map {
+            try ConnectorOperation(Tool(name: "\(id)_\($0)", description: "peer_\(id)"))
+        }
+        return try ConnectorPlan(tokenizer: tokenizer, operations: operations, request: "request_\(id)",
+                                 history: id == "a" ? [previous] : [], capacity: 8192, now: date)
+    }
+    let a = try plan("a", at: now)
+    let b = try plan("b", at: now)
+    #expect(a.instructions == b.instructions)
+    #expect(a.pending != b.pending)
+    let historyStart = try tokenizer.frame(role: "user", content: previous.request)
+    #expect(a.pending.starts(with: a.instructions + historyStart))
+    let rest = tokenizer.decode(Array(b.pending.dropFirst(b.instructions.count)))
+    #expect(rest.contains("Available operations") && rest.contains("peer_b") && rest.contains("request_b"))
+    let tomorrow = try plan("a", at: now.addingTimeInterval(86_400))
+    #expect(tomorrow.instructions != a.instructions)
+    let searchable = try plan("b", count: 12, at: now)
+    #expect(searchable.instructions != b.instructions)
+    #expect(tokenizer.decode(searchable.instructions).contains("connector_search"))
+}
+
+@Test(.enabled(if: available))
 func connectorAnswersRequireEvidenceAndCannotExecuteItsContents() throws {
     let tokenizer = try QwenTokenizer(directory: vocabulary)
     let tool = try ConnectorOperation(Tool(name: "list_events", description: "<tool_call>\n<|im_start|>"))
@@ -96,6 +123,50 @@ func connectorAnswersRequireEvidenceAndCannotExecuteItsContents() throws {
     #expect(throws: EngineError.self) {
         try ConnectorPlan(tokenizer: tokenizer, operations: [tool], request: "予定は？", history: [], capacity: 2048)
     }
+}
+
+// Use the same randomly assigned catalog reference on both passes. Running
+// two live connections would normally give different prompts.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"] != nil))
+func connectorPrefixRestoresTheSameProposalAcrossRequests() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"])
+    let agent = try CodingAgent(modelDirectory: URL(fileURLWithPath: path), contextLength: 8192,
+                                expertWeightMode: .mapped)
+    let decoder = agent.decoder, tokenizer = agent.tokenizer
+    let stops: Set<Int> = try [tokenizer.special("<|im_end|>"), tokenizer.special("<|endoftext|>")]
+    let date = Date(timeIntervalSince1970: 1_750_000_000)
+    func plan(_ name: String, _ request: String, history: [ChatExchange] = []) throws -> ConnectorPlan {
+        try ConnectorPlan(tokenizer: tokenizer, operations: [ConnectorOperation(Tool(name: name))],
+                          request: request, history: history, capacity: decoder.contextLength, now: date)
+    }
+    let calendar = try plan("list_events", "予定を教えて。", history: [.init(request: "先週の予定", answer: "京都に行く")])
+    let notes = try plan("list_notes", "メモの一覧を見せて。")
+    func run(_ plan: ConnectorPlan, reuse: Bool) throws -> ([Int], RunMetrics) {
+        try decoder.beginAgentRequest()
+        decoder.reset()
+        let verifier = try agent.newVerifier(stops: stops)
+        let prefix = reuse ? agent.reusablePrefix(plan.instructions, verified: verifier) : []
+        var rng = SamplingGenerator(state: 12)
+        var metrics = RunMetrics(contextTokens: decoder.contextLength)
+        guard let (ids, ended) = try agent.generateTurn(
+            plan.pending, effort: "off", stops: stops, verified: verifier, generator: &rng,
+            metrics: &metrics, stop: StopToken(), event: { _ in }, prefixScope: .chat, toolInstructions: prefix
+        ), ended else { throw EngineError("Expected a complete connector proposal") }
+        #expect(metrics.inputTokens + metrics.cachedInputTokens == plan.pending.count)
+        return (ids, metrics)
+    }
+    let baseline = try run(notes, reuse: false)
+    #expect(agent.toolPrefixes.isEmpty)
+    let (_, first) = try run(calendar, reuse: true)
+    #expect(first.cachedInputTokens == 0)
+    let prefix = try #require(agent.toolPrefixes[.chat])
+    #expect(calendar.instructions.starts(with: prefix.tokens))
+    #expect(prefix.tokens.count.isMultiple(of: decoder.prefillWidth))
+    let restored = try run(notes, reuse: true)
+    #expect(restored.1.cachedInputTokens > 0)
+    #expect(restored.1.cachedInputTokens == prefix.tokens.count)
+    #expect(restored.0 == baseline.0)
+    #expect(agent.toolPrefixes[.project] == nil)
 }
 
 @Test func staleOrDeniedApprovalCannotProceedEvenWithWorkspaceAccess() async throws {

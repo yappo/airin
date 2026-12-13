@@ -47,13 +47,14 @@ func chatResumesAfterIdleWithTheSameAnswers() throws {
             try monitor.check(device)
             #expect(!reply.text.isEmpty)
             #expect(reply.metrics.verification != nil)
-            position += reply.metrics.inputTokens + reply.metrics.generatedTokens
+            position += reply.metrics.inputTokens + reply.metrics.cachedInputTokens + reply.metrics.generatedTokens
             #expect(reply.metrics.peakContextTokens == position)
             if pause == 0 {
                 reference.append(reply)
             } else {
                 #expect(reply.text == reference[i].text)
-                #expect(reply.metrics.inputTokens == reference[i].metrics.inputTokens)
+                #expect(reply.metrics.inputTokens + reply.metrics.cachedInputTokens == reference[i].metrics.inputTokens)
+                #expect((reply.metrics.cachedInputTokens > 0) == (i == 0))
                 #expect(reply.metrics.generatedTokens == reference[i].metrics.generatedTokens)
             }
         }
@@ -89,6 +90,13 @@ func chatAppendsOnlyNewInputAndResetsBetweenConversations() throws {
     let storage = try #require(agent.conversation?.verified?.draft.storage)
     let reset = try agent.chat(first, seed:981, generation:.verified)
     #expect(reset.text == initial.text)
+    #expect(reset.metrics.cachedInputTokens > 0)
+    #expect(reset.metrics.inputTokens + reset.metrics.cachedInputTokens == input.count)
+    #expect(next.metrics.cachedInputTokens == 0)
+    let prefix = try #require(agent.toolPrefixes[.chat])
+    let fixed = try agent.tokenizer.chatInstructions(web: .off)
+    #expect(fixed.starts(with: prefix.tokens))
+    #expect(prefix.tokens.count.isMultiple(of: agent.decoder.prefillWidth))
     #expect(reset.metrics.peakContextTokens == initial.metrics.peakContextTokens)
     #expect(agent.conversation?.verified?.draft.storage === storage)
     // The preceding conversation must not keep an additional 8K MTP cache alive.

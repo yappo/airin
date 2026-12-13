@@ -12,11 +12,94 @@ sys.path.insert(0, str(scripts))
 try:
     evaluation = runpy.run_path(str(scripts / "evaluate-projects.py"))
     collect = evaluation["collect"]
+    resident = runpy.run_path(str(scripts / "evaluate-resident.py"))
+    layout = runpy.run_path(str(scripts / "recheck-project-location.py"))
 finally:
     sys.path.pop(0)
 
 
 class ProjectTimingTests(unittest.TestCase):
+    def test_nested_source_is_checked_separately_without_changing_original_scores(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            nested = root / "001" / "example"
+            nested.mkdir(parents=True)
+            (nested / "free.pl").write_text("# test")
+            rows = [dict(id="000", task="chat"), dict(id="001", task="perl-free-time",
+                                                        hidden_passes=None, source_sha256=None),
+                    dict(id="002", task="perl-free-time", hidden_passes=0)]
+            original = "".join(json.dumps(row) + "\n" for row in rows)
+            (root / "jobs.jsonl").write_text(original)
+            grader = Mock(side_effect=layout["projects"]["GradeMismatch"](24, [17], "wrong result"))
+            with patch.dict(layout["projects"], grade=grader):
+                result, = layout["supplemental_results"](root)
+            grader.assert_called_once_with(nested, "perl-free-time")
+            self.assertEqual(result["source"], "example/free.pl")
+            self.assertEqual((result["status"], result["passed"], result["failed_cases"]), ("mismatch", 24, [17]))
+            self.assertEqual((root / "jobs.jsonl").read_text(), original)
+
+    def test_layout_recheck_never_picks_a_build_copy_link_or_ambiguous_candidate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name in (".qwen-agent", "first", "second"):
+                (folder / name).mkdir()
+            copy = folder / ".qwen-agent" / "main.py"
+            copy.write_text("# build")
+            (folder / "link").symlink_to(copy.parent)
+            (folder / "first" / "main.py").symlink_to(copy)
+            self.assertEqual(layout["recheck"](folder, "python")["status"], "missing")
+            (folder / "first" / "main.py").unlink()
+            for name in ("first", "second"):
+                (folder / name / "main.py").write_text("# code")
+            self.assertEqual(layout["recheck"](folder, "python")["status"], "ambiguous")
+            (folder / "main.py").write_text("# original")
+            self.assertEqual(layout["recheck"](folder, "python")["status"], "not_applicable")
+
+    def test_resident_warmup_follows_confirmed_tokens_across_tool_calls(self):
+        windows = [
+            dict(confirmedTokens=90, endUptime=12.5, outputKind="tool"),
+            dict(confirmedTokens=38, endUptime=21.0, outputKind="source"),
+            dict(confirmedTokens=5, endUptime=21.3, outputKind="source"),
+        ]
+        self.assertEqual(resident["warmup_end"](dict(decodeMeasurements=windows)), 21.0)
+        for invalid in ([], windows[:1], [dict(confirmedTokens=129, endUptime=24.0)]):
+            with self.assertRaises(ValueError):
+                resident["warmup_end"](dict(decodeMeasurements=invalid))
+
+    def test_resident_groups_confirmed_output_without_chat_or_rejected_guesses(self):
+        def window(kind, accepted, seconds, task="python"):
+            return dict(task=task, outputKind=kind, proposedDraftTokens=7,
+                        confirmedTokens=accepted, startUptime=5, endUptime=5 + seconds)
+
+        actual = resident["project_output"]([
+            window("source", 4, 1), window("source", 2, 2, task="c"),
+            window("answer", 3, 1), window("answer", 7, 2, task="chat"),
+            window("boundary", 2, 1),
+        ])
+        self.assertEqual(actual, {
+            "source": dict(tokens=6, seconds=3, tps=2),
+            "answer": dict(tokens=3, seconds=1, tps=3),
+            "boundary": dict(tokens=2, seconds=1, tps=2),
+        })
+
+    def test_resident_build_uses_swiftpm_and_supports_a_prebuilt_worker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp).resolve() / "Release Build"
+            folder.mkdir()
+            worker = folder / "qwen-resident"
+            with patch("subprocess.run") as build, patch("subprocess.check_output", return_value=f"{folder}\n") as path:
+                with self.assertRaises(FileNotFoundError):
+                    resident["resident_executable"](folder)
+                worker.write_text("#!/bin/sh\nexit 0\n")
+                worker.chmod(0o755)
+                self.assertEqual(resident["resident_executable"](folder), worker)
+                build.assert_not_called()
+                path.assert_not_called()
+                self.assertEqual(resident["resident_executable"](None), worker)
+                base = ["swift", "build", "-c", "release"]
+                build.assert_called_once_with([*base, "--product", "qwen-resident"], cwd=scripts.parent, check=True)
+                path.assert_called_once_with([*base, "--show-bin-path"], cwd=scripts.parent, text=True)
+
     def test_application_defaults_are_independent_of_shell_overrides(self):
         configure = evaluation["benchmark_environment"]
         parent = dict(QWEN_CONTEXT_TOKENS="8192", QWEN_AGENT_DECODING="standard",
@@ -45,6 +128,20 @@ class ProjectTimingTests(unittest.TestCase):
             "09:00-17:00", "", "09:00-17:00",
             "09:00-10:00\n13:00-17:00", "09:00-09:01\n10:00-10:01\n16:59-17:00",
         ])
+
+    def test_waitlist_is_an_independent_task_and_rechecks_order_after_changes(self):
+        self.assertNotIn("cpp-waitlist", evaluation["CLI_PROJECTS"])
+        self.assertIn("waitlist.cpp", evaluation["request_for"]("cpp-waitlist"))
+        cases = list(evaluation["waitlist_cases"]())
+        self.assertEqual(len(cases), 25)
+        self.assertEqual(cases, list(evaluation["waitlist_cases"]()))
+        self.assertEqual(cases[0][1], "")
+        self.assertEqual(cases[1][1], "IN\nWAIT")
+        self.assertEqual(cases[2][1], "IN 01\nWAIT 1\nIN 1\nWAIT 01")
+        self.assertEqual(cases[3][1], "IN a A\nWAIT")
+        self.assertEqual(cases[4][1], "IN B C\nWAIT D\nIN C D\nWAIT")
+        for request, response in cases:
+            self.assertEqual(len(response.splitlines()), request.splitlines().count("SHOW") * 2)
 
     def test_timesheet_corrections_replace_previous_categories_and_preserve_text_ids(self):
         cases = list(evaluation["timesheet_cases"]())

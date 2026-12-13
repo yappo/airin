@@ -148,12 +148,15 @@ extension CodingAgent {
             if verified != nil { metrics.verification = VerificationMetrics() }
             if decoder.graph.measuresDecodeGPU { metrics.decodeMeasurements = [] }
             defer { conversation = nil }
-            for _ in 0..<7 {
+            let cacheable = reusablePrefix(plan.instructions, verified: verified)
+            for turn in 0..<7 {
                 try stop.checkBeforeAction()
                 guard plan.pending.count + 128 < decoder.remainingTokens else { throw ConnectorPlan.noRoom }
-                guard let (tokens, ended) = try generateTurn(plan.pending, effort: "off", stops: stops, verified: verified,
-                                                             generator: &generator, metrics: &metrics, stop: stop, event: event)
-                else { throw CancellationError() }
+                guard let (tokens, ended) = try generateTurn(
+                    plan.pending, effort: "off", stops: stops, verified: verified,
+                    generator: &generator, metrics: &metrics, stop: stop, event: event, prefixScope: .chat,
+                    toolInstructions: turn == 0 ? cacheable : []
+                ) else { throw CancellationError() }
                 guard ended else { throw ConnectorPlan.noRoom }
                 try stop.checkBeforeAction()
                 switch try plan.next(tokens, remaining: decoder.remainingTokens) {

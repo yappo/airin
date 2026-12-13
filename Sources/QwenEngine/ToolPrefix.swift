@@ -1,8 +1,11 @@
 import Foundation
 
 /// Only the fixed tool definitions and the built-in system instructions may
-/// enter this cache. Keep a single snapshot per loaded model, never on disk.
+/// enter this cache. Never on disk. A short personal lookup must not evict
+/// the substantially longer project instructions when switching workspaces.
 struct ToolPrefix {
+    enum Scope { case project, chat }
+
     let tokens: [Int]
     private let contents: [Data]
 

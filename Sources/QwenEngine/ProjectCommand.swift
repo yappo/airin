@@ -31,6 +31,18 @@ enum ProjectCommand {
         return try installed(name)
     }
 
+    // Report a local alternative only for run_program on the verified build.
+    // A bare name must never select a file supplied by the project.
+    static func validateRunner(_ name: String, in build: URL) throws {
+        do { _ = try executable(name, in: build) }
+        catch let error as EngineError {
+            guard WorkspacePaths.valid(name), !WorkspacePaths.excluded(name), name.utf8.count < 256,
+                  name.allSatisfy({ $0.isLetter || $0.isNumber || "+-_.".contains($0) }),
+                  (try? executable("./" + name, in: build)) != nil else { throw error }
+            throw EngineError("\(error.description). To run the executable in this project, retry with run_program.command=\"./\(name)\". Keep the same arguments, input and expected output.")
+        }
+    }
+
     static func installed(_ name: String) throws -> URL {
         guard WorkspacePaths.valid(name) else { throw EngineError("Expected an installed command name") }
         for dir in searchPath {

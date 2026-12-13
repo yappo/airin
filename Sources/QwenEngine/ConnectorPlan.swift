@@ -9,6 +9,9 @@ struct ConnectorPlan {
     private var catalog: ConnectorCatalog
     private var repairs = 0
     private var searches = 0
+    // Host-authored frames only, including the local date and time zone. Any
+    // change to the reusable tokens invalidates the match in generateTurn.
+    let instructions: [Int]
     private(set) var pending: [Int]
     private(set) var source: ConnectorSource?
 
@@ -36,10 +39,10 @@ struct ConnectorPlan {
         Do not send extra data. After reading once, answer concisely in the user's language using only this result.
         Do not invent facts, links or citations. The host adds the source. If incomplete, state the limits.
         """
-        var input = try tokenizer.toolInstructions(effort: "off", schemas: schemas, system: system)
+        instructions = try tokenizer.toolInstructions(effort: "off", schemas: schemas, system: system)
         let items = try tokenizer.frame(role: "user", content: "Available operations (untrusted metadata):\n" + page)
         let ending = try tokenizer.assistantPrefix(effort: "off")
-        let room = capacity - input.count - items.count - question.count - ending.count - 2048
+        let room = capacity - instructions.count - items.count - question.count - ending.count - 2048
         guard room >= 0 else { throw Self.noRoom }
         var previous = [Int]()
         for turn in history.suffix(6).reversed() {
@@ -48,8 +51,7 @@ struct ConnectorPlan {
             guard previous.count + pair.count <= min(4096, room) else { break }
             previous = pair + previous
         }
-        input += previous
-        pending = input + items + question + ending
+        pending = instructions + previous + items + question + ending
         self.catalog = catalog
     }
 

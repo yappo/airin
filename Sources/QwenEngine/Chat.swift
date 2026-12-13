@@ -37,21 +37,16 @@ public struct ChatExchange: Sendable {
 
 extension QwenTokenizer {
     func chatInstructions(web: WebAccess) throws -> [Int] {
-        guard web != .off else { return [] }
+        guard web != .off else { return try chatSystem(Conversation.system, effort: "off") }
         let date = Date().formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
         return try toolInstructions(effort: "off", schemas: web.definitions.map(\.schema),
             system: Conversation.system + "\nToday is " + date + ". " + web.instructions)
     }
 
-    func replayChat(_ history: [ChatExchange], request: String, instructions: [Int] = []) throws -> [Int] {
+    func replayChat(_ history: [ChatExchange], request: String, instructions: [Int]? = nil) throws -> [Int] {
         let first = history.first?.request ?? request
-        var input: [Int]
-        if instructions.isEmpty {
-            input = try chatPrompt(first, system: Conversation.system, effort: "off")
-        } else {
-            input = instructions
-            input += try frame(role: "user", content: first) + assistantPrefix(effort: "off")
-        }
+        var input = try instructions ?? chatInstructions(web: .off)
+        input += try frame(role: "user", content: first) + assistantPrefix(effort: "off")
         for (index, turn) in history.enumerated() {
             input += encode(turn.answer)
             input += try [special("<|im_end|>")] + encode("\n")
@@ -101,7 +96,12 @@ extension CodingAgent {
             decoder.reset()
             state = Conversation(seed:initial, generator:SamplingGenerator(state:initial),
                                  verified:mode == .verified ? try newVerifier(stops:stops) : nil, web: access.web)
-            cacheable = reusablePrefix(fixed, verified: state.verified)
+            let prefix = reusablePrefix(fixed, verified: state.verified)
+            // A short offline conversation may reuse its own instructions, but
+            // should not evict a longer Web or connector prefix.
+            if access.web != .off || (toolPrefixes[.chat]?.tokens.count ?? 0) <= prefix.count {
+                cacheable = prefix
+            }
         }
         input = try tokenizer.addWebNote(web?.refs, to: input, effort: "off")
         guard input.count < decoder.remainingTokens else {
@@ -120,7 +120,8 @@ extension CodingAgent {
             guard input.count < decoder.remainingTokens else { throw WebFailure.limit }
             guard let (answer, ended) = try generateTurn(
                 input, effort:"off", stops:stops, verified:state.verified, generator:&state.generator,
-                metrics:&metrics, stop:stop, event:event, toolInstructions: turn == 0 ? cacheable : [],
+                metrics:&metrics, stop:stop, event:event, prefixScope:.chat,
+                toolInstructions: turn == 0 ? cacheable : [],
                 partial: web == nil ? partial : web?.stream(partial)
             ) else { throw CancellationError() }
             try stop.check()

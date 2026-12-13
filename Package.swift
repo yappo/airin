@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "QwenEngine", targets: ["QwenEngine"]),
         .executable(name: "qwen-agent", targets: ["AgentCLI"]),
         .executable(name: "LocalCodingAgent", targets: ["AgentDesktop"]),
+        .executable(name: "qwen-resident", targets: ["ResidentBenchmark"]),
     ],
     dependencies: [
         .package(url: "https://github.com/jpsim/Yams.git", exact: "6.3.0"),
@@ -28,6 +29,7 @@ let package = Package(
                 resources: [.copy("Shaders"), .copy("model-manifest.json")]),
         .executableTarget(name: "AgentCLI", dependencies: ["QwenEngine", "AgentConnectors"]),
         .executableTarget(name: "AgentDesktop", dependencies: ["QwenEngine", "AgentConnectors"]),
+        .executableTarget(name: "ResidentBenchmark", dependencies: ["QwenEngine"], path: "Scripts/Resident"),
         .testTarget(name: "AgentConnectorsTests", dependencies: ["AgentConnectors", .product(name: "MCP", package: "swift-sdk")]),
         .testTarget(name: "AgentCLITests", dependencies: ["AgentCLI", "QwenEngine"]),
         .testTarget(name: "AgentDesktopTests", dependencies: ["AgentDesktop", "QwenEngine", "AgentConnectors"]),

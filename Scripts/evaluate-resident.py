@@ -1,5 +1,6 @@
 """Grade a sequence of fresh projects and conversations with one resident M4 decoder."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,11 +14,39 @@ ROOT = Path(__file__).resolve().parents[1]
 chat = runpy.run_path(str(ROOT / "Scripts/evaluate-chat.py"))
 projects = chat["projects"]
 ORDER = ("python", "javascript", "chat", "c", "swift", "python-library", "chat")
+DEFAULT_SEED = 207196387
+
+
+def resident_executable(binary):
+    # Building just QwenEngine.o with swiftc misses package dependencies,
+    # C module maps and link flags. Build before starting the monitors.
+    if binary is None:
+        build = ["swift", "build", "-c", "release"]
+        subprocess.run([*build, "--product", "qwen-resident"], cwd=ROOT, check=True)
+        binary = Path(subprocess.check_output([*build, "--show-bin-path"], cwd=ROOT, text=True).strip())
+    worker = binary.resolve() / "qwen-resident"
+    if not worker.is_file() or not os.access(worker, os.X_OK):
+        raise FileNotFoundError(f"Expected {worker}. Build with swift build -c release --product qwen-resident")
+    return worker
+
+
+def warmup_end(metrics):
+    # The decoder stops verification batches at each 128-token boundary
+    # across the whole project, including when a tool starts a new response.
+    tokens = 0
+    for window in metrics["decodeMeasurements"]:
+        tokens += window["confirmedTokens"]
+        if tokens == 128:
+            return window["endUptime"]
+        if tokens > 128:
+            break
+    raise ValueError("Missing decode boundary at the first 128 confirmed tokens")
 
 
 def work(model, output, seconds, cycles, executable, order=ORDER):
     command = ["/usr/bin/sandbox-exec", "-p", OFFLINE, executable, model, output]
     active = 0
+    ready = None
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as engine:
         try:
             for i in range(cycles * len(order) if cycles else 1000):
@@ -43,11 +72,15 @@ def work(model, output, seconds, cycles, executable, order=ORDER):
                     score = projects["collect"](output / job_id, name, result["end"] - result["start"], 0, None, job_id)
                     checks = [score["completed"], score.get("hidden_passes") == 25]
                     metrics = [json.loads(next((output / job_id / ".qwen-agent").glob("metrics-*.json")).read_bytes())]
-                active += result["end"] - max(result["ready"], result["start"])
+                if ready is None:
+                    ready = warmup_end(metrics[0])
+                    if not result["start"] <= ready < result["end"]:
+                        raise ValueError("Warmup timestamp is outside the first job")
+                active += result["end"] - max(ready, result["start"])
                 tokens = sum(m["generatedTokens"] for m in metrics)
                 elapsed = sum(m["decodeSeconds"] for m in metrics)
                 row = dict(id=job_id, task=name, pid=result["pid"], start=result["start"], end=result["end"],
-                           ready=result["ready"], active=active, checks=checks, output_tokens=tokens,
+                           ready=ready, active=active, checks=checks, output_tokens=tokens,
                            decode_seconds=elapsed, decode_tps=tokens/elapsed,
                            input_tokens=sum(m["inputTokens"] for m in metrics),
                            cached_tokens=sum(m.get("cachedInputTokens", 0) for m in metrics),
@@ -72,7 +105,16 @@ def work(model, output, seconds, cycles, executable, order=ORDER):
             raise RuntimeError("Worker exited with an error")
 
 
-def summarize(output, rows, order=ORDER):
+def project_output(windows):
+    """Count only committed work in each phase, keeping mixed rounds separate."""
+    groups = {}
+    for window in windows:
+        if window["task"] != "chat":
+            groups.setdefault(window.get("outputKind", "unclassified"), []).append(window)
+    return {name: projects["measure"](group) for name, group in groups.items()}
+
+
+def summarize(output, rows, order=ORDER, seed=DEFAULT_SEED):
     if len({r["pid"] for r in rows}) != 1:
         raise ValueError("Multiple worker processes")
     samples = projects["json_lines"](output / "host.counters")
@@ -93,7 +135,8 @@ def summarize(output, rows, order=ORDER):
     bandwidth = runpy.run_path(str(ROOT / "Scripts/summarize-bandwidth.py"))
     resident = [w for w in windows if start <= w["startUptime"] and w["endUptime"] <= end]
     options = dict(peak_gb_s=120, target_tok_s=50)
-    result = dict(jobs=rows, active_seconds=rows[-1]["active"],
+    result = dict(jobs=rows, sampler_seed=str(seed), active_seconds=rows[-1]["active"],
+                  project_output=project_output(resident),
                   all=projects["BANDWIDTH"](samples, resident, **options),
                   timeline=bandwidth["resident_timeline"](samples, resident, start, end, **options),
                   headroom_min=min(s["system_memory_free_percent"] for s in host),
@@ -102,6 +145,12 @@ def summarize(output, rows, order=ORDER):
                   xcode_min=min(s["xcode_instances"] for s in host),
                   swapout_pages=host[-1]["system_swapout_pages_total"]-host[0]["system_swapout_pages_total"],
                   swap_bytes_delta=host[-1]["system_swap_bytes"]-host[0]["system_swap_bytes"])
+    # Wall time includes input, tool execution, and the external grader between jobs.
+    confirmed = result["all"]["confirmed_tokens"]
+    result["confirmed_per_wall_second"] = confirmed / (end - start)
+    result["warmup_tokens_excluded"] = sum(r["output_tokens"] for r in rows) - confirmed
+    if result["warmup_tokens_excluded"] != 128:
+        raise ValueError("Sustained measurement must exclude exactly 128 confirmed tokens")
     for name, selected in [("projects", [w for w in resident if w["task"] != "chat"]),
                            ("chat", [w for w in resident if w["task"] == "chat"])]:
         if selected:
@@ -123,6 +172,7 @@ def summarize(output, rows, order=ORDER):
             decode=projects["BANDWIDTH"](samples, subset, **options)))
     bandwidth["write_thermal_csv"](output / "thermal.csv", samples, windows)
     (output / "summary.json").write_text(json.dumps(result, indent=2))
+    return result
 
 
 def main():
@@ -132,7 +182,9 @@ def main():
     length = parser.add_mutually_exclusive_group()
     length.add_argument("--seconds", type=int, default=1800)
     length.add_argument("--cycles", type=int, help="Run exactly this many complete project and chat sequences")
-    parser.add_argument("--bin", type=Path, default=ROOT / ".build/release")
+    parser.add_argument("--bin", type=Path, help="Use this prebuilt release directory containing qwen-resident")
+    parser.add_argument("--seed", type=projects["sampler_seed"], default=DEFAULT_SEED,
+                        help="Use the same sampling seed for all jobs")
     parser.add_argument("--order", nargs="+", choices=[*projects["PROJECTS"], "chat"], default=ORDER,
                         help="Repeat these tasks in order. Start with a project to establish the warmup boundary.")
     parser.add_argument("--worker", type=Path, help=argparse.SUPPRESS)
@@ -146,20 +198,15 @@ def main():
     if args.worker:
         work(args.model, output, args.seconds, args.cycles, args.worker, order)
         return
+    worker = resident_executable(args.bin)
     output.mkdir(parents=True)
+    (output / "worker.sha256").write_text(hashlib.sha256(worker.read_bytes()).hexdigest() + "\n")
     bandwidth = default_m4_monitor(output)
     if bandwidth is None:
         parser.error("This monitor requires an Apple M4")
     system = output / "monitor-mac"
     subprocess.run(["xcrun", "swiftc", "-O", ROOT / "Scripts/monitor-mac.swift", "-o", system], check=True)
-    binary = args.bin.resolve()
-    worker = output / "resident"
-    subprocess.run(["xcrun", "swiftc", "-O", "-I", binary, ROOT / "Scripts/Resident.swift",
-                    binary / "QwenEngine.o", "-o", worker], check=True)
-    (output / "NewCodingAgent_QwenEngine.bundle").symlink_to(binary / "NewCodingAgent_QwenEngine.bundle",
-                                                           target_is_directory=True)
-    env = dict(os.environ, QWEN_AGENT_SEED="207196387", QWEN_EXPERT_WEIGHTS="mapped",
-               QWEN_CONTEXT_TOKENS="32768", QWEN_AGENT_DECODING="verified", QWEN_MEASURE_GPU="1")
+    env = projects["benchmark_environment"](os.environ, args.seed, use_defaults=False)
     length_args = ["--cycles", str(args.cycles)] if args.cycles else ["--seconds", str(args.seconds)]
     command = [sys.executable, __file__, args.model.resolve(), output, *length_args, "--worker", worker, "--order", *order]
     timeout = args.cycles * 1800 if args.cycles else args.seconds + 1800
@@ -169,12 +216,19 @@ def main():
     if not (output / "jobs.jsonl").is_file():
         raise SystemExit(f"No jobs finished, see {output}/worker.log")
     rows = projects["json_lines"](output / "jobs.jsonl")
-    if rows:
-        summarize(output, rows, order)
+    if not rows:
+        raise SystemExit(f"No job records, see {output}/worker.log")
+    result = summarize(output, rows, order, args.seed)
     finished = len(rows) == args.cycles * len(order) if args.cycles else rows and rows[-1]["active"] >= args.seconds
     if status or not finished or not all(all(r["checks"]) for r in rows):
         raise SystemExit(f"Check job results in {output}")
-    print(len(rows), "jobs passed,", rows[-1]["active"], "seconds of resident work")
+    print(f'{len(rows)} jobs passed, {rows[-1]["active"]:.1f} seconds of resident work')
+    for name, record in [("All", result["all"]), ("Projects", result.get("projects")),
+                         ("Chat", result.get("chat")), ("Second half", result["timeline"]["after_half_wall_time"]),
+                         ("Last five minutes", result["timeline"]["last_five_wall_minutes"])]:
+        if record and record.get("confirmed_tokens"):
+            print(f'{name}  {record["confirmed_tokens_per_second"]:.2f} confirmed tok/s during decode')
+    print(f'Including input, tools and grading  {result["confirmed_per_wall_second"]:.2f} confirmed tok/s')
 
 
 if __name__ == "__main__":

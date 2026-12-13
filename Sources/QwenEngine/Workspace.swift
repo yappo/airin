@@ -127,21 +127,36 @@ struct ProcessResult {
         let expectedBreak = want.first == 10 || want.first == 13
         if actualBreak && (want.isEmpty || expectedBreak || want.starts(with: "\\n".utf8) || want.starts(with: "\\r".utf8)) {
             detail += "\nFor literal newlines in expected_\(stream), use a double-quoted JSON string such as \"one\\ntwo\\n\". line_ending changes stdin only."
-            // Preserve the failed assertion. Show how to encode the caller's
-            // own trailing escape, without copying any program data into it.
-            if wanted.count <= 300, let prefix = String(data: wanted.prefix(offset), encoding: .utf8) {
-                for (escape, ending) in [("\\n", "\n"), ("\\r\\n", "\r\n"), ("\\r", "\r")]
-                    where want.elementsEqual(escape.utf8) && got.elementsEqual(ending.utf8) {
-                    let quoted = String(decoding: try JSONEncoder().encode(prefix + ending), as: UTF8.self)
-                    detail += """
+        }
+        if wanted.count <= 300, want.first == UInt8(ascii: "\\") {
+            // The check stays failed. Derive the example only from the
+            // caller's expectation. All other bytes must already match.
+            let endings = [("\\n", "\n"), ("\\r\\n", "\r\n"), ("\\r", "\r")]
+            let ending = endings.first { want.elementsEqual($0.0.utf8) && got.elementsEqual($0.1.utf8) }
+            let example: String?
+            if let ending, let prefix = String(data: wanted.prefix(offset), encoding: .utf8) {
+                example = prefix + ending.1
+            } else if !expected.contains("\\\\") {
+                let text = expected.replacingOccurrences(of: "\\n", with: "\n", options: .literal)
+                    .replacingOccurrences(of: "\\r", with: "\r", options: .literal)
+                    .replacingOccurrences(of: "\\t", with: "\t", options: .literal)
+                example = actual.elementsEqual(text.utf8) ? text : nil
+            } else {
+                example = nil
+            }
+            if let example {
+                let quoted = String(decoding: try JSONEncoder().encode(example), as: UTF8.self)
+                let explanation = ending == nil
+                    ? "Backslash sequences arrived literally. If you meant line breaks or tabs, rerun the same input including BOTH double quotes in this parameter."
+                    : "Your backslash was received literally. If it was meant as a line break, include BOTH double quotes in this parameter:"
+                detail += """
 
-                    Your backslash was received literally. If it was meant as a line break, include BOTH double quotes in this parameter:
-                    <parameter=expected_\(stream)>
-                    \(quoted)
-                    </parameter>
-                    If a literal backslash was required, keep the original expectation.
-                    """
-                }
+                \(explanation)
+                <parameter=expected_\(stream)>
+                \(quoted)
+                </parameter>
+                If a literal backslash was required, keep the original expectation.
+                """
             }
         }
         outputMismatches[stream] = detail
@@ -740,6 +755,41 @@ final class CodingWorkspace {
         return selected
     }
 
+    private func compilerLookupCache(_ executable: String, sdk: String, temp: URL) -> String? {
+        // Apple's gcc and g++ shims ask xcrun for the SDK platform and Clang.
+        // Resolve only these fixed names, with no project arguments or files.
+        // The actual command below still runs unchanged inside the sandbox.
+        let driver: String
+        switch executable {
+        case "/Applications/Xcode.app/Contents/Developer/usr/bin/gcc", "/usr/bin/gcc": driver = "clang"
+        case "/Applications/Xcode.app/Contents/Developer/usr/bin/g++", "/usr/bin/g++": driver = "clang++"
+        default: return nil
+        }
+        let cache = temp.appendingPathComponent("xcrun_db").path
+        let lookup = Process()
+        lookup.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        lookup.currentDirectoryURL = URL(fileURLWithPath: "/")
+        lookup.arguments = ["--sdk", sdk, "--find", driver]
+        lookup.environment = ["PATH":"/usr/bin:/bin", "HOME":temp.path, "TMPDIR":temp.path,
+                              "xcrun_db":cache]
+        lookup.standardInput = FileHandle.nullDevice
+        lookup.standardOutput = FileHandle.nullDevice
+        lookup.standardError = FileHandle.nullDevice
+        // Cache support varies by Xcode. A miss must not prevent the real build
+        // or replace its stdout, stderr or exit status.
+        let finished = DispatchSemaphore(value: 0)
+        lookup.terminationHandler = { _ in finished.signal() }
+        do { try lookup.run() } catch { return nil }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while finished.wait(timeout: .now() + .milliseconds(25)) == .timedOut {
+            if stop.isCancelled || stop.hasInstructions || ContinuousClock.now >= deadline {
+                if lookup.isRunning { kill(lookup.processIdentifier, SIGKILL) }
+                return nil
+            }
+        }
+        return lookup.terminationStatus == 0 ? cache : nil
+    }
+
     private func resetBuild() {
         clearRunVerification()
         builtSources = nil
@@ -871,7 +921,7 @@ final class CodingWorkspace {
             guard let command = runner else { throw EngineError("Supply the built executable or interpreter in run_program.command") }
             // A local executable must also exist in the original build.
             // New test data may persist, but never replace a build input.
-            _ = try ProjectCommand.executable(command, in: image)
+            try ProjectCommand.validateRunner(command, in: image)
             let reusing = runDirectory != nil
             let copy = try prepareRunCopy()
             let executable = try ProjectCommand.executable(command, in: copy)
@@ -1142,7 +1192,13 @@ final class CodingWorkspace {
         }
         if kind == .build || kind == .project || kind == .skill {
             p.environment?["PATH"] = ProjectCommand.searchPath.joined(separator:":")
-            if let sdk = try? toolchain().sdk.path { p.environment?["SDKROOT"] = sdk }
+            if let sdk = try? toolchain().sdk.path {
+                p.environment?["SDKROOT"] = sdk
+                // Never reuse a cache after project code has run.
+                if kind == .build, let cache = compilerLookupCache(command, sdk: sdk, temp: processTemp) {
+                    p.environment?["xcrun_db"] = cache
+                }
+            }
             p.environment?["GOCACHE"] = processTemp.appendingPathComponent("go-cache").path
             p.environment?["GOPROXY"] = "off"
             p.environment?["GOTOOLCHAIN"] = "local"

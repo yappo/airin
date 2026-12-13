@@ -132,13 +132,14 @@ func webModeTimings() throws {
     let fixed = topics[3]
     let lookup = "itertools.batched の strict 引数が追加された版を出典付きで一行で教えて。"
     var cases: [(String, WebAccess, String)] = [
-        ("off", .off, local), ("ask", .ask, local), ("reuse", .ask, local),
+        ("off", .off, local), ("off-reuse", .off, local), ("ask", .ask, local),
+        ("off-after-ask", .off, local), ("reuse", .ask, local),
         ("fixture", .query("Python itertools batched strict", parallel:false), lookup)
     ]
     if env["AGENT_WEB_LIVE"] == "1" {
         cases.append(("live-url", .url(try WebPolicy.page(fixed.url + "#itertools.batched")), lookup))
     }
-    var firstAsk: ChatReply?
+    var firstOffline: ChatReply?, firstAsk: ChatReply?
     for (name, choice, prompt) in cases {
         try health.check(device)
         let wire = fixed.fixture()
@@ -162,10 +163,18 @@ func webModeTimings() throws {
         } else {
             #expect(reply.text.contains("3.13") && reply.webSources?.first?.url.host == "docs.python.org")
         }
+        if name == "off" { firstOffline = reply }
+        if name == "off-reuse" || name == "off-after-ask" {
+            #expect(firstOffline?.text == reply.text)
+            #expect(firstOffline?.metrics.inputTokens == m.inputTokens + m.cachedInputTokens)
+            if m.verification != nil && length > 2048 {
+                #expect((m.cachedInputTokens > 0) == (name == "off-reuse"))
+            }
+        }
         if name == "ask" { firstAsk = reply }
         if name == "reuse" {
             #expect(firstAsk?.text == reply.text)
-            if m.verification != nil { #expect(m.cachedInputTokens > 0) }
+            if m.verification != nil && length > 2048 { #expect(m.cachedInputTokens > 0) }
         }
         let info: [String: Any] = ["mode":name, "context":length, "seconds":wall, "visible":first ?? wall,
             "networkMS":networkMS, "prefill":m.prefillSeconds, "decode":m.decodeSeconds, "input":m.inputTokens,

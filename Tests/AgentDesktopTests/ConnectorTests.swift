@@ -158,6 +158,7 @@ func preview(_ content: some View, _ name: String, size: CGSize) async throws {
     for allow in [false, true] {
         session.draft = "明日の最初の予定は何時からですか？内容も教えてください。"
         try #require(session.canSend)
+        let started = ProcessInfo.processInfo.systemUptime
         session.send()
         let end = ContinuousClock.now + .seconds(180)
         var prompts = [String]()
@@ -174,6 +175,7 @@ func preview(_ content: some View, _ name: String, size: CGSize) async throws {
             }
             try await Task.sleep(for: .milliseconds(30))
         }
+        let elapsed = ProcessInfo.processInfo.systemUptime - started
         if session.busy { session.stop() }
         try #require(!session.busy)
         #expect(prompts == ["MCP · 起動", "MCP · 読み取り"])
@@ -187,6 +189,7 @@ func preview(_ content: some View, _ name: String, size: CGSize) async throws {
         #expect(session.monitor.connector?.waiting ?? 0 > 0)
         if !allow {
             #expect(discussion.exchanges.isEmpty)
+            #expect(session.monitor.latest.cachedInputTokens == 0)
             #expect(session.monitor.tools.entries.first?.outcome == .denied)
             #expect(session.error?.contains("許可") == true)
             continue
@@ -199,13 +202,33 @@ func preview(_ content: some View, _ name: String, size: CGSize) async throws {
         #expect(session.monitor.connector?.communicating ?? 0 > 0)
         let inference = session.monitor.latest
         #expect(inference.toolTokens > 0 && inference.context.toolResults > 0 && inference.answerTokens > 0)
-        #expect(inference.context.used == inference.inputTokens + inference.generatedTokens)
+        #expect(inference.context.used == inference.inputTokens + inference.cachedInputTokens + inference.generatedTokens)
+        #expect(inference.context.reused == inference.cachedInputTokens)
+        if settings.generation == .verified && settings.contextLength > 2048 {
+            #expect(inference.cachedInputTokens > 0)
+        } else {
+            #expect(inference.cachedInputTokens == 0)
+        }
         #expect(session.monitor.tools.entries.map(\.id) == ["connector_read", "connector_list"])
         #expect(session.monitor.tools.entries.allSatisfy { !$0.title.contains("テスト予定表") })
         let answer = try #require(discussion.exchanges.first?.answer)
         #expect(answer.contains("9時25分") || answer.contains("9:25"))
         #expect(answer.contains("図書館"))
         #expect(discussion.exchanges.first?.source?.display.contains("出典　テスト予定表（個人） / list_events") == true)
+        // Only the opt-in local fixture prints timings. It runs after the denied
+        // request, so report the warm turn separately from a cold app launch.
+        let timing: [String: Any] = [
+            "elapsedSeconds": elapsed, "inputTokens": inference.inputTokens,
+            "cachedInputTokens": inference.cachedInputTokens,
+            "prefillSeconds": inference.prefillSeconds, "decodeSeconds": inference.decodeSeconds,
+            "confirmedTokens": inference.generatedTokens, "answerTokens": inference.answerTokens,
+            "toolTokens": inference.toolTokens, "reasoningTokens": inference.reasoningTokens,
+            "toolInputTokens": inference.context.toolResults,
+            "confirmationWaitSeconds": session.monitor.connector?.waiting ?? 0,
+            "communicationSeconds": session.monitor.connector?.communicating ?? 0,
+        ]
+        let data = try JSONSerialization.data(withJSONObject: timing, options: .sortedKeys)
+        print("Calendar fixture", String(decoding: data, as: UTF8.self))
         try await preview(WorkspaceView(session: session, review: .constant(nil)), "answer", size: .init(width: 410, height: 525))
     }
 }

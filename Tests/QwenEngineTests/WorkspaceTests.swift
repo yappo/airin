@@ -322,11 +322,61 @@ func withWorkspace(access: ToolAccess = ToolAccess(), _ body: (CodingWorkspace) 
 
 @Test func installedXcodeCompilerShimCanReadLicenseReceipt() throws {
     try withWorkspace { ws in
-        try ws.write("main.c",content:"int main(void) { return 0; }")
+        try ws.write("main.c",content:"#warning keep_this_warning\nint main(void) { return 0; }")
         let result = try ws.buildProject("gcc",arguments:["main.c","-o","check"])
         try #require(result.status == 0,"\(result.output)")
+        #expect(result.output.contains("keep_this_warning"))
+        #expect(!result.output.contains("couldn't create cache file"))
+        #expect(!result.output.contains("DVTFilePathFSEvents"))
         let run = try ws.run([],stdin:"",command:"./check")
         #expect(run.status == 0)
+        let invalid = try ws.buildProject("gcc",arguments:["-Werror","main.c","-o","check"])
+        #expect(invalid.status != 0)
+        #expect(invalid.output.contains("keep_this_warning"))
+        #expect(!ws.hasBuiltChanges)
+    }
+}
+
+@Test func projectExecutableHintRequiresAnExplicitLocalPath() throws {
+    try withWorkspace { ws in
+        let fm = FileManager.default
+        let name = "local-tool-" + UUID().uuidString
+        let tool = ws.root.appendingPathComponent(name)
+        func lookupFailure() throws -> String {
+            do {
+                try ProjectCommand.validateRunner(name, in: ws.root)
+                Issue.record("A bare name must never run project code")
+                return ""
+            } catch let error as EngineError { return error.description }
+        }
+        let missing = try lookupFailure()
+        #expect(!missing.contains("./" + name))
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: tool)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tool.path)
+        #expect(try lookupFailure() == missing)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+        #expect(try lookupFailure().contains("run_program.command=\"./\(name)\""))
+        try ProjectCommand.validateRunner("./" + name, in: ws.root)
+        #expect(try ProjectCommand.executable("./" + name, in: ws.root).lastPathComponent == name)
+        #expect(throws: EngineError.self) { try ProjectCommand.installed(name) }
+        try fm.copyItem(at: tool, to: ws.root.appendingPathComponent("ls"))
+        try ProjectCommand.validateRunner("ls", in: ws.root)
+        #expect(try ProjectCommand.executable("ls", in: ws.root) == ProjectCommand.installed("ls"))
+        try fm.removeItem(at: tool)
+        try fm.createSymbolicLink(atPath: tool.path, withDestinationPath: "/bin/ls")
+        #expect(try lookupFailure() == missing)
+    }
+}
+
+@Test func cppCompilerShimPreservesLanguageAndLinker() throws {
+    try withWorkspace { ws in
+        try ws.write("main.cpp",content:"#include <iostream>\nint main() { std::cout << 37; }")
+        let result = try ws.buildProject("g++",arguments:["main.cpp","-o","sample"])
+        try #require(result.status == 0,"\(result.output)")
+        #expect(!result.output.contains("couldn't create cache file"))
+        #expect(!result.output.contains("DVTFilePathFSEvents"))
+        let run = try ws.run([],stdin:"",command:"./sample")
+        #expect(run.status == 0 && run.output == "37","\(run.output)")
     }
 }
 

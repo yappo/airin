@@ -136,10 +136,14 @@ public final class QwenTokenizer {
         if effort == "off" { ids.append(try special("</think>")) }
         return ids
     }
-    public func chatPrompt(_ request: String, system: String = "", effort: String = "high") throws -> [Int] {
+    func chatSystem(_ system: String, effort: String) throws -> [Int] {
         guard ["off","low","high","xhigh"].contains(effort) else { throw EngineError("Invalid reasoning effort") }
         var ids = try frame(role:"system",content:"Reasoning effort is set to \(effort).")
         if !system.isEmpty { ids += try frame(role:"system",content:system) }
+        return ids
+    }
+    public func chatPrompt(_ request: String, system: String = "", effort: String = "high") throws -> [Int] {
+        var ids = try chatSystem(system, effort: effort)
         ids += try frame(role:"user",content:request)
         ids += try assistantPrefix(effort:effort)
         return ids

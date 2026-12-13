@@ -1,0 +1,3307 @@
+{
+  "description": "Short tests on the same M4. Draft changes and experimental shader layouts were not used in the product. The tool feedback study includes the initial and updated signed application.",
+  "draft_tests": {
+    "perf-fresh": {
+      "reference_ids_matched": true,
+      "methods": {
+        "ref": {
+          "calls": 1040,
+          "tokens": 2746,
+          "target_positions": 3545,
+          "elapsed": 52.186848,
+          "tps": 52.618621,
+          "gpu": 18.162765,
+          "draft": 1.161136,
+          "history": 0.117864,
+          "scores": 0.051103,
+          "copy": 0.008618,
+          "target_ms": 16.883764,
+          "host_ms": 0.841914,
+          "cpu_excluding_scores": 0.790811,
+          "rejected_rounds": 530
+        },
+        "compact": {
+          "calls": 1040,
+          "tokens": 2746,
+          "target_positions": 3545,
+          "elapsed": 51.892202,
+          "tps": 52.917393,
+          "gpu": 18.164341,
+          "draft": 1.1657,
+          "history": 0.116723,
+          "scores": 0.035091,
+          "copy": 0.004553,
+          "target_ms": 16.881917,
+          "host_ms": 0.733038,
+          "cpu_excluding_scores": 0.697946,
+          "rejected_rounds": 530
+        }
+      },
+      "orders": [
+        {
+          "TASKS": "go,sql,typescript,office,budget,packing",
+          "SEED": "92517306",
+          "COUNT": "192",
+          "MODES": "ref,compact",
+          "CYCLES": "2",
+          "INTERLEAVE": "1",
+          "source_sha256": "c7b0208f7bbdbfeba247a89d27516b7c482a61b84be2a5413b3607d569d386e3",
+          "binary_sha256": "8f9db28be6c1ba9a409630027ef33835e2acd26888b136ae43c4b0fca7369d1a"
+        },
+        {
+          "TASKS": "python,javascript,japanese,ruby,c,memo,tools",
+          "SEED": "1847392539",
+          "COUNT": "256",
+          "MODES": "ref,compact",
+          "CYCLES": "2",
+          "INTERLEAVE": "1",
+          "source_sha256": "c7b0208f7bbdbfeba247a89d27516b7c482a61b84be2a5413b3607d569d386e3",
+          "binary_sha256": "8f9db28be6c1ba9a409630027ef33835e2acd26888b136ae43c4b0fca7369d1a"
+        }
+      ]
+    },
+    "margin-fresh": {
+      "reference_ids_matched": true,
+      "methods": {
+        "ref": {
+          "calls": 1040,
+          "tokens": 2746,
+          "target_positions": 3545,
+          "elapsed": 53.149625,
+          "tps": 51.665464,
+          "gpu": 18.413853,
+          "draft": 1.193435,
+          "history": 0.121469,
+          "scores": 0.049929,
+          "copy": 0.007878,
+          "target_ms": 17.098948,
+          "host_ms": 0.941437,
+          "cpu_excluding_scores": 0.891508,
+          "rejected_rounds": 530
+        },
+        "margin": {
+          "calls": 999,
+          "tokens": 2746,
+          "target_positions": 3657,
+          "elapsed": 53.026545,
+          "tps": 51.785384,
+          "gpu": 18.616321,
+          "draft": 1.300384,
+          "history": 0.120284,
+          "scores": 0.050077,
+          "copy": 0.007534,
+          "target_ms": 17.195653,
+          "host_ms": 0.694147,
+          "cpu_excluding_scores": 0.644071,
+          "rejected_rounds": 545
+        },
+        "cost": {
+          "calls": 978,
+          "tokens": 2746,
+          "target_positions": 3762,
+          "elapsed": 53.321793,
+          "tps": 51.498644,
+          "gpu": 18.689036,
+          "draft": 1.386549,
+          "history": 0.11879,
+          "scores": 0.052319,
+          "copy": 0.0078,
+          "target_ms": 17.183696,
+          "host_ms": 0.728952,
+          "cpu_excluding_scores": 0.676633,
+          "rejected_rounds": 553
+        },
+        "extra": {
+          "calls": 1037,
+          "tokens": 2746,
+          "target_positions": 3532,
+          "elapsed": 53.178337,
+          "tps": 51.637568,
+          "gpu": 18.715585,
+          "draft": 1.227097,
+          "history": 0.125781,
+          "scores": 0.051018,
+          "copy": 0.006462,
+          "target_ms": 17.362707,
+          "host_ms": 0.65016,
+          "cpu_excluding_scores": 0.599142,
+          "rejected_rounds": 518
+        },
+        "short": {
+          "calls": 1043,
+          "tokens": 2746,
+          "target_positions": 3559,
+          "elapsed": 53.659058,
+          "tps": 51.174957,
+          "gpu": 18.881299,
+          "draft": 1.234737,
+          "history": 0.126251,
+          "scores": 0.048808,
+          "copy": 0.007096,
+          "target_ms": 17.520311,
+          "host_ms": 0.659508,
+          "cpu_excluding_scores": 0.6107,
+          "rejected_rounds": 535
+        }
+      },
+      "orders": [
+        {
+          "TASKS": "go,sql,typescript,office,budget,packing",
+          "SEED": "92517306",
+          "COUNT": "192",
+          "MODES": "ref,margin,cost,extra,short",
+          "CYCLES": "1",
+          "INTERLEAVE": "0",
+          "source_sha256": "c7b0208f7bbdbfeba247a89d27516b7c482a61b84be2a5413b3607d569d386e3",
+          "binary_sha256": "8f9db28be6c1ba9a409630027ef33835e2acd26888b136ae43c4b0fca7369d1a"
+        },
+        {
+          "TASKS": "python,javascript,japanese,ruby,c,memo,tools",
+          "SEED": "1847392539",
+          "COUNT": "256",
+          "MODES": "ref,margin,cost,extra,short",
+          "CYCLES": "1",
+          "INTERLEAVE": "0",
+          "source_sha256": "c7b0208f7bbdbfeba247a89d27516b7c482a61b84be2a5413b3607d569d386e3",
+          "binary_sha256": "8f9db28be6c1ba9a409630027ef33835e2acd26888b136ae43c4b0fca7369d1a"
+        }
+      ]
+    },
+    "choices-fresh": {
+      "reference_ids_matched": true,
+      "methods": {
+        "ref": {
+          "calls": 1040,
+          "tokens": 2746,
+          "target_positions": 3545,
+          "elapsed": 52.856238,
+          "tps": 51.952241,
+          "gpu": 18.460975,
+          "draft": 1.203844,
+          "history": 0.122101,
+          "scores": 0.046652,
+          "copy": 0.006613,
+          "target_ms": 17.13503,
+          "host_ms": 0.787472,
+          "cpu_excluding_scores": 0.74082,
+          "rejected_rounds": 530
+        },
+        "rows8192": {
+          "calls": 1033,
+          "tokens": 2746,
+          "target_positions": 3513,
+          "elapsed": 52.457737,
+          "tps": 52.346901,
+          "gpu": 18.409363,
+          "draft": 1.278575,
+          "history": 0.12277,
+          "scores": 0.05308,
+          "copy": 0.007705,
+          "target_ms": 17.008018,
+          "host_ms": 0.693964,
+          "cpu_excluding_scores": 0.640885,
+          "rejected_rounds": 514
+        },
+        "rows16384": {
+          "calls": 1025,
+          "tokens": 2746,
+          "target_positions": 3505,
+          "elapsed": 52.197588,
+          "tps": 52.607795,
+          "gpu": 18.314949,
+          "draft": 1.382609,
+          "history": 0.122411,
+          "scores": 0.052687,
+          "copy": 0.007705,
+          "target_ms": 16.809929,
+          "host_ms": 0.693641,
+          "cpu_excluding_scores": 0.640954,
+          "rejected_rounds": 513
+        },
+        "halo64": {
+          "calls": 1033,
+          "tokens": 2746,
+          "target_positions": 3479,
+          "elapsed": 51.834758,
+          "tps": 52.976036,
+          "gpu": 18.049,
+          "draft": 1.193054,
+          "history": 0.121978,
+          "scores": 0.073344,
+          "copy": 0.008207,
+          "target_ms": 16.733968,
+          "host_ms": 0.82746,
+          "cpu_excluding_scores": 0.754116,
+          "rejected_rounds": 498
+        }
+      },
+      "orders": [
+        {
+          "TASKS": "go,sql,typescript,office,budget,packing",
+          "SEED": "92517306",
+          "COUNT": "192",
+          "MODES": "ref,rows8192,rows16384,halo64",
+          "CYCLES": "1",
+          "INTERLEAVE": "0",
+          "source_sha256": "b89dd9e202e00fd2d8a4a3d000df3af519da7386e30540ec9957a9b0799f010e",
+          "binary_sha256": "cc2669326ace8596f4beb4135fc90a357fcdd2dc6e3336df95c7d74e747d43db"
+        },
+        {
+          "TASKS": "python,javascript,japanese,ruby,c,memo,tools",
+          "SEED": "1847392539",
+          "COUNT": "256",
+          "MODES": "halo64,rows16384,rows8192,ref",
+          "CYCLES": "1",
+          "INTERLEAVE": "0",
+          "source_sha256": "b89dd9e202e00fd2d8a4a3d000df3af519da7386e30540ec9957a9b0799f010e",
+          "binary_sha256": "cc2669326ace8596f4beb4135fc90a357fcdd2dc6e3336df95c7d74e747d43db"
+        }
+      ]
+    },
+    "unseen-d": {
+      "reference_ids_matched": true,
+      "methods": {
+        "ref": {
+          "calls": 1892,
+          "tokens": 4612,
+          "target_positions": 6064,
+          "elapsed": 94.169523,
+          "tps": 48.975505,
+          "gpu": 19.555118,
+          "draft": 1.206622,
+          "history": 0.122915,
+          "scores": 0.060829,
+          "copy": 0.009726,
+          "target_ms": 18.225582,
+          "host_ms": 0.863252,
+          "cpu_excluding_scores": 0.802423,
+          "rejected_rounds": 1048
+        },
+        "rows8192": {
+          "calls": 1882,
+          "tokens": 4612,
+          "target_positions": 6050,
+          "elapsed": 94.148559,
+          "tps": 48.986411,
+          "gpu": 19.580316,
+          "draft": 1.302598,
+          "history": 0.123851,
+          "scores": 0.072497,
+          "copy": 0.012003,
+          "target_ms": 18.153867,
+          "host_ms": 0.833508,
+          "cpu_excluding_scores": 0.761011,
+          "rejected_rounds": 1032
+        },
+        "halo64": {
+          "calls": 1876,
+          "tokens": 4612,
+          "target_positions": 6050,
+          "elapsed": 93.587705,
+          "tps": 49.279978,
+          "gpu": 19.408904,
+          "draft": 1.247596,
+          "history": 0.123249,
+          "scores": 0.103654,
+          "copy": 0.012099,
+          "target_ms": 18.038059,
+          "host_ms": 0.883313,
+          "cpu_excluding_scores": 0.779659,
+          "rejected_rounds": 1020
+        }
+      },
+      "orders": [
+        {
+          "TASKS": "ansi,awk,htmx,receipts,room,test,trip,wording",
+          "SEED": "7210984937",
+          "COUNT": "320",
+          "MODES": "ref,rows8192,halo64",
+          "CYCLES": "2",
+          "INTERLEAVE": "0",
+          "group": "unseen",
+          "source_sha256": "0c7133dc595f22223cd806e292de7c3d3573eb45522bda693de6e61463b2643e",
+          "binary_sha256": "760fff785d3251a413df7921019b14d9848a222996bc6cbef79832a618a2075f"
+        }
+      ]
+    }
+  },
+  "model_score_checks": {
+    "layout-b": {
+      "inputs": {
+        "TASKS": "python,javascript,japanese,go,sql,typescript,office,budget,packing",
+        "BITCHECK": "1",
+        "LENGTHS": "127,2047",
+        "REPEATS": "20",
+        "MODES": "ref,pair,v2,pairv",
+        "WIDTH": "2",
+        "source_sha256": "64328972980abac908155d580a3787f2362ec2523a3a1c0ddf33e1ffc4dff50e",
+        "binary_sha256": "7a4cb757b2fa7dfc34e44755de55d0cdef32d221859e1f945218dff2892aef95"
+      },
+      "machine": {
+        "samples": 33,
+        "power": [
+          "AC Power"
+        ],
+        "low_power_mode": [
+          false
+        ],
+        "xcode_min": 1,
+        "safari_max": 0,
+        "pressure": [
+          1
+        ],
+        "thermal_counts": {
+          "0": 33
+        },
+        "swapout_pages": 0,
+        "swapin_pages": 0,
+        "swap_bytes_delta": 0,
+        "headroom_min": 22,
+        "max_wired_bytes": 23869128704,
+        "max_compressed_bytes": 2062548992
+      },
+      "cases": 40,
+      "scores_per_method": 29798400,
+      "results": {
+        "ref": {
+          "full_matches": 40,
+          "compared": 40,
+          "gpu_median_ms": 37.862958,
+          "paired_median_gpu_ratio": 1.0,
+          "faster": 0,
+          "timed": 38,
+          "wall_median_ms": 38.896771
+        },
+        "pair": {
+          "full_matches": 40,
+          "compared": 40,
+          "gpu_median_ms": 38.443479,
+          "paired_median_gpu_ratio": 1.022214,
+          "faster": 1,
+          "timed": 38,
+          "wall_median_ms": 39.614479
+        },
+        "v2": {
+          "full_matches": 40,
+          "compared": 40,
+          "gpu_median_ms": 37.740188,
+          "paired_median_gpu_ratio": 1.001469,
+          "faster": 18,
+          "timed": 38,
+          "wall_median_ms": 38.548417
+        },
+        "pairv": {
+          "full_matches": 40,
+          "compared": 40,
+          "gpu_median_ms": 38.683,
+          "paired_median_gpu_ratio": 1.01999,
+          "faster": 1,
+          "timed": 38,
+          "wall_median_ms": 39.466021
+        }
+      }
+    },
+    "layout-e2": {
+      "inputs": {
+        "TASKS": "python,javascript,japanese,go,sql,typescript,office,budget,packing",
+        "BITCHECK": "1",
+        "LENGTHS": "127,2047",
+        "REPEATS": "24",
+        "MODES": "ref,route,sort",
+        "WIDTH": "2",
+        "source_sha256": "ce70e430e61850e90d2b20cbdcdcf8292f72b2d4fe13b790d36f33be481d202e",
+        "binary_sha256": "c702ba68b6a7afe6ef8cf50fb516042b6f49044a2fe23f5fd8b45b07a08cc9d0"
+      },
+      "machine": {
+        "samples": 31,
+        "power": [
+          "AC Power"
+        ],
+        "low_power_mode": [
+          false
+        ],
+        "xcode_min": 1,
+        "safari_max": 0,
+        "pressure": [
+          1
+        ],
+        "thermal_counts": {
+          "0": 31
+        },
+        "swapout_pages": 0,
+        "swapin_pages": 0,
+        "swap_bytes_delta": 0,
+        "headroom_min": 23,
+        "max_wired_bytes": 23773675520,
+        "max_compressed_bytes": 2266054656
+      },
+      "cases": 48,
+      "scores_per_method": 35758080,
+      "results": {
+        "ref": {
+          "full_matches": 48,
+          "compared": 48,
+          "gpu_median_ms": 37.731042,
+          "paired_median_gpu_ratio": 1.0,
+          "faster": 0,
+          "timed": 46,
+          "wall_median_ms": 38.423
+        },
+        "route": {
+          "full_matches": 48,
+          "compared": 48,
+          "gpu_median_ms": 37.508604,
+          "paired_median_gpu_ratio": 0.997257,
+          "faster": 26,
+          "timed": 46,
+          "wall_median_ms": 38.567
+        },
+        "sort": {
+          "full_matches": 48,
+          "compared": 48,
+          "gpu_median_ms": 37.721958,
+          "paired_median_gpu_ratio": 1.002466,
+          "faster": 20,
+          "timed": 46,
+          "wall_median_ms": 38.551437
+        }
+      }
+    },
+    "layout-e8": {
+      "inputs": {
+        "TASKS": "python,javascript,japanese,go,sql,typescript,office,budget,packing",
+        "BITCHECK": "1",
+        "LENGTHS": "127,2047",
+        "REPEATS": "18",
+        "MODES": "ref,route,sort",
+        "WIDTH": "8",
+        "source_sha256": "ce70e430e61850e90d2b20cbdcdcf8292f72b2d4fe13b790d36f33be481d202e",
+        "binary_sha256": "c702ba68b6a7afe6ef8cf50fb516042b6f49044a2fe23f5fd8b45b07a08cc9d0"
+      },
+      "machine": {
+        "samples": 32,
+        "power": [
+          "AC Power"
+        ],
+        "low_power_mode": [
+          false
+        ],
+        "xcode_min": 1,
+        "safari_max": 0,
+        "pressure": [
+          1
+        ],
+        "thermal_counts": {
+          "0": 32
+        },
+        "swapout_pages": 0,
+        "swapin_pages": 0,
+        "swap_bytes_delta": 0,
+        "headroom_min": 23,
+        "max_wired_bytes": 23780196352,
+        "max_compressed_bytes": 2078621696
+      },
+      "cases": 36,
+      "scores_per_method": 80455680,
+      "results": {
+        "ref": {
+          "full_matches": 36,
+          "compared": 36,
+          "gpu_median_ms": 70.066812,
+          "paired_median_gpu_ratio": 1.0,
+          "faster": 0,
+          "timed": 34,
+          "wall_median_ms": 70.977625
+        },
+        "route": {
+          "full_matches": 36,
+          "compared": 36,
+          "gpu_median_ms": 69.801917,
+          "paired_median_gpu_ratio": 0.998237,
+          "faster": 25,
+          "timed": 34,
+          "wall_median_ms": 70.711771
+        },
+        "sort": {
+          "full_matches": 36,
+          "compared": 36,
+          "gpu_median_ms": 70.049833,
+          "paired_median_gpu_ratio": 0.998505,
+          "faster": 22,
+          "timed": 34,
+          "wall_median_ms": 70.903396
+        }
+      }
+    },
+    "layout-g2": {
+      "inputs": {
+        "TASKS": "python,javascript,japanese,go,sql,typescript,office,budget,packing",
+        "BITCHECK": "1",
+        "LENGTHS": "127,2047",
+        "REPEATS": "24",
+        "MODES": "ref,bund,bundOne",
+        "WIDTH": "2",
+        "source_sha256": "532bb3f9888a6a160bed330e018a34d3a8cc01fc2a060dea781c23ffe99b911d",
+        "binary_sha256": "0ddc10a7e82648fa0b8cf2cbc710049524bb9b613288b3164f3c0c0d2e56b3bd"
+      },
+      "machine": {
+        "samples": 32,
+        "power": [
+          "AC Power"
+        ],
+        "low_power_mode": [
+          false
+        ],
+        "xcode_min": 1,
+        "safari_max": 0,
+        "pressure": [
+          1
+        ],
+        "thermal_counts": {
+          "0": 32
+        },
+        "swapout_pages": 0,
+        "swapin_pages": 0,
+        "swap_bytes_delta": 0,
+        "headroom_min": 22,
+        "max_wired_bytes": 23775232000,
+        "max_compressed_bytes": 2698919936
+      },
+      "cases": 48,
+      "scores_per_method": 35758080,
+      "results": {
+        "ref": {
+          "full_matches": 48,
+          "compared": 48,
+          "gpu_median_ms": 37.712708,
+          "paired_median_gpu_ratio": 1.0,
+          "faster": 0,
+          "timed": 46,
+          "wall_median_ms": 38.612792
+        },
+        "bund": {
+          "full_matches": 48,
+          "compared": 48,
+          "gpu_median_ms": 37.996646,
+          "paired_median_gpu_ratio": 1.004911,
+          "faster": 17,
+          "timed": 46,
+          "wall_median_ms": 38.963312
+        },
+        "bundOne": {
+          "full_matches": 48,
+          "compared": 48,
+          "gpu_median_ms": 37.871437,
+          "paired_median_gpu_ratio": 1.002064,
+          "faster": 21,
+          "timed": 46,
+          "wall_median_ms": 38.760688
+        }
+      }
+    },
+    "layout-g8": {
+      "inputs": {
+        "TASKS": "python,javascript,japanese,go,sql,typescript,office,budget,packing",
+        "BITCHECK": "1",
+        "LENGTHS": "3839",
+        "REPEATS": "24",
+        "MODES": "ref,bund",
+        "WIDTH": "8",
+        "source_sha256": "532bb3f9888a6a160bed330e018a34d3a8cc01fc2a060dea781c23ffe99b911d",
+        "binary_sha256": "0ddc10a7e82648fa0b8cf2cbc710049524bb9b613288b3164f3c0c0d2e56b3bd"
+      },
+      "machine": {
+        "samples": 35,
+        "power": [
+          "AC Power"
+        ],
+        "low_power_mode": [
+          false
+        ],
+        "xcode_min": 1,
+        "safari_max": 0,
+        "pressure": [
+          1
+        ],
+        "thermal_counts": {
+          "0": 35
+        },
+        "swapout_pages": 0,
+        "swapin_pages": 0,
+        "swap_bytes_delta": 0,
+        "headroom_min": 22,
+        "max_wired_bytes": 23774855168,
+        "max_compressed_bytes": 2219638784
+      },
+      "cases": 24,
+      "scores_per_method": 53637120,
+      "results": {
+        "ref": {
+          "full_matches": 24,
+          "compared": 24,
+          "gpu_median_ms": 70.332333,
+          "paired_median_gpu_ratio": 1.0,
+          "faster": 0,
+          "timed": 23,
+          "wall_median_ms": 71.351208
+        },
+        "bund": {
+          "full_matches": 24,
+          "compared": 24,
+          "gpu_median_ms": 70.026417,
+          "paired_median_gpu_ratio": 0.99946,
+          "faster": 15,
+          "timed": 23,
+          "wall_median_ms": 71.005292
+        }
+      }
+    },
+    "head-d": {
+      "source_sha256": "0c7133dc595f22223cd806e292de7c3d3573eb45522bda693de6e61463b2643e",
+      "binary_sha256": "760fff785d3251a413df7921019b14d9848a222996bc6cbef79832a618a2075f",
+      "scores": 698815,
+      "paired_median_gpu_us": {
+        "2048+0": {
+          "indirect": {
+            "median": 38.866448,
+            "ratio": 1.0
+          },
+          "twin": {
+            "median": 31.925658,
+            "ratio": 0.896449
+          },
+          "sorted": {
+            "median": 37.375219,
+            "ratio": 0.995986
+          },
+          "both": {
+            "median": 34.092982,
+            "ratio": 0.942204
+          }
+        },
+        "2048+1787": {
+          "indirect": {
+            "median": 70.411842,
+            "ratio": 1.0
+          },
+          "twin": {
+            "median": 70.376974,
+            "ratio": 0.996932
+          },
+          "sorted": {
+            "median": 71.389254,
+            "ratio": 1.005172
+          },
+          "both": {
+            "median": 70.400658,
+            "ratio": 0.997801
+          }
+        },
+        "2048+3840": {
+          "indirect": {
+            "median": 132.020833,
+            "ratio": 1.0
+          },
+          "twin": {
+            "median": 130.055482,
+            "ratio": 0.985592
+          },
+          "sorted": {
+            "median": 130.319079,
+            "ratio": 0.981793
+          },
+          "both": {
+            "median": 127.073027,
+            "ratio": 0.973789
+          }
+        },
+        "2048+7680": {
+          "indirect": {
+            "median": 221.069079,
+            "ratio": 1.0
+          },
+          "twin": {
+            "median": 221.659649,
+            "ratio": 1.012607
+          },
+          "sorted": {
+            "median": 220.051097,
+            "ratio": 1.007556
+          },
+          "both": {
+            "median": 219.66557,
+            "ratio": 0.992182
+          }
+        },
+        "8192+3840": {
+          "indirect": {
+            "median": 224.257895,
+            "ratio": 1.0
+          },
+          "twin": {
+            "median": 222.821491,
+            "ratio": 0.990444
+          },
+          "sorted": {
+            "median": 224.678289,
+            "ratio": 1.006575
+          },
+          "both": {
+            "median": 224.299781,
+            "ratio": 1.003205
+          }
+        },
+        "16384+3840": {
+          "indirect": {
+            "median": 352.027193,
+            "ratio": 1.0
+          },
+          "twin": {
+            "median": 354.352412,
+            "ratio": 1.003995
+          },
+          "sorted": {
+            "median": 353.876316,
+            "ratio": 1.000241
+          },
+          "both": {
+            "median": 355.640789,
+            "ratio": 1.015145
+          }
+        }
+      }
+    }
+  },
+  "project_instructions": {
+    "fan-before": {
+      "graded": 125,
+      "jobs_passed": 7,
+      "workload": {
+        "tokens": 16035,
+        "decode_seconds": 291.755209,
+        "decode_tps": 54.960458,
+        "input_tokens": 6119,
+        "prefill_seconds": 44.613634,
+        "input_tps": 137.155381,
+        "cached_tokens": 7936,
+        "prefix_restore_s": 0.067539,
+        "work_seconds": 348.82107,
+        "non_decode_or_prefill_s": 12.452227,
+        "tokens_per_work_second": 45.969127
+      },
+      "tools": {
+        "tool_calls": 57,
+        "successful_program_runs": 29,
+        "exact_stdout_specs": 34,
+        "failed_attempts": 14,
+        "output_mismatch": 11,
+        "xcrun_cache_error_messages": 1,
+        "tool_errors": 2,
+        "mismatch_literal": 5,
+        "mismatch_missing": 2,
+        "executable_missing": 2,
+        "success_stdout_assertions": 21,
+        "distinct_successful_inputs": 28,
+        "error_cases": 3,
+        "successful_stderr": 3,
+        "verification_required": 1,
+        "report_chars": 4464,
+        "changed_files": 6
+      }
+    },
+    "guidance-a": {
+      "graded": 125,
+      "jobs_passed": 7,
+      "workload": {
+        "tokens": 15362,
+        "decode_seconds": 283.273345,
+        "decode_tps": 54.230305,
+        "input_tokens": 6308,
+        "prefill_seconds": 45.199445,
+        "input_tps": 139.559237,
+        "cached_tokens": 8192,
+        "prefix_restore_s": 0.081278,
+        "work_seconds": 339.017774,
+        "non_decode_or_prefill_s": 10.544984,
+        "tokens_per_work_second": 45.313258
+      },
+      "tools": {
+        "tool_calls": 59,
+        "successful_program_runs": 31,
+        "exact_stdout_specs": 35,
+        "failed_attempts": 12,
+        "output_mismatch": 9,
+        "xcrun_cache_error_messages": 0,
+        "tool_errors": 2,
+        "mismatch_literal": 3,
+        "mismatch_missing": 4,
+        "executable_missing": 2,
+        "success_stdout_assertions": 24,
+        "distinct_successful_inputs": 31,
+        "error_cases": 6,
+        "successful_stderr": 3,
+        "verification_required": 0,
+        "report_chars": 4564,
+        "changed_files": 7
+      }
+    },
+    "guidance-b": {
+      "graded": 125,
+      "jobs_passed": 7,
+      "workload": {
+        "tokens": 17778,
+        "decode_seconds": 326.939413,
+        "decode_tps": 54.377048,
+        "input_tokens": 6362,
+        "prefill_seconds": 46.364895,
+        "input_tps": 137.215883,
+        "cached_tokens": 7936,
+        "prefix_restore_s": 0.076336,
+        "work_seconds": 385.22553,
+        "non_decode_or_prefill_s": 11.921223,
+        "tokens_per_work_second": 46.149589
+      },
+      "tools": {
+        "tool_calls": 69,
+        "successful_program_runs": 34,
+        "exact_stdout_specs": 46,
+        "failed_attempts": 18,
+        "output_mismatch": 14,
+        "xcrun_cache_error_messages": 0,
+        "tool_errors": 3,
+        "mismatch_literal": 6,
+        "mismatch_missing": 2,
+        "executable_missing": 2,
+        "success_stdout_assertions": 29,
+        "distinct_successful_inputs": 33,
+        "error_cases": 3,
+        "successful_stderr": 2,
+        "verification_required": 1,
+        "report_chars": 4883,
+        "changed_files": 6
+      }
+    },
+    "guidance-c": {
+      "graded": 125,
+      "jobs_passed": 7,
+      "workload": {
+        "tokens": 15490,
+        "decode_seconds": 272.600589,
+        "decode_tps": 56.823061,
+        "input_tokens": 6761,
+        "prefill_seconds": 47.235947,
+        "input_tps": 143.132518,
+        "cached_tokens": 8192,
+        "prefix_restore_s": 0.076635,
+        "work_seconds": 331.66095,
+        "non_decode_or_prefill_s": 11.824415,
+        "tokens_per_work_second": 46.704323
+      },
+      "tools": {
+        "tool_calls": 57,
+        "successful_program_runs": 25,
+        "exact_stdout_specs": 36,
+        "failed_attempts": 17,
+        "output_mismatch": 14,
+        "xcrun_cache_error_messages": 0,
+        "tool_errors": 2,
+        "mismatch_literal": 5,
+        "mismatch_missing": 1,
+        "executable_missing": 1,
+        "success_stdout_assertions": 21,
+        "distinct_successful_inputs": 25,
+        "error_cases": 3,
+        "successful_stderr": 3,
+        "verification_required": 0,
+        "report_chars": 4865,
+        "changed_files": 8
+      }
+    },
+    "gcc-original": {
+      "graded": 125,
+      "jobs_passed": 7,
+      "workload": {
+        "tokens": 15820,
+        "decode_seconds": 284.103407,
+        "decode_tps": 55.68395,
+        "input_tokens": 5980,
+        "prefill_seconds": 50.650919,
+        "input_tps": 118.06301,
+        "cached_tokens": 7936,
+        "prefix_restore_s": 0.078738,
+        "work_seconds": 346.039273,
+        "non_decode_or_prefill_s": 11.284947,
+        "tokens_per_work_second": 45.717354
+      },
+      "tools": {
+        "tool_calls": 62,
+        "successful_program_runs": 31,
+        "exact_stdout_specs": 40,
+        "failed_attempts": 14,
+        "output_mismatch": 11,
+        "xcrun_cache_error_messages": 0,
+        "tool_errors": 3,
+        "mismatch_literal": 6,
+        "mismatch_missing": 2,
+        "executable_missing": 2,
+        "success_stdout_assertions": 26,
+        "distinct_successful_inputs": 31,
+        "error_cases": 3,
+        "successful_stderr": 3,
+        "verification_required": 0,
+        "report_chars": 4999,
+        "changed_files": 6
+      }
+    }
+  },
+  "value_cache_isolated": {
+    "source_sha256": "9343095a891a5a504188ec2f0a3331d10138385c298a8d3161da13283ce5d02b",
+    "binary_sha256": "f22eae4d54051e64e7798496fa0762781e95833d2b538c36742a0e55ea74d657",
+    "elements": 3981312,
+    "cases": {
+      "1-97": {
+        "default": {
+          "median_us": 17.49757,
+          "paired_ratio": 1.0
+        },
+        "align": {
+          "median_us": 19.101389,
+          "paired_ratio": 1.002683
+        },
+        "pack": {
+          "median_us": 17.263541,
+          "paired_ratio": 0.92525
+        },
+        "heads4": {
+          "median_us": 21.097917,
+          "paired_ratio": 1.182551
+        },
+        "pack4": {
+          "median_us": 19.129861,
+          "paired_ratio": 1.076157
+        },
+        "stripe": {
+          "median_us": 19.330208,
+          "paired_ratio": 0.99393
+        },
+        "packstripe": {
+          "median_us": 18.514584,
+          "paired_ratio": 0.969023
+        },
+        "pack1": {
+          "median_us": 18.256598,
+          "paired_ratio": 0.931796
+        }
+      },
+      "1-2007": {
+        "default": {
+          "median_us": 72.162847,
+          "paired_ratio": 1.0
+        },
+        "align": {
+          "median_us": 71.603125,
+          "paired_ratio": 1.002085
+        },
+        "pack": {
+          "median_us": 78.23125,
+          "paired_ratio": 1.091733
+        },
+        "heads4": {
+          "median_us": 77.012153,
+          "paired_ratio": 1.064767
+        },
+        "pack4": {
+          "median_us": 76.272917,
+          "paired_ratio": 1.05302
+        },
+        "stripe": {
+          "median_us": 76.240625,
+          "paired_ratio": 1.057731
+        },
+        "packstripe": {
+          "median_us": 78.120139,
+          "paired_ratio": 1.080234
+        },
+        "pack1": {
+          "median_us": 67.975347,
+          "paired_ratio": 0.940628
+        }
+      },
+      "1-2913": {
+        "default": {
+          "median_us": 94.386806,
+          "paired_ratio": 1.0
+        },
+        "align": {
+          "median_us": 94.951041,
+          "paired_ratio": 0.99657
+        },
+        "pack": {
+          "median_us": 89.802778,
+          "paired_ratio": 0.942893
+        },
+        "heads4": {
+          "median_us": 106.313542,
+          "paired_ratio": 1.131299
+        },
+        "pack4": {
+          "median_us": 102.396528,
+          "paired_ratio": 1.079869
+        },
+        "stripe": {
+          "median_us": 98.671527,
+          "paired_ratio": 1.055886
+        },
+        "packstripe": {
+          "median_us": 94.128125,
+          "paired_ratio": 0.995647
+        },
+        "pack1": {
+          "median_us": 78.040278,
+          "paired_ratio": 0.810838
+        }
+      },
+      "2-1022": {
+        "default": {
+          "median_us": 35.477082,
+          "paired_ratio": 1.0
+        },
+        "align": {
+          "median_us": 35.434028,
+          "paired_ratio": 1.002754
+        },
+        "pack": {
+          "median_us": 31.834028,
+          "paired_ratio": 0.905192
+        },
+        "heads4": {
+          "median_us": 35.935417,
+          "paired_ratio": 1.01196
+        },
+        "pack4": {
+          "median_us": 31.241667,
+          "paired_ratio": 0.879906
+        },
+        "stripe": {
+          "median_us": 37.220833,
+          "paired_ratio": 1.048341
+        },
+        "packstripe": {
+          "median_us": 33.938195,
+          "paired_ratio": 0.955777
+        },
+        "pack1": {
+          "median_us": 32.810417,
+          "paired_ratio": 0.921525
+        }
+      },
+      "2-2047": {
+        "default": {
+          "median_us": 86.193749,
+          "paired_ratio": 1.0
+        },
+        "align": {
+          "median_us": 94.821528,
+          "paired_ratio": 1.100855
+        },
+        "pack": {
+          "median_us": 80.86111,
+          "paired_ratio": 0.939369
+        },
+        "heads4": {
+          "median_us": 100.803472,
+          "paired_ratio": 1.168045
+        },
+        "pack4": {
+          "median_us": 97.219445,
+          "paired_ratio": 1.127912
+        },
+        "stripe": {
+          "median_us": 88.981251,
+          "paired_ratio": 1.031396
+        },
+        "packstripe": {
+          "median_us": 84.119444,
+          "paired_ratio": 0.975207
+        },
+        "pack1": {
+          "median_us": 74.194444,
+          "paired_ratio": 0.864152
+        }
+      },
+      "2-2050": {
+        "default": {
+          "median_us": 89.741667,
+          "paired_ratio": 1.0
+        },
+        "align": {
+          "median_us": 101.472917,
+          "paired_ratio": 1.12754
+        },
+        "pack": {
+          "median_us": 85.04861,
+          "paired_ratio": 0.946358
+        },
+        "heads4": {
+          "median_us": 118.885416,
+          "paired_ratio": 1.328286
+        },
+        "pack4": {
+          "median_us": 109.53125,
+          "paired_ratio": 1.2114
+        },
+        "stripe": {
+          "median_us": 93.838193,
+          "paired_ratio": 1.043243
+        },
+        "packstripe": {
+          "median_us": 88.510418,
+          "paired_ratio": 0.985479
+        },
+        "pack1": {
+          "median_us": 81.778472,
+          "paired_ratio": 0.913952
+        }
+      },
+      "2-3257": {
+        "default": {
+          "median_us": 89.15,
+          "paired_ratio": 1.0
+        },
+        "align": {
+          "median_us": 101.917361,
+          "paired_ratio": 1.149828
+        },
+        "pack": {
+          "median_us": 83.5875,
+          "paired_ratio": 0.929825
+        },
+        "heads4": {
+          "median_us": 120.596528,
+          "paired_ratio": 1.336299
+        },
+        "pack4": {
+          "median_us": 110.136807,
+          "paired_ratio": 1.251105
+        },
+        "stripe": {
+          "median_us": 92.9875,
+          "paired_ratio": 1.045437
+        },
+        "packstripe": {
+          "median_us": 87.215278,
+          "paired_ratio": 0.98212
+        },
+        "pack1": {
+          "median_us": 79.554861,
+          "paired_ratio": 0.891062
+        }
+      },
+      "2-16172": {
+        "default": {
+          "median_us": 90.75,
+          "paired_ratio": 1.0
+        },
+        "align": {
+          "median_us": 105.925694,
+          "paired_ratio": 1.167986
+        },
+        "pack": {
+          "median_us": 86.088889,
+          "paired_ratio": 0.948533
+        },
+        "heads4": {
+          "median_us": 122.022917,
+          "paired_ratio": 1.315226
+        },
+        "pack4": {
+          "median_us": 112.751389,
+          "paired_ratio": 1.247638
+        },
+        "stripe": {
+          "median_us": 94.759028,
+          "paired_ratio": 1.042844
+        },
+        "packstripe": {
+          "median_us": 89.940277,
+          "paired_ratio": 0.992551
+        },
+        "pack1": {
+          "median_us": 83.640279,
+          "paired_ratio": 0.919377
+        }
+      },
+      "3-3092": {
+        "default": {
+          "median_us": 91.905209,
+          "paired_ratio": 1.0
+        },
+        "align": {
+          "median_us": 103.665623,
+          "paired_ratio": 1.12395
+        },
+        "pack": {
+          "median_us": 84.281251,
+          "paired_ratio": 0.921413
+        },
+        "heads4": {
+          "median_us": 117.875,
+          "paired_ratio": 1.279945
+        },
+        "pack4": {
+          "median_us": 111.2375,
+          "paired_ratio": 1.208638
+        },
+        "stripe": {
+          "median_us": 94.836458,
+          "paired_ratio": 1.036871
+        },
+        "packstripe": {
+          "median_us": 86.943751,
+          "paired_ratio": 0.950709
+        },
+        "pack1": {
+          "median_us": 92.853126,
+          "paired_ratio": 1.011051
+        }
+      },
+      "4-5873": {
+        "default": {
+          "median_us": 106.916666,
+          "paired_ratio": 1.0
+        },
+        "align": {
+          "median_us": 107.702778,
+          "paired_ratio": 0.995508
+        },
+        "pack": {
+          "median_us": 89.40972,
+          "paired_ratio": 0.834378
+        },
+        "heads4": {
+          "median_us": 109.801389,
+          "paired_ratio": 1.02812
+        },
+        "pack4": {
+          "median_us": 104.183333,
+          "paired_ratio": 0.975286
+        },
+        "stripe": {
+          "median_us": 110.808333,
+          "paired_ratio": 1.038034
+        },
+        "packstripe": {
+          "median_us": 93.115278,
+          "paired_ratio": 0.872207
+        },
+        "pack1": {
+          "median_us": 139.952779,
+          "paired_ratio": 1.310681
+        }
+      },
+      "8-1714": {
+        "default": {
+          "median_us": 121.124999,
+          "paired_ratio": 1.0
+        },
+        "align": {
+          "median_us": 122.57738,
+          "paired_ratio": 1.006971
+        },
+        "pack": {
+          "median_us": 115.556551,
+          "paired_ratio": 0.951515
+        },
+        "heads4": {
+          "median_us": 137.898813,
+          "paired_ratio": 1.140103
+        },
+        "pack4": {
+          "median_us": 119.94345,
+          "paired_ratio": 0.984768
+        },
+        "stripe": {
+          "median_us": 144.377974,
+          "paired_ratio": 1.183646
+        },
+        "packstripe": {
+          "median_us": 149.116074,
+          "paired_ratio": 1.232708
+        }
+      },
+      "8-4123": {
+        "default": {
+          "median_us": 151.437499,
+          "paired_ratio": 1.0
+        },
+        "align": {
+          "median_us": 150.261904,
+          "paired_ratio": 0.990409
+        },
+        "pack": {
+          "median_us": 139.773815,
+          "paired_ratio": 0.923657
+        },
+        "heads4": {
+          "median_us": 163.452384,
+          "paired_ratio": 1.08225
+        },
+        "pack4": {
+          "median_us": 148.61607,
+          "paired_ratio": 0.980914
+        },
+        "stripe": {
+          "median_us": 199.520832,
+          "paired_ratio": 1.314229
+        },
+        "packstripe": {
+          "median_us": 197.607147,
+          "paired_ratio": 1.298868
+        }
+      },
+      "8-16271": {
+        "default": {
+          "median_us": 160.133928,
+          "paired_ratio": 1.0
+        },
+        "align": {
+          "median_us": 159.892856,
+          "paired_ratio": 0.997381
+        },
+        "pack": {
+          "median_us": 148.532738,
+          "paired_ratio": 0.927795
+        },
+        "heads4": {
+          "median_us": 161.874998,
+          "paired_ratio": 1.008117
+        },
+        "pack4": {
+          "median_us": 140.235123,
+          "paired_ratio": 0.876161
+        },
+        "stripe": {
+          "median_us": 203.294642,
+          "paired_ratio": 1.270468
+        },
+        "packstripe": {
+          "median_us": 194.431549,
+          "paired_ratio": 1.215076
+        }
+      },
+      "64-4181": {
+        "default": {
+          "median_us": 954.091671,
+          "paired_ratio": 1.0
+        },
+        "align": {
+          "median_us": 921.708334,
+          "paired_ratio": 0.967452
+        },
+        "pack": {
+          "median_us": 955.770834,
+          "paired_ratio": 1.002469
+        },
+        "heads4": {
+          "median_us": 1101.249998,
+          "paired_ratio": 1.154311
+        },
+        "pack4": {
+          "median_us": 977.587502,
+          "paired_ratio": 1.023936
+        },
+        "stripe": {
+          "median_us": 957.079174,
+          "paired_ratio": 1.002713
+        },
+        "packstripe": {
+          "median_us": 881.137507,
+          "paired_ratio": 0.92382
+        }
+      }
+    }
+  },
+  "method": {
+    "ref": "Unmodified reference within each paired test. Each TPS is tokens / summed time. Do not combine these diagnostics with actual project throughput.",
+    "compact": "Avoid transferring unused logits after verification.",
+    "margin_cost_extra_short": "Adjust stop thresholds, reuse a rejected candidate distribution for drafting only, or allow shorter suffixes.",
+    "rows8192_rows16384": "Expand the draft-only vocabulary prefix, keeping the original target.",
+    "halo64": "Add 64 candidates to the draft-only pool. Target sampling remains top 20 and p 0.95.",
+    "unseen-d": "Separate prompts not used for selection. Each method checked on the same confirmed continuations after generation.",
+    "layout-b": "Paired projection and value layouts, width two.",
+    "layout-e2_e8": "Combined expert selection and ordering at widths two and eight.",
+    "layout-g2_g8": "Full score checks for attention value layout changes at widths two and eight.",
+    "gpu_ratio": "Time of candidate divided by reference time. Below one is faster.",
+    "guidance": "1 cycle of five fresh projects and two series of five chat turns. A, B and C were rejected. gcc-original restores the original prompt and keeps the compiler cache fix."
+  },
+  "tool_feedback": {
+    "source": "Scripts/evaluate-projects.py",
+    "scope": "Same task and seed for each comparison. The CLI trials are diagnostic. Use the pair of signed desktop trials for elapsed time comparisons. Subsets differ by trial, so only compare the tasks they share.",
+    "checks": "The external grader executes 25 private cases per task. Self checks count requested stdout and stderr comparisons with available logs. Matched streams can include repeats. Final unresolved comparisons come from the app's own completion notices and are scoped to the current build. A rebuild resets tracked comparisons. These are not measures of functional accuracy.",
+    "composition": {
+      "executables": [
+        "c",
+        "go-timesheet",
+        "cpp-waitlist"
+      ],
+      "interpreted": [
+        "javascript",
+        "ruby-inventory",
+        "perl-free-time"
+      ],
+      "ruby_go": [
+        "go-timesheet",
+        "ruby-inventory"
+      ]
+    },
+    "trials": {
+      "app-nine": {
+        "by_task": {
+          "c": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 76.82582,
+            "action_seconds": 5.192274,
+            "hidden_passes": 25,
+            "source_sha256": "457fb904d47ff943cc9dc7d96b43c5069e3c9b9acb9c065e91f5cd9727f591f1",
+            "contains_hint": false,
+            "by_command": {
+              "build gcc": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 1.642069
+              },
+              "tool_error main": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.000849
+              },
+              "run_program ./main": {
+                "attempts": 10,
+                "success": 8,
+                "seconds": 3.548384
+              }
+            },
+            "confirmed": {
+              "tokens": 2846,
+              "seconds": 53.645135,
+              "tps": 53.052342
+            },
+            "self_checks": {
+              "checks": 10,
+              "differences": 2,
+              "matches": 8,
+              "complete": 1,
+              "comparison_notice": 0,
+              "unresolved_streams": 0
+            },
+            "activity": {
+              "tool_calls": 15,
+              "successful_program_runs": 8,
+              "failed_attempts": 3,
+              "output_mismatch": 2,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 8,
+              "success_stdout_assertions": 8,
+              "error_cases": 0,
+              "successful_stderr": 0
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 0
+          },
+          "javascript": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 78.729528,
+            "action_seconds": 4.719615,
+            "hidden_passes": 25,
+            "source_sha256": "ac726cbea212fc84c62d2a99492e08ad9afbd56f9d33f87ddd675888a0f797ce",
+            "contains_hint": false,
+            "by_command": {
+              "build node": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 0.380256
+              },
+              "run_program node": {
+                "attempts": 12,
+                "success": 8,
+                "seconds": 4.338052
+              },
+              "tool_error ": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.000635
+              }
+            },
+            "confirmed": {
+              "tokens": 3295,
+              "seconds": 55.722719,
+              "tps": 59.132075
+            },
+            "self_checks": {
+              "checks": 12,
+              "differences": 4,
+              "only_last_line_ending": 2,
+              "with_conditional_example": 0,
+              "matches": 8,
+              "complete": 1,
+              "comparison_notice": 0,
+              "unresolved_streams": 0
+            },
+            "activity": {
+              "tool_calls": 15,
+              "successful_program_runs": 8,
+              "failed_attempts": 5,
+              "output_mismatch": 4,
+              "executable_missing": 1,
+              "distinct_successful_inputs": 8,
+              "success_stdout_assertions": 8,
+              "error_cases": 0,
+              "successful_stderr": 0
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 0
+          },
+          "ruby-inventory": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 121.25443,
+            "action_seconds": 3.630194,
+            "hidden_passes": 25,
+            "source_sha256": "db92348dcc00194615ed77e7f430a268f22d399768f37ee07852c38d3f72e05e",
+            "contains_hint": false,
+            "by_command": {
+              "build ruby": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 0.31491
+              },
+              "run_program ruby": {
+                "attempts": 9,
+                "success": 5,
+                "seconds": 3.306932
+              },
+              "tool_error ": {
+                "attempts": 2,
+                "success": 0,
+                "seconds": 0.004329
+              }
+            },
+            "confirmed": {
+              "tokens": 4771,
+              "seconds": 95.475972,
+              "tps": 49.970688
+            },
+            "self_checks": {
+              "checks": 6,
+              "differences": 4,
+              "matches": 2,
+              "only_last_line_ending": 2,
+              "with_conditional_example": 0,
+              "complete": 1,
+              "comparison_notice": 1,
+              "unresolved_streams": 3
+            },
+            "activity": {
+              "tool_calls": 19,
+              "successful_program_runs": 5,
+              "failed_attempts": 6,
+              "output_mismatch": 4,
+              "executable_missing": 2,
+              "distinct_successful_inputs": 5,
+              "success_stdout_assertions": 2,
+              "error_cases": 1,
+              "successful_stderr": 0
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 0,
+            "completion_notices": [
+              "期待値と異なった出力が3件あります。これらはその後、同じ入力での一致を確認できていません。"
+            ]
+          },
+          "go-timesheet": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 317.480241,
+            "action_seconds": 48.040604,
+            "hidden_passes": 25,
+            "source_sha256": "35c9cda03c79927e0faed731c025601fe31c37a7c55fd7cb9c8dd581e2ebfde0",
+            "contains_hint": false,
+            "by_command": {
+              "build go": {
+                "attempts": 2,
+                "success": 2,
+                "seconds": 5.037023
+              },
+              "tool_error worklog": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.003111
+              },
+              "run_program go": {
+                "attempts": 19,
+                "success": 10,
+                "seconds": 42.329548
+              }
+            },
+            "confirmed": {
+              "tokens": 11534,
+              "seconds": 236.93595,
+              "tps": 48.679823
+            },
+            "self_checks": {
+              "checks": 10,
+              "differences": 9,
+              "matches": 1,
+              "only_last_line_ending": 5,
+              "with_conditional_example": 0,
+              "complete": 1,
+              "comparison_notice": 1,
+              "unresolved_streams": 4
+            },
+            "activity": {
+              "tool_calls": 29,
+              "successful_program_runs": 10,
+              "failed_attempts": 10,
+              "output_mismatch": 9,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 10,
+              "success_stdout_assertions": 1,
+              "error_cases": 7,
+              "successful_stderr": 0
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 0,
+            "completion_notices": [
+              "期待値と異なった出力が4件あります。これらはその後、同じ入力での一致を確認できていません。"
+            ]
+          },
+          "cpp-waitlist": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 113.214785,
+            "action_seconds": 5.398354,
+            "hidden_passes": 25,
+            "source_sha256": "cfc0311bc5db5d4df41ccb89a4c2a0cf2ca9fec60598d6b1aa83a4017251cd46",
+            "contains_hint": false,
+            "by_command": {
+              "build g++": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 2.261523
+              },
+              "tool_error waitlist": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.000863
+              },
+              "run_program ./waitlist": {
+                "attempts": 7,
+                "success": 7,
+                "seconds": 2.725122
+              }
+            },
+            "confirmed": {
+              "tokens": 4147,
+              "seconds": 82.643539,
+              "tps": 50.179361
+            },
+            "self_checks": {
+              "checks": 2,
+              "matches": 2,
+              "complete": 1,
+              "comparison_notice": 0,
+              "unresolved_streams": 0
+            },
+            "activity": {
+              "tool_calls": 14,
+              "successful_program_runs": 7,
+              "failed_attempts": 1,
+              "output_mismatch": 0,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 7,
+              "success_stdout_assertions": 2,
+              "error_cases": 1,
+              "successful_stderr": 0
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 0
+          },
+          "perl-free-time": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 136.184298,
+            "action_seconds": 6.20311,
+            "hidden_passes": 25,
+            "source_sha256": "dfddb8dce732f0b92c3b33adcc711ae8d334e2d2f044b849d9081cf0a5f66f4a",
+            "contains_hint": false,
+            "by_command": {
+              "build perl": {
+                "attempts": 2,
+                "success": 2,
+                "seconds": 0.637158
+              },
+              "run_program perl": {
+                "attempts": 16,
+                "success": 13,
+                "seconds": 5.560964
+              }
+            },
+            "confirmed": {
+              "tokens": 5962,
+              "seconds": 107.753874,
+              "tps": 55.329797
+            },
+            "self_checks": {
+              "checks": 16,
+              "differences": 2,
+              "only_last_line_ending": 1,
+              "with_conditional_example": 0,
+              "next_run_matched_same_input_args_exit_and_ending": 1,
+              "matches": 14,
+              "complete": 1,
+              "comparison_notice": 0,
+              "unresolved_streams": 0
+            },
+            "activity": {
+              "tool_calls": 22,
+              "successful_program_runs": 13,
+              "failed_attempts": 3,
+              "output_mismatch": 2,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 10,
+              "success_stdout_assertions": 10,
+              "error_cases": 3,
+              "successful_stderr": 3
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 0
+          }
+        },
+        "total": {
+          "cases": 6,
+          "external_total": 150,
+          "external_passed": 150,
+          "complete": 6,
+          "launch_to_completion_s": 843.689102,
+          "tokens": 32555,
+          "decode_seconds": 632.177189,
+          "tps": 51.496638,
+          "tool_seconds": 73.184151,
+          "checks": {
+            "checks": 56,
+            "differences": 21,
+            "matches": 35,
+            "complete": 6,
+            "comparison_notice": 2,
+            "unresolved_streams": 7,
+            "only_last_line_ending": 10,
+            "with_conditional_example": 0,
+            "next_run_matched_same_input_args_exit_and_ending": 1
+          },
+          "activity": {
+            "tool_calls": 114,
+            "successful_program_runs": 51,
+            "failed_attempts": 28,
+            "output_mismatch": 21,
+            "executable_missing": 3,
+            "distinct_successful_inputs": 48,
+            "success_stdout_assertions": 31,
+            "error_cases": 12,
+            "successful_stderr": 3
+          }
+        },
+        "executables": {
+          "cases": 3,
+          "external_total": 75,
+          "external_passed": 75,
+          "complete": 3,
+          "launch_to_completion_s": 507.520846,
+          "tokens": 18527,
+          "decode_seconds": 373.224624,
+          "tps": 49.640347,
+          "tool_seconds": 58.631232,
+          "checks": {
+            "checks": 22,
+            "differences": 11,
+            "matches": 11,
+            "complete": 3,
+            "comparison_notice": 1,
+            "unresolved_streams": 4,
+            "only_last_line_ending": 5,
+            "with_conditional_example": 0
+          },
+          "activity": {
+            "tool_calls": 58,
+            "successful_program_runs": 25,
+            "failed_attempts": 14,
+            "output_mismatch": 11,
+            "executable_missing": 0,
+            "distinct_successful_inputs": 25,
+            "success_stdout_assertions": 11,
+            "error_cases": 8,
+            "successful_stderr": 0
+          }
+        },
+        "interpreted": {
+          "cases": 3,
+          "external_total": 75,
+          "external_passed": 75,
+          "complete": 3,
+          "launch_to_completion_s": 336.168256,
+          "tokens": 14028,
+          "decode_seconds": 258.952565,
+          "tps": 54.172084,
+          "tool_seconds": 14.552919,
+          "checks": {
+            "checks": 34,
+            "differences": 10,
+            "only_last_line_ending": 5,
+            "with_conditional_example": 0,
+            "matches": 24,
+            "complete": 3,
+            "comparison_notice": 1,
+            "unresolved_streams": 3,
+            "next_run_matched_same_input_args_exit_and_ending": 1
+          },
+          "activity": {
+            "tool_calls": 56,
+            "successful_program_runs": 26,
+            "failed_attempts": 14,
+            "output_mismatch": 10,
+            "executable_missing": 3,
+            "distinct_successful_inputs": 23,
+            "success_stdout_assertions": 20,
+            "error_cases": 4,
+            "successful_stderr": 3
+          }
+        },
+        "engine_source_sha256": "224257517a398b46a157beb1c650b13a71aff1bd5694844044e211b0d97eeab9",
+        "executable_sha256": "b3a7ed3f3b447e77023b033e1761ac63c9521a114189cb94fb5511cec1c66d07",
+        "scope": "Initial signed app. Compiler cache and input-prefix changes already present.",
+        "ruby_go": {
+          "cases": 2,
+          "external_total": 50,
+          "external_passed": 50,
+          "complete": 2,
+          "launch_to_completion_s": 438.734671,
+          "tokens": 16305,
+          "decode_seconds": 332.411922,
+          "tps": 49.050587,
+          "tool_seconds": 51.670798,
+          "checks": {
+            "checks": 16,
+            "differences": 13,
+            "matches": 3,
+            "only_last_line_ending": 7,
+            "with_conditional_example": 0,
+            "complete": 2,
+            "comparison_notice": 2,
+            "unresolved_streams": 7
+          },
+          "activity": {
+            "tool_calls": 48,
+            "successful_program_runs": 15,
+            "failed_attempts": 16,
+            "output_mismatch": 13,
+            "executable_missing": 2,
+            "distinct_successful_inputs": 15,
+            "success_stdout_assertions": 3,
+            "error_cases": 8,
+            "successful_stderr": 0
+          }
+        }
+      },
+      "path-abc": {
+        "by_task": {
+          "c": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 100.948769,
+            "action_seconds": 5.07167,
+            "hidden_passes": 25,
+            "source_sha256": "f171404e791763f8b77d30b6edc03198eb2a27cd9ce73a4a0dadf18c94ee294f",
+            "contains_hint": true,
+            "by_command": {
+              "build gcc": {
+                "attempts": 2,
+                "success": 2,
+                "seconds": 2.716044
+              },
+              "tool_error main": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.000748
+              },
+              "run_program ./main": {
+                "attempts": 16,
+                "success": 14,
+                "seconds": 2.35232
+              }
+            },
+            "confirmed": {
+              "tokens": 4141,
+              "seconds": 75.771632,
+              "tps": 54.65106
+            },
+            "self_checks": {
+              "checks": 2,
+              "differences": 2,
+              "complete": 1,
+              "comparison_notice": 0,
+              "unresolved_streams": 0
+            },
+            "activity": {
+              "tool_calls": 22,
+              "successful_program_runs": 14,
+              "failed_attempts": 3,
+              "output_mismatch": 2,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 10,
+              "success_stdout_assertions": 0,
+              "error_cases": 0,
+              "successful_stderr": 0
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": false,
+            "local_runner_hints": 1
+          },
+          "go-timesheet": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 217.071544,
+            "action_seconds": 9.89393,
+            "hidden_passes": 25,
+            "source_sha256": "35c9cda03c79927e0faed731c025601fe31c37a7c55fd7cb9c8dd581e2ebfde0",
+            "contains_hint": true,
+            "by_command": {
+              "build go": {
+                "attempts": 3,
+                "success": 3,
+                "seconds": 6.825467
+              },
+              "tool_error worklog": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.002144
+              },
+              "run_program ./worklog": {
+                "attempts": 17,
+                "success": 13,
+                "seconds": 2.724387
+              },
+              "tool_error go": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.000254
+              },
+              "tool_error ./worklog": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.000663
+              }
+            },
+            "confirmed": {
+              "tokens": 9251,
+              "seconds": 172.028753,
+              "tps": 53.775894
+            },
+            "self_checks": {
+              "checks": 11,
+              "differences": 4,
+              "matches": 7,
+              "complete": 1,
+              "comparison_notice": 0,
+              "unresolved_streams": 0
+            },
+            "activity": {
+              "tool_calls": 29,
+              "successful_program_runs": 13,
+              "failed_attempts": 8,
+              "output_mismatch": 4,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 12,
+              "success_stdout_assertions": 7,
+              "error_cases": 6,
+              "successful_stderr": 0
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 1
+          },
+          "cpp-waitlist": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 111.065317,
+            "action_seconds": 2.844712,
+            "hidden_passes": 25,
+            "source_sha256": "cfc0311bc5db5d4df41ccb89a4c2a0cf2ca9fec60598d6b1aa83a4017251cd46",
+            "contains_hint": true,
+            "by_command": {
+              "build g++": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 1.714234
+              },
+              "tool_error waitlist": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.000722
+              },
+              "run_program ./waitlist": {
+                "attempts": 7,
+                "success": 7,
+                "seconds": 1.127756
+              }
+            },
+            "confirmed": {
+              "tokens": 4220,
+              "seconds": 83.323555,
+              "tps": 50.645943
+            },
+            "self_checks": {
+              "checks": 2,
+              "matches": 2,
+              "complete": 1,
+              "comparison_notice": 0,
+              "unresolved_streams": 0
+            },
+            "activity": {
+              "tool_calls": 13,
+              "successful_program_runs": 7,
+              "failed_attempts": 1,
+              "output_mismatch": 0,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 7,
+              "success_stdout_assertions": 1,
+              "error_cases": 1,
+              "successful_stderr": 1
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 1
+          }
+        },
+        "total": {
+          "cases": 3,
+          "external_total": 75,
+          "external_passed": 75,
+          "complete": 3,
+          "launch_to_completion_s": 429.08563,
+          "tokens": 17612,
+          "decode_seconds": 331.12394,
+          "tps": 53.188543,
+          "tool_seconds": 17.810312,
+          "checks": {
+            "checks": 15,
+            "differences": 6,
+            "complete": 3,
+            "comparison_notice": 0,
+            "unresolved_streams": 0,
+            "matches": 9
+          },
+          "activity": {
+            "tool_calls": 64,
+            "successful_program_runs": 34,
+            "failed_attempts": 12,
+            "output_mismatch": 6,
+            "executable_missing": 0,
+            "distinct_successful_inputs": 29,
+            "success_stdout_assertions": 8,
+            "error_cases": 7,
+            "successful_stderr": 1
+          }
+        },
+        "executables": {
+          "cases": 3,
+          "external_total": 75,
+          "external_passed": 75,
+          "complete": 3,
+          "launch_to_completion_s": 429.08563,
+          "tokens": 17612,
+          "decode_seconds": 331.12394,
+          "tps": 53.188543,
+          "tool_seconds": 17.810312,
+          "checks": {
+            "checks": 15,
+            "differences": 6,
+            "complete": 3,
+            "comparison_notice": 0,
+            "unresolved_streams": 0,
+            "matches": 9
+          },
+          "activity": {
+            "tool_calls": 64,
+            "successful_program_runs": 34,
+            "failed_attempts": 12,
+            "output_mismatch": 6,
+            "executable_missing": 0,
+            "distinct_successful_inputs": 29,
+            "success_stdout_assertions": 8,
+            "error_cases": 7,
+            "successful_stderr": 1
+          }
+        },
+        "engine_source_sha256": "650deab6c4971b5f579ffdd8676679532b4713158b388f350c670da91c621ad2",
+        "executable_sha256": "ccb4e188b88b5c994942e97209ee2ddbfa1e4945ee79d379635cb53bb0fbd5d9",
+        "scope": "CLI. Explain explicit relative path after a failed bare command only if the executable exists."
+      },
+      "strict-six": {
+        "by_task": {
+          "c": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 60.943834,
+            "action_seconds": 2.376987,
+            "hidden_passes": 25,
+            "source_sha256": "457fb904d47ff943cc9dc7d96b43c5069e3c9b9acb9c065e91f5cd9727f591f1",
+            "contains_hint": true,
+            "by_command": {
+              "build gcc": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 1.080584
+              },
+              "tool_error main": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.000806
+              },
+              "run_program ./main": {
+                "attempts": 9,
+                "success": 8,
+                "seconds": 1.295023
+              }
+            },
+            "confirmed": {
+              "tokens": 2370,
+              "seconds": 41.807383,
+              "tps": 56.688552
+            },
+            "self_checks": {
+              "checks": 9,
+              "differences": 1,
+              "matches": 8,
+              "complete": 1,
+              "comparison_notice": 0,
+              "unresolved_streams": 0
+            },
+            "activity": {
+              "tool_calls": 12,
+              "successful_program_runs": 8,
+              "failed_attempts": 2,
+              "output_mismatch": 1,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 8,
+              "success_stdout_assertions": 8,
+              "error_cases": 0,
+              "successful_stderr": 0
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 1
+          },
+          "javascript": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 98.907349,
+            "action_seconds": 2.164444,
+            "hidden_passes": 25,
+            "source_sha256": "ac726cbea212fc84c62d2a99492e08ad9afbd56f9d33f87ddd675888a0f797ce",
+            "contains_hint": false,
+            "by_command": {
+              "build node": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 0.511284
+              },
+              "run_program node": {
+                "attempts": 9,
+                "success": 6,
+                "seconds": 1.6496
+              },
+              "tool_error ": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.000549
+              }
+            },
+            "confirmed": {
+              "tokens": 4221,
+              "seconds": 78.994992,
+              "tps": 53.433767
+            },
+            "self_checks": {
+              "checks": 9,
+              "differences": 3,
+              "only_last_line_ending": 2,
+              "with_conditional_example": 2,
+              "next_run_matched_same_input_args_exit_and_ending": 1,
+              "matches": 6,
+              "complete": 1,
+              "comparison_notice": 0,
+              "unresolved_streams": 0
+            },
+            "activity": {
+              "tool_calls": 14,
+              "successful_program_runs": 6,
+              "failed_attempts": 4,
+              "output_mismatch": 3,
+              "executable_missing": 1,
+              "distinct_successful_inputs": 6,
+              "success_stdout_assertions": 6,
+              "error_cases": 0,
+              "successful_stderr": 0
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 0
+          },
+          "ruby-inventory": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 114.676217,
+            "action_seconds": 1.699379,
+            "hidden_passes": 25,
+            "source_sha256": "db92348dcc00194615ed77e7f430a268f22d399768f37ee07852c38d3f72e05e",
+            "contains_hint": false,
+            "by_command": {
+              "build ruby": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 0.342439
+              },
+              "run_program ruby": {
+                "attempts": 11,
+                "success": 5,
+                "seconds": 1.352318
+              },
+              "tool_error ": {
+                "attempts": 2,
+                "success": 0,
+                "seconds": 0.001166
+              }
+            },
+            "confirmed": {
+              "tokens": 4736,
+              "seconds": 88.643045,
+              "tps": 53.427768
+            },
+            "self_checks": {
+              "checks": 11,
+              "differences": 6,
+              "matches": 5,
+              "only_last_line_ending": 1,
+              "with_conditional_example": 1,
+              "complete": 1,
+              "comparison_notice": 1,
+              "unresolved_streams": 1
+            },
+            "activity": {
+              "tool_calls": 21,
+              "successful_program_runs": 5,
+              "failed_attempts": 8,
+              "output_mismatch": 6,
+              "executable_missing": 2,
+              "distinct_successful_inputs": 5,
+              "success_stdout_assertions": 4,
+              "error_cases": 1,
+              "successful_stderr": 1
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 0,
+            "completion_notices": [
+              "期待値と異なった出力が1件あります。これらはその後、同じ入力での一致を確認できていません。"
+            ]
+          },
+          "go-timesheet": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 238.75463,
+            "action_seconds": 4.805819,
+            "hidden_passes": 25,
+            "source_sha256": "35c9cda03c79927e0faed731c025601fe31c37a7c55fd7cb9c8dd581e2ebfde0",
+            "contains_hint": true,
+            "by_command": {
+              "build go": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 2.186749
+              },
+              "tool_error worklog": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.002322
+              },
+              "run_program ./worklog": {
+                "attempts": 15,
+                "success": 10,
+                "seconds": 2.262506
+              }
+            },
+            "confirmed": {
+              "tokens": 10620,
+              "seconds": 210.41924,
+              "tps": 50.47067
+            },
+            "self_checks": {
+              "checks": 10,
+              "differences": 5,
+              "matches": 5,
+              "complete": 1,
+              "comparison_notice": 1,
+              "unresolved_streams": 1
+            },
+            "activity": {
+              "tool_calls": 23,
+              "successful_program_runs": 10,
+              "failed_attempts": 6,
+              "output_mismatch": 5,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 10,
+              "success_stdout_assertions": 5,
+              "error_cases": 5,
+              "successful_stderr": 0
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 1,
+            "completion_notices": [
+              "期待値と異なった出力が1件あります。これらはその後、同じ入力での一致を確認できていません。"
+            ]
+          },
+          "cpp-waitlist": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 135.097263,
+            "action_seconds": 3.48907,
+            "hidden_passes": 25,
+            "source_sha256": "cfc0311bc5db5d4df41ccb89a4c2a0cf2ca9fec60598d6b1aa83a4017251cd46",
+            "contains_hint": true,
+            "by_command": {
+              "build g++": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 2.119788
+              },
+              "tool_error waitlist": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.000872
+              },
+              "run_program ./waitlist": {
+                "attempts": 9,
+                "success": 7,
+                "seconds": 1.36385
+              }
+            },
+            "confirmed": {
+              "tokens": 5345,
+              "seconds": 109.441473,
+              "tps": 48.838889
+            },
+            "self_checks": {
+              "checks": 2,
+              "differences": 2,
+              "complete": 1,
+              "comparison_notice": 1,
+              "unresolved_streams": 2
+            },
+            "activity": {
+              "tool_calls": 15,
+              "successful_program_runs": 7,
+              "failed_attempts": 3,
+              "output_mismatch": 2,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 7,
+              "success_stdout_assertions": 0,
+              "error_cases": 2,
+              "successful_stderr": 0
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 1,
+            "completion_notices": [
+              "期待値と異なった出力が2件あります。これらはその後、同じ入力での一致を確認できていません。"
+            ]
+          },
+          "perl-free-time": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 125.631998,
+            "action_seconds": 2.010859,
+            "hidden_passes": 25,
+            "source_sha256": "5da5373d99652aa36c90af6b44a0f7ccf2d59af8094937445033d540f484df43",
+            "contains_hint": false,
+            "by_command": {
+              "build perl": {
+                "attempts": 2,
+                "success": 2,
+                "seconds": 0.401357
+              },
+              "run_program perl": {
+                "attempts": 13,
+                "success": 10,
+                "seconds": 1.606584
+              }
+            },
+            "confirmed": {
+              "tokens": 5605,
+              "seconds": 96.165125,
+              "tps": 58.285163
+            },
+            "self_checks": {
+              "checks": 13,
+              "differences": 2,
+              "only_last_line_ending": 2,
+              "with_conditional_example": 2,
+              "next_run_matched_same_input_args_exit_and_ending": 1,
+              "matches": 11,
+              "complete": 1,
+              "comparison_notice": 0,
+              "unresolved_streams": 0
+            },
+            "activity": {
+              "tool_calls": 20,
+              "successful_program_runs": 10,
+              "failed_attempts": 3,
+              "output_mismatch": 2,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 8,
+              "success_stdout_assertions": 7,
+              "error_cases": 3,
+              "successful_stderr": 3
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": false,
+            "local_runner_hints": 0
+          }
+        },
+        "total": {
+          "cases": 6,
+          "external_total": 150,
+          "external_passed": 150,
+          "complete": 6,
+          "launch_to_completion_s": 774.011291,
+          "tokens": 32897,
+          "decode_seconds": 625.471258,
+          "tps": 52.595542,
+          "tool_seconds": 16.546558,
+          "checks": {
+            "checks": 54,
+            "differences": 19,
+            "matches": 35,
+            "complete": 6,
+            "comparison_notice": 3,
+            "unresolved_streams": 4,
+            "only_last_line_ending": 5,
+            "with_conditional_example": 5,
+            "next_run_matched_same_input_args_exit_and_ending": 2
+          },
+          "activity": {
+            "tool_calls": 105,
+            "successful_program_runs": 46,
+            "failed_attempts": 26,
+            "output_mismatch": 19,
+            "executable_missing": 3,
+            "distinct_successful_inputs": 44,
+            "success_stdout_assertions": 30,
+            "error_cases": 11,
+            "successful_stderr": 4
+          }
+        },
+        "executables": {
+          "cases": 3,
+          "external_total": 75,
+          "external_passed": 75,
+          "complete": 3,
+          "launch_to_completion_s": 434.795727,
+          "tokens": 18335,
+          "decode_seconds": 361.668096,
+          "tps": 50.695652,
+          "tool_seconds": 10.671876,
+          "checks": {
+            "checks": 21,
+            "differences": 8,
+            "matches": 13,
+            "complete": 3,
+            "comparison_notice": 2,
+            "unresolved_streams": 3
+          },
+          "activity": {
+            "tool_calls": 50,
+            "successful_program_runs": 25,
+            "failed_attempts": 11,
+            "output_mismatch": 8,
+            "executable_missing": 0,
+            "distinct_successful_inputs": 25,
+            "success_stdout_assertions": 13,
+            "error_cases": 7,
+            "successful_stderr": 0
+          }
+        },
+        "interpreted": {
+          "cases": 3,
+          "external_total": 75,
+          "external_passed": 75,
+          "complete": 3,
+          "launch_to_completion_s": 339.215564,
+          "tokens": 14562,
+          "decode_seconds": 263.803162,
+          "tps": 55.200248,
+          "tool_seconds": 5.874682,
+          "checks": {
+            "checks": 33,
+            "differences": 11,
+            "only_last_line_ending": 5,
+            "with_conditional_example": 5,
+            "next_run_matched_same_input_args_exit_and_ending": 2,
+            "matches": 22,
+            "complete": 3,
+            "comparison_notice": 1,
+            "unresolved_streams": 1
+          },
+          "activity": {
+            "tool_calls": 55,
+            "successful_program_runs": 21,
+            "failed_attempts": 15,
+            "output_mismatch": 11,
+            "executable_missing": 3,
+            "distinct_successful_inputs": 19,
+            "success_stdout_assertions": 17,
+            "error_cases": 4,
+            "successful_stderr": 4
+          }
+        },
+        "engine_source_sha256": "2a3de5c343569d6a344a9edd8e3ed591fc35d7ae2d030eaabd966b4229e36dc9",
+        "executable_sha256": "bf521d900594efdc61f35b1f676d616a26c34a0fb57d46231ba70893721009a7",
+        "scope": "CLI. Limit that advice to running the verified build, preserve the original test conditions, add an example for a missing final newline.",
+        "ruby_go": {
+          "cases": 2,
+          "external_total": 50,
+          "external_passed": 50,
+          "complete": 2,
+          "launch_to_completion_s": 353.430847,
+          "tokens": 15356,
+          "decode_seconds": 299.062285,
+          "tps": 51.347163,
+          "tool_seconds": 6.505198,
+          "checks": {
+            "checks": 21,
+            "differences": 11,
+            "matches": 10,
+            "complete": 2,
+            "comparison_notice": 2,
+            "unresolved_streams": 2,
+            "only_last_line_ending": 1,
+            "with_conditional_example": 1
+          },
+          "activity": {
+            "tool_calls": 44,
+            "successful_program_runs": 15,
+            "failed_attempts": 14,
+            "output_mismatch": 11,
+            "executable_missing": 2,
+            "distinct_successful_inputs": 15,
+            "success_stdout_assertions": 9,
+            "error_cases": 6,
+            "successful_stderr": 1
+          }
+        }
+      },
+      "multi-two": {
+        "by_task": {
+          "ruby-inventory": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 86.425616,
+            "action_seconds": 1.435064,
+            "hidden_passes": 25,
+            "source_sha256": "db92348dcc00194615ed77e7f430a268f22d399768f37ee07852c38d3f72e05e",
+            "contains_hint": false,
+            "by_command": {
+              "build ruby": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 0.322599
+              },
+              "run_program ruby": {
+                "attempts": 9,
+                "success": 6,
+                "seconds": 1.107404
+              },
+              "tool_error ": {
+                "attempts": 2,
+                "success": 0,
+                "seconds": 0.001117
+              }
+            },
+            "confirmed": {
+              "tokens": 3577,
+              "seconds": 64.065285,
+              "tps": 55.833671
+            },
+            "self_checks": {
+              "checks": 9,
+              "differences": 3,
+              "matches": 6,
+              "complete": 1,
+              "comparison_notice": 1,
+              "unresolved_streams": 2
+            },
+            "activity": {
+              "tool_calls": 19,
+              "successful_program_runs": 6,
+              "failed_attempts": 5,
+              "output_mismatch": 3,
+              "executable_missing": 2,
+              "distinct_successful_inputs": 6,
+              "success_stdout_assertions": 5,
+              "error_cases": 1,
+              "successful_stderr": 1
+            },
+            "multi_escape_examples": 1,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 0,
+            "completion_notices": [
+              "期待値と異なった出力が2件あります。これらはその後、同じ入力での一致を確認できていません。"
+            ]
+          },
+          "go-timesheet": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 202.231324,
+            "action_seconds": 5.284215,
+            "hidden_passes": 25,
+            "source_sha256": "35c9cda03c79927e0faed731c025601fe31c37a7c55fd7cb9c8dd581e2ebfde0",
+            "contains_hint": true,
+            "by_command": {
+              "build go": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 2.31188
+              },
+              "tool_error worklog": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.003633
+              },
+              "run_program ./worklog": {
+                "attempts": 18,
+                "success": 13,
+                "seconds": 2.631615
+              }
+            },
+            "confirmed": {
+              "tokens": 8851,
+              "seconds": 170.049117,
+              "tps": 52.049668
+            },
+            "self_checks": {
+              "checks": 18,
+              "differences": 5,
+              "matches": 13,
+              "complete": 1,
+              "comparison_notice": 1,
+              "unresolved_streams": 2
+            },
+            "activity": {
+              "tool_calls": 27,
+              "successful_program_runs": 13,
+              "failed_attempts": 6,
+              "output_mismatch": 5,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 13,
+              "success_stdout_assertions": 7,
+              "error_cases": 6,
+              "successful_stderr": 6
+            },
+            "multi_escape_examples": 1,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 1,
+            "completion_notices": [
+              "期待値と異なった出力が2件あります。これらはその後、同じ入力での一致を確認できていません。"
+            ]
+          }
+        },
+        "total": {
+          "cases": 2,
+          "external_total": 50,
+          "external_passed": 50,
+          "complete": 2,
+          "launch_to_completion_s": 288.65694,
+          "tokens": 12428,
+          "decode_seconds": 234.114402,
+          "tps": 53.085158,
+          "tool_seconds": 6.719279,
+          "checks": {
+            "checks": 27,
+            "differences": 8,
+            "matches": 19,
+            "complete": 2,
+            "comparison_notice": 2,
+            "unresolved_streams": 4
+          },
+          "activity": {
+            "tool_calls": 46,
+            "successful_program_runs": 19,
+            "failed_attempts": 11,
+            "output_mismatch": 8,
+            "executable_missing": 2,
+            "distinct_successful_inputs": 19,
+            "success_stdout_assertions": 12,
+            "error_cases": 7,
+            "successful_stderr": 7
+          }
+        },
+        "engine_source_sha256": "f3290df8f5a991ea0d1a43e91dd2d24ebde869838b0b9476d65ddcb8e6e4577b",
+        "executable_sha256": "47a0ce8d271fb94855280dbf0f4fd0590710e7edd38b8c1b8a9d8149cd0b6f32",
+        "scope": "CLI. Keep the runner advice. Remove examples which append a newline. Show quoting when literal backslash escapes alone explain the entire mismatch.",
+        "ruby_go": {
+          "cases": 2,
+          "external_total": 50,
+          "external_passed": 50,
+          "complete": 2,
+          "launch_to_completion_s": 288.65694,
+          "tokens": 12428,
+          "decode_seconds": 234.114402,
+          "tps": 53.085158,
+          "tool_seconds": 6.719279,
+          "checks": {
+            "checks": 27,
+            "differences": 8,
+            "matches": 19,
+            "complete": 2,
+            "comparison_notice": 2,
+            "unresolved_streams": 4
+          },
+          "activity": {
+            "tool_calls": 46,
+            "successful_program_runs": 19,
+            "failed_attempts": 11,
+            "output_mismatch": 8,
+            "executable_missing": 2,
+            "distinct_successful_inputs": 19,
+            "success_stdout_assertions": 12,
+            "error_cases": 7,
+            "successful_stderr": 7
+          }
+        }
+      },
+      "app-confirmed": {
+        "by_task": {
+          "c": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 63.879522,
+            "action_seconds": 4.82181,
+            "hidden_passes": 25,
+            "source_sha256": "457fb904d47ff943cc9dc7d96b43c5069e3c9b9acb9c065e91f5cd9727f591f1",
+            "contains_hint": true,
+            "by_command": {
+              "build gcc": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 1.216208
+              },
+              "tool_error main": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.000867
+              },
+              "run_program ./main": {
+                "attempts": 9,
+                "success": 8,
+                "seconds": 3.6041
+              }
+            },
+            "confirmed": {
+              "tokens": 2370,
+              "seconds": 42.180218,
+              "tps": 56.187477
+            },
+            "self_checks": {
+              "checks": 9,
+              "differences": 1,
+              "matches": 8,
+              "complete": 1,
+              "comparison_notice": 0,
+              "unresolved_streams": 0
+            },
+            "activity": {
+              "tool_calls": 12,
+              "successful_program_runs": 8,
+              "failed_attempts": 2,
+              "output_mismatch": 1,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 8,
+              "success_stdout_assertions": 8,
+              "error_cases": 0,
+              "successful_stderr": 0
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 1
+          },
+          "javascript": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 79.032924,
+            "action_seconds": 4.705125,
+            "hidden_passes": 25,
+            "source_sha256": "ac726cbea212fc84c62d2a99492e08ad9afbd56f9d33f87ddd675888a0f797ce",
+            "contains_hint": false,
+            "by_command": {
+              "build node": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 0.277424
+              },
+              "run_program node": {
+                "attempts": 12,
+                "success": 8,
+                "seconds": 4.426423
+              },
+              "tool_error ": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.000586
+              }
+            },
+            "confirmed": {
+              "tokens": 3295,
+              "seconds": 56.22452,
+              "tps": 58.604325
+            },
+            "self_checks": {
+              "checks": 12,
+              "differences": 4,
+              "only_last_line_ending": 2,
+              "with_conditional_example": 0,
+              "matches": 8,
+              "complete": 1,
+              "comparison_notice": 0,
+              "unresolved_streams": 0
+            },
+            "activity": {
+              "tool_calls": 15,
+              "successful_program_runs": 8,
+              "failed_attempts": 5,
+              "output_mismatch": 4,
+              "executable_missing": 1,
+              "distinct_successful_inputs": 8,
+              "success_stdout_assertions": 8,
+              "error_cases": 0,
+              "successful_stderr": 0
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 0
+          },
+          "ruby-inventory": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 90.047215,
+            "action_seconds": 3.45258,
+            "hidden_passes": 25,
+            "source_sha256": "db92348dcc00194615ed77e7f430a268f22d399768f37ee07852c38d3f72e05e",
+            "contains_hint": false,
+            "by_command": {
+              "build ruby": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 0.391383
+              },
+              "run_program ruby": {
+                "attempts": 9,
+                "success": 6,
+                "seconds": 3.056385
+              },
+              "tool_error ": {
+                "attempts": 2,
+                "success": 0,
+                "seconds": 0.001185
+              }
+            },
+            "confirmed": {
+              "tokens": 3577,
+              "seconds": 65.376255,
+              "tps": 54.714055
+            },
+            "self_checks": {
+              "checks": 9,
+              "differences": 3,
+              "matches": 6,
+              "complete": 1,
+              "comparison_notice": 1,
+              "unresolved_streams": 2
+            },
+            "activity": {
+              "tool_calls": 19,
+              "successful_program_runs": 6,
+              "failed_attempts": 5,
+              "output_mismatch": 3,
+              "executable_missing": 2,
+              "distinct_successful_inputs": 6,
+              "success_stdout_assertions": 5,
+              "error_cases": 1,
+              "successful_stderr": 1
+            },
+            "multi_escape_examples": 1,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 0,
+            "completion_notices": [
+              "期待値と異なった出力が2件あります。これらはその後、同じ入力での一致を確認できていません。"
+            ]
+          },
+          "go-timesheet": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 201.804061,
+            "action_seconds": 9.84792,
+            "hidden_passes": 25,
+            "source_sha256": "35c9cda03c79927e0faed731c025601fe31c37a7c55fd7cb9c8dd581e2ebfde0",
+            "contains_hint": true,
+            "by_command": {
+              "build go": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 2.571658
+              },
+              "tool_error worklog": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.003482
+              },
+              "run_program ./worklog": {
+                "attempts": 18,
+                "success": 13,
+                "seconds": 6.80283
+              }
+            },
+            "confirmed": {
+              "tokens": 8851,
+              "seconds": 165.419242,
+              "tps": 53.506472
+            },
+            "self_checks": {
+              "checks": 18,
+              "differences": 5,
+              "matches": 13,
+              "complete": 1,
+              "comparison_notice": 1,
+              "unresolved_streams": 2
+            },
+            "activity": {
+              "tool_calls": 27,
+              "successful_program_runs": 13,
+              "failed_attempts": 6,
+              "output_mismatch": 5,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 13,
+              "success_stdout_assertions": 7,
+              "error_cases": 6,
+              "successful_stderr": 6
+            },
+            "multi_escape_examples": 1,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 1,
+            "completion_notices": [
+              "期待値と異なった出力が2件あります。これらはその後、同じ入力での一致を確認できていません。"
+            ]
+          },
+          "cpp-waitlist": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 129.183006,
+            "action_seconds": 6.084894,
+            "hidden_passes": 25,
+            "source_sha256": "cfc0311bc5db5d4df41ccb89a4c2a0cf2ca9fec60598d6b1aa83a4017251cd46",
+            "contains_hint": true,
+            "by_command": {
+              "build g++": {
+                "attempts": 1,
+                "success": 1,
+                "seconds": 2.298256
+              },
+              "tool_error waitlist": {
+                "attempts": 1,
+                "success": 0,
+                "seconds": 0.00286
+              },
+              "run_program ./waitlist": {
+                "attempts": 9,
+                "success": 7,
+                "seconds": 3.781012
+              }
+            },
+            "confirmed": {
+              "tokens": 5008,
+              "seconds": 101.050558,
+              "tps": 49.55935
+            },
+            "self_checks": {
+              "checks": 3,
+              "differences": 2,
+              "matches": 1,
+              "complete": 1,
+              "comparison_notice": 1,
+              "unresolved_streams": 1
+            },
+            "activity": {
+              "tool_calls": 15,
+              "successful_program_runs": 7,
+              "failed_attempts": 3,
+              "output_mismatch": 2,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 7,
+              "success_stdout_assertions": 1,
+              "error_cases": 2,
+              "successful_stderr": 0
+            },
+            "multi_escape_examples": 1,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 1,
+            "completion_notices": [
+              "期待値と異なった出力が1件あります。これらはその後、同じ入力での一致を確認できていません。"
+            ]
+          },
+          "perl-free-time": {
+            "completed": true,
+            "exit_code": 0,
+            "sampler_seed": "207196387",
+            "reported": true,
+            "seconds_to_agent_completion": 129.954763,
+            "action_seconds": 5.984019,
+            "hidden_passes": 25,
+            "source_sha256": "dfddb8dce732f0b92c3b33adcc711ae8d334e2d2f044b849d9081cf0a5f66f4a",
+            "contains_hint": false,
+            "by_command": {
+              "build perl": {
+                "attempts": 2,
+                "success": 2,
+                "seconds": 0.692001
+              },
+              "run_program perl": {
+                "attempts": 16,
+                "success": 13,
+                "seconds": 5.286865
+              }
+            },
+            "confirmed": {
+              "tokens": 5962,
+              "seconds": 102.175763,
+              "tps": 58.350433
+            },
+            "self_checks": {
+              "checks": 16,
+              "differences": 2,
+              "only_last_line_ending": 1,
+              "with_conditional_example": 0,
+              "next_run_matched_same_input_args_exit_and_ending": 1,
+              "matches": 14,
+              "complete": 1,
+              "comparison_notice": 0,
+              "unresolved_streams": 0
+            },
+            "activity": {
+              "tool_calls": 22,
+              "successful_program_runs": 13,
+              "failed_attempts": 3,
+              "output_mismatch": 2,
+              "executable_missing": 0,
+              "distinct_successful_inputs": 10,
+              "success_stdout_assertions": 10,
+              "error_cases": 3,
+              "successful_stderr": 3
+            },
+            "multi_escape_examples": 0,
+            "same_final_source_as_app_nine": true,
+            "local_runner_hints": 0
+          }
+        },
+        "total": {
+          "cases": 6,
+          "external_total": 150,
+          "external_passed": 150,
+          "complete": 6,
+          "launch_to_completion_s": 693.901491,
+          "tokens": 29063,
+          "decode_seconds": 532.426556,
+          "tps": 54.585932,
+          "tool_seconds": 34.896348,
+          "checks": {
+            "checks": 67,
+            "differences": 17,
+            "matches": 50,
+            "complete": 6,
+            "comparison_notice": 3,
+            "unresolved_streams": 5,
+            "only_last_line_ending": 3,
+            "with_conditional_example": 0,
+            "next_run_matched_same_input_args_exit_and_ending": 1
+          },
+          "activity": {
+            "tool_calls": 110,
+            "successful_program_runs": 55,
+            "failed_attempts": 24,
+            "output_mismatch": 17,
+            "executable_missing": 3,
+            "distinct_successful_inputs": 52,
+            "success_stdout_assertions": 39,
+            "error_cases": 12,
+            "successful_stderr": 10
+          }
+        },
+        "executables": {
+          "cases": 3,
+          "external_total": 75,
+          "external_passed": 75,
+          "complete": 3,
+          "launch_to_completion_s": 394.866589,
+          "tokens": 16229,
+          "decode_seconds": 308.650018,
+          "tps": 52.58059,
+          "tool_seconds": 20.754624,
+          "checks": {
+            "checks": 30,
+            "differences": 8,
+            "matches": 22,
+            "complete": 3,
+            "comparison_notice": 2,
+            "unresolved_streams": 3
+          },
+          "activity": {
+            "tool_calls": 54,
+            "successful_program_runs": 28,
+            "failed_attempts": 11,
+            "output_mismatch": 8,
+            "executable_missing": 0,
+            "distinct_successful_inputs": 28,
+            "success_stdout_assertions": 16,
+            "error_cases": 8,
+            "successful_stderr": 6
+          }
+        },
+        "interpreted": {
+          "cases": 3,
+          "external_total": 75,
+          "external_passed": 75,
+          "complete": 3,
+          "launch_to_completion_s": 299.034902,
+          "tokens": 12834,
+          "decode_seconds": 223.776538,
+          "tps": 57.351857,
+          "tool_seconds": 14.141724,
+          "checks": {
+            "checks": 37,
+            "differences": 9,
+            "only_last_line_ending": 3,
+            "with_conditional_example": 0,
+            "matches": 28,
+            "complete": 3,
+            "comparison_notice": 1,
+            "unresolved_streams": 2,
+            "next_run_matched_same_input_args_exit_and_ending": 1
+          },
+          "activity": {
+            "tool_calls": 56,
+            "successful_program_runs": 27,
+            "failed_attempts": 13,
+            "output_mismatch": 9,
+            "executable_missing": 3,
+            "distinct_successful_inputs": 24,
+            "success_stdout_assertions": 23,
+            "error_cases": 4,
+            "successful_stderr": 4
+          }
+        },
+        "engine_source_sha256": "f3290df8f5a991ea0d1a43e91dd2d24ebde869838b0b9476d65ddcb8e6e4577b",
+        "executable_sha256": "4ff80f40391f9743cc9e350e06863b03593f38dbaf49c4eabf1cac4a46c58af7",
+        "scope": "Signed product. Same engine source as multi-two.",
+        "ruby_go": {
+          "cases": 2,
+          "external_total": 50,
+          "external_passed": 50,
+          "complete": 2,
+          "launch_to_completion_s": 291.851276,
+          "tokens": 12428,
+          "decode_seconds": 230.795497,
+          "tps": 53.848538,
+          "tool_seconds": 13.3005,
+          "checks": {
+            "checks": 27,
+            "differences": 8,
+            "matches": 19,
+            "complete": 2,
+            "comparison_notice": 2,
+            "unresolved_streams": 4
+          },
+          "activity": {
+            "tool_calls": 46,
+            "successful_program_runs": 19,
+            "failed_attempts": 11,
+            "output_mismatch": 8,
+            "executable_missing": 2,
+            "distinct_successful_inputs": 19,
+            "success_stdout_assertions": 12,
+            "error_cases": 7,
+            "successful_stderr": 7
+          }
+        }
+      }
+    }
+  }
+}

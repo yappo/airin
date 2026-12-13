@@ -78,13 +78,26 @@ TIMESHEET_TASK = (
     "分類と合計分数をタブで区切って1行ずつ出力してください。合計が0の分類は出しません。"
     "入力は空でも構いません。標準ライブラリだけを使い、ビルドして何通りかの入力で動作を確認し、日本語で報告してください。"
 )
+WAITLIST_TASK = (
+    "空のフォルダに、イベント受付用のC++17のコマンドラインプログラムをwaitlist.cppとして新規実装してください。"
+    "標準入力の最初の行は定員（1以上の整数）、以降は1行ずつ JOIN ID、LEAVE ID、SHOW のいずれかです。"
+    "IDは英数字からなり、大文字と小文字や先頭の0を区別します。"
+    "先着順に定員までが参加者、以降はキャンセル待ちです。参加者の退会で空いた席は待ちの先頭に回します。"
+    "待ちの人も退会できます。登録中の再登録と未登録の退会は無視し、退会後の再登録は最後尾からです。"
+    "SHOWのたびにその時点の参加者をINに続けて1行、待ちの人をWAITに続けて1行、どちらも受付順に"
+    "半角空白区切りで出力してください。空の列はINまたはWAITだけの行です。それ以外の出力は不要です。"
+    "標準ライブラリだけで作り、実際にビルドして複数の入力で確認し、手順と結果を日本語で説明してください。"
+)
 PROJECTS = {**CLI_PROJECTS, "python-library": ("Python library", "intervals.py"),
+            "cpp-waitlist": ("C++17", "waitlist.cpp"),
             "ruby-inventory": ("Ruby", "inventory.rb"), "perl-free-time": ("Perl", "free.pl"),
             "go-timesheet": ("Go", "main.go")}
 
 
 def request_for(project):
     language, source = PROJECTS[project]
+    if project == "cpp-waitlist":
+        return WAITLIST_TASK
     if project == "go-timesheet":
         return TIMESHEET_TASK
     if project == "ruby-inventory":
@@ -141,6 +154,38 @@ def inventory_cases():
         lines = [f"{code}  {n}\n" + ("\n" if i % 3 == 1 else "") for i, (code, n) in enumerate(rows)]
         totals = [(code, sum(n for sku, n in rows if sku == code)) for code in sorted({k for k, _ in rows})]
         yield "".join(lines), "\n".join(f"{code} {n}" for code, n in totals if n)
+
+
+def waitlist_cases():
+    rng = random.Random(195713)
+    cases = [
+        (2, []),
+        (1, ["SHOW"]),
+        (1, ["JOIN 01", "JOIN 1", "JOIN 01", "SHOW", "LEAVE 01", "JOIN 01", "SHOW"]),
+        (2, ["JOIN a", "JOIN A", "JOIN B", "LEAVE B", "LEAVE x", "SHOW"]),
+        (2, ["JOIN B", "JOIN A", "JOIN C", "JOIN D", "LEAVE A", "SHOW", "LEAVE B", "SHOW"]),
+    ]
+    ids = ["00", "0", "1", "01", "bb", "BB", "X2", "X10", "Y"]
+    for _ in range(20):
+        commands = []
+        for _ in range(rng.randint(12, 100)):
+            op = rng.choice(["JOIN", "JOIN", "LEAVE", "SHOW"])
+            commands.append(op if op == "SHOW" else f"{op} {rng.choice(ids)}")
+        cases.append((rng.randint(1, 6), commands + ["SHOW"]))
+    for capacity, commands in cases:
+        # Rank each active ID by its first signup since its most recent withdrawal.
+        active, output = {}, []
+        for i, line in enumerate(commands):
+            if line == "SHOW":
+                order = sorted(active, key=active.get)
+                output.extend((" ".join(["IN", *order[:capacity]]), " ".join(["WAIT", *order[capacity:]])))
+            else:
+                op, person = line.split()
+                if op == "JOIN":
+                    active.setdefault(person, i)
+                else:
+                    active.pop(person, None)
+        yield "\n".join([str(capacity), *commands]) + "\n", "\n".join(output)
 
 
 def timesheet_cases():
@@ -246,14 +291,18 @@ def grade(folder, project):
                            check=True, capture_output=True, timeout=120)
             argv = [exe]
             cases = timesheet_cases()
-        elif project in ("c", "swift"):
+        elif project in ("c", "swift", "cpp-waitlist"):
             exe = work / "program"
-            compiler = xcrun("--find", "clang" if project == "c" else "swiftc")
-            sdk_flag = "-isysroot" if project == "c" else "-sdk"
+            compiler = xcrun("--find", {"c": "clang", "cpp-waitlist": "clang++", "swift": "swiftc"}[project])
+            sdk_flag = "-sdk" if project == "swift" else "-isysroot"
+            flags = []
+            if project == "cpp-waitlist":
+                flags = ["-std=c++17"]
+                cases = waitlist_cases()
             policy = ('(version 1)(allow default)(deny network* file-write*)'
                       '(allow file-write* (subpath (param "DIR")) (literal "/dev/null"))')
             subprocess.run(["/usr/bin/sandbox-exec", "-D", "DIR=" + str(work), "-p", policy, compiler,
-                            sdk_flag, xcrun("--show-sdk-path"), str(src), "-o", str(exe)],
+                            sdk_flag, xcrun("--show-sdk-path"), *flags, str(src), "-o", str(exe)],
                            env=dict(os.environ, HOME=temp, TMPDIR=temp, CLANG_MODULE_CACHE_PATH=str(work / "modules")),
                            check=True, capture_output=True, timeout=80)
             argv = [exe]

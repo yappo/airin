@@ -7,6 +7,7 @@ private let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
 
 private struct Server {
     let process = Process()
+    private let exited = DispatchSemaphore(value: 0)
     let record = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let base: String
 
@@ -15,6 +16,9 @@ private struct Server {
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         process.arguments = ["-B", fixture, "--http", "--record", record.path]
         process.standardOutput = pipe
+        // Register before launch. Waiting on the calling thread's run loop
+        // after the short-lived child has exited can miss its notification.
+        process.terminationHandler = { [exited] _ in exited.signal() }
         try process.run()
         let data = pipe.fileHandleForReading.availableData
         guard let port = Int(String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) else {
@@ -26,7 +30,10 @@ private struct Server {
 
     func stop() {
         if process.isRunning { process.terminate() }
-        process.waitUntilExit()
+        if exited.wait(timeout: .now() + .seconds(5)) == .timedOut {
+            if process.isRunning { process.interrupt() }
+            Issue.record("Local HTTP fixture did not report termination within five seconds")
+        }
         try? FileManager.default.removeItem(at: record)
     }
 
