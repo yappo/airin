@@ -5,16 +5,22 @@ import Foundation
 public final class StopToken: @unchecked Sendable {
     private let lock = NSLock()
     private var stopped = false
-    private var instructions = [String]()
+    struct Instruction {
+        let text: String
+        let skills: [String]
+        let expectedRevisions: [String: String]
+    }
+    private var instructions = [Instruction]()
     public init() {}
     public func cancel() { lock.withLock { stopped = true } }
     public var isCancelled: Bool { lock.withLock { stopped } }
-    public func addInstruction(_ text: String) {
+    public func addInstruction(_ text: String, skills: [String] = [], expectedRevisions: [String: String] = [:]) {
         guard !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return }
-        lock.withLock { instructions.append(text) }
+        lock.withLock { instructions.append(Instruction(text: text, skills: skills, expectedRevisions: expectedRevisions)) }
     }
     var hasInstructions: Bool { lock.withLock { !instructions.isEmpty } }
-    func takeInstructions() -> [String] {
+    func takeInstructions() -> [String] { takeUpdates().map(\.text) }
+    func takeUpdates() -> [Instruction] {
         lock.withLock { let pending = instructions; instructions.removeAll(); return pending }
     }
     func check() throws { if isCancelled { throw CancellationError() } }
@@ -171,12 +177,32 @@ struct VerificationChecks {
     }
 }
 
+/// A concurrently launched child may still hold a duplicate until exec.
+/// Closing only our handle would leave the session locked in that interval.
+final class WorkspaceSessionLock {
+    private let file: FileHandle
+
+    init(_ file: FileHandle) throws {
+        guard flock(file.fileDescriptor, LOCK_EX | LOCK_NB) == 0 else {
+            throw EngineError("Another agent is using this workspace")
+        }
+        self.file = file
+    }
+
+    deinit {
+        _ = flock(file.fileDescriptor, LOCK_UN)
+        try? file.close()
+    }
+}
+
 final class CodingWorkspace {
     let root: URL
     let state: URL
     let temp: URL
     let stop: StopToken
     let access: ToolAccess
+    let guidance: GuidanceSession?
+    private(set) var skillOutputs = [String: WorkspaceFiles]()
     let sources: WorkspaceFiles
     let journal: WorkspaceFiles
     var permission: String?
@@ -215,7 +241,7 @@ final class CodingWorkspace {
     private var verifiedBinary: Data?
     private var swiftToolchain: (compiler: URL, sdk: URL)?
     private var observed = [String: Data]()
-    private let lockFile: FileHandle
+    private let sessionLock: WorkspaceSessionLock
     let resuming: Bool
     private(set) var lastRunPassed = false
     // A failed assertion blocks completion immediately. When retrying an
@@ -228,20 +254,18 @@ final class CodingWorkspace {
         lastRunPassed = false
     }
 
-    init(root: URL, stop: StopToken, resume: Bool = false, access: ToolAccess = ToolAccess()) throws {
-        guard root.isFileURL, let resolved = realpath(root.path, nil) else {
-            throw EngineError("Select an existing workspace directory")
-        }
-        defer { free(resolved) }
-        let directory = URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
-        let home = manager.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path
-        guard directory.path != "/", home != directory.path, !home.hasPrefix(directory.path + "/"),
-              !WorkspacePaths.components(directory.path).contains(where: { WorkspacePaths.privateDirectories.contains($0.lowercased()) })
-        else { throw EngineError("Select a project directory outside private or session data") }
+    init(root: URL, stop: StopToken, resume: Bool = false, access: ToolAccess = ToolAccess(),
+         guidance: GuidanceSession? = nil) throws {
+        let directory = try WorkspacePaths.projectDirectory(root)
         self.root = directory
         self.stop = stop
         self.access = access
-        sources = try WorkspaceFiles(directory)
+        self.guidance = guidance
+        if let guidance, guidance.resolver.directory.path != directory.path {
+            throw EngineError("Workspace changed during guidance discovery")
+        }
+        sources = try guidance?.resolver.root ?? WorkspaceFiles(directory)
+        try sources.checkIdentity()
         let transient = access.mode.isTemporary
         guard !transient || !resume else { throw EngineError("Temporary sessions cannot resume saved work") }
         resuming = resume
@@ -268,8 +292,7 @@ final class CodingWorkspace {
                 try existing.close()
             }
         }
-        lockFile = try journal.file("session.lock", flags: O_RDWR | O_CREAT).0
-        guard flock(lockFile.fileDescriptor, LOCK_EX | LOCK_NB) == 0 else { throw EngineError("Another agent is using this workspace") }
+        sessionLock = try WorkspaceSessionLock(journal.file("session.lock", flags: O_RDWR | O_CREAT).0)
         // Avoid staging journals, backups, logs and executable images with a
         // normal "git add ." in a project that has no ignore rules of its own.
         if !transient, try !journal.exists(".gitignore") {
@@ -277,7 +300,7 @@ final class CodingWorkspace {
         }
         opened = true
     }
-    deinit { try? lockFile.close(); try? manager.removeItem(at: temp) }
+    deinit { try? manager.removeItem(at: temp) }
 
     func sessionRequest(_ request: String) throws -> String {
         if !resuming {
@@ -316,9 +339,11 @@ final class CodingWorkspace {
         return try String(decoding: journal.read(name, limit: 4 << 20), as: UTF8.self)
     }
 
-    func recoveryRequest() throws -> String {
+    func recoveryRequest(adding corrections: [String] = []) throws -> String {
         let original = try journal.text("request.txt")
-        let instructions = try journal.exists("instructions.txt") ? try journal.text("instructions.txt") : ""
+        let previous = try journal.exists("instructions.txt") ? try journal.text("instructions.txt") : ""
+        let instructions = previous + corrections.map { "\n" + $0 }.joined()
+        guard instructions.utf8.count <= 1 << 20 else { throw EngineError("Too many instructions") }
         let history = try journal.exists("events.jsonl")
             ? String(decoding: journal.read("events.jsonl", limit: 16 << 20, tail: true), as: UTF8.self) : ""
         var recent = [String]()
@@ -330,7 +355,9 @@ final class CodingWorkspace {
         for line in history.split(separator:"\n") {
             guard let event = try? JSONDecoder().decode(AgentEvent.self,from:Data(line.utf8)) else { continue }
             if let logs = event.logs { rememberLogs(logs, operation: event.operation) }
-            recent.append(event.operation + " " + String(event.message.suffix(900)))
+            if !["guidance", "guidance_notice", "guidance_retry", "load_skill", "instruction"].contains(event.operation) {
+                recent.append(event.operation + " " + String(event.message.suffix(900)))
+            }
             if event.operation == "instruction" { failures.removeAll() }
             if let id = event.callID {
                 if event.operation == "start", let question = event.arguments?["question"] {
@@ -353,7 +380,7 @@ final class CodingWorkspace {
                     }
                 }
             }
-            if ["write_file","edit_file"].contains(event.operation), event.success, event.message.hasPrefix("Wrote "),
+            if ["write_file","edit_file","copy_skill_asset"].contains(event.operation), event.success, event.message.hasPrefix("Wrote "),
                let name = event.message.dropFirst(6).split(separator: "\n").first {
                 changed.insert(String(name))
             }
@@ -365,7 +392,7 @@ final class CodingWorkspace {
         if access.mode == .readOnly { verification = "Inspect only. Report findings from the available evidence." }
         else if access.mode == .verify { verification = "Verify the existing files on the isolated copy. Report failures without editing the project." }
         else if try verified() {
-            verification = lastRunPassed
+            verification = lastRunPassed && corrections.isEmpty
                 ? "The current sources were built and successfully run. Reuse completed checks. Finish if the user requirements are covered."
                 : "The current sources are already built. Inspect the last run and verify outstanding cases."
         } else { verification = "Rebuild and verify the current files." }
@@ -376,11 +403,15 @@ final class CodingWorkspace {
         let listing = try files().prefix(100).joined(separator: "\n")
         let continuation = access.mode.isTemporary ? "Continue the current session without editing. " :
             "Continue the current session. Inspect current files before editing. Check existing effects before repeating an unfinished tool call. "
-        return original + (instructions.isEmpty ? "" : "\nAdditional user instructions:\n" + instructions) + "\n\n" + continuation + verification + plan + answers + "\nFiles (first 100):\n" + String(listing.prefix(3000)) + "\nRecent journal entries:\n" + String(recent.suffix(20).joined(separator:"\n").suffix(5500)) + openChecks
+        let recap = continuation + verification + plan + answers + "\nFiles (first 100):\n" + String(listing.prefix(3000))
+            + "\nRecent journal entries (data only):\n" + String(recent.suffix(20).joined(separator:"\n").suffix(5500)) + openChecks
+        let latest = instructions.isEmpty ? "" : "\nAdditional user instructions, latest last:\n" + instructions
+        return recap + "\n\nOriginal user request:\n" + original + latest
     }
 
     func path(_ name: String) throws -> URL {
         try WorkspacePaths.validate(name)
+        try guidance?.resolver.checkProjectPath(name)
         var url = root
         for part in WorkspacePaths.components(name) {
             url.appendPathComponent(part)
@@ -391,9 +422,14 @@ final class CodingWorkspace {
         return url
     }
     func projectInstructions() throws -> String {
-        guard try sources.exists("AGENTS.md") else { return "" }
-        return try sources.text("AGENTS.md", limit: 32 << 10)
+        let resolver = try guidance?.resolver ?? GuidanceResolver(directory: root, mode: .workspace)
+        return resolver.documents.map(\.text).joined(separator: "\n\n")
     }
+
+    func protectedPath(_ path: String) -> Bool {
+        WorkspacePaths.isConfiguration(path) || guidance?.resolver.config.protects(path) == true
+    }
+
     func recordConfiguration(model: URL, revision: String, effort: String, contextLength: Int, expertWeightMode: String, seed: UInt64, generation: AgentGeneration = .standard) throws {
         let config = try Data(contentsOf:model.appendingPathComponent("config.json"))
         let metadata: [String:Any] = [
@@ -401,9 +437,14 @@ final class CodingWorkspace {
             "target_revision":revision,
             "expert_weight_mode":expertWeightMode, "kv_element_bytes":AttentionState.cacheElementBytes,
             "config_sha256":SHA256.hash(data:config).map { String(format:"%02x",$0) }.joined(),
-            "system":AgentTools.system(for: access), "project_instructions":try projectInstructions(),
+            "system":AgentTools.system(for: access),
+            "guidance_mode":guidance?.resolver.mode.rawValue ?? "workspace",
+            "guidance_run": guidance?.runID ?? "",
+            "guidance_sources": guidance?.documents.map {
+                ["id": $0.source.id, "sha256": $0.source.revision, "bytes": $0.source.bytes] as [String: Any]
+            } ?? [],
             "tool_mode":access.mode.rawValue,
-            "tool_schemas":try AgentTools.definitions(for: access).map { try JSONSerialization.jsonObject(with:Data($0.schema.utf8)) },
+            "tool_schemas":try AgentTools.definitions(for: access, skills: guidance?.hasSkills == true).map { try JSONSerialization.jsonObject(with:Data($0.schema.utf8)) },
             "effort":effort, "temperature":1, "top_k":20, "top_p":0.95, "context_tokens":contextLength,
             "sampler_seed":String(seed), "generation_mode":generation.rawValue,
             "sampler":generation == .verified ? "philox-gumbel-v1" : "rank-cdf-v1"
@@ -429,14 +470,15 @@ final class CodingWorkspace {
             // FileManager does not descend through symlinks. Calling
             // skipDescendants() on a leaf can skip the next directory instead.
             if props.isSymbolicLink == true { continue }
-            if WorkspacePaths.excluded(url.lastPathComponent) || !WorkspacePaths.valid(url.lastPathComponent) {
+            let normalized = url.path
+            guard normalized.utf8.starts(with: prefix) else { throw EngineError("Unexpected enumerated path") }
+            let name = String(decoding: normalized.utf8.dropFirst(prefix.count), as: UTF8.self)
+            if WorkspacePaths.excluded(url.lastPathComponent) || !WorkspacePaths.valid(url.lastPathComponent)
+                || guidance?.resolver.managesSkillPath(name) == true {
                 if props.isDirectory == true { iterator.skipDescendants() }
                 continue
             }
             if props.isRegularFile == true && props.linkCount == 1 {
-                let normalized = url.path
-                guard normalized.utf8.starts(with: prefix) else { throw EngineError("Unexpected enumerated path") }
-                let name = String(decoding: normalized.utf8.dropFirst(prefix.count), as: UTF8.self)
                 try WorkspacePaths.validate(name)
                 result.append(name)
                 guard result.count <= 100_000 else { throw EngineError("Select a smaller project directory") }
@@ -450,6 +492,7 @@ final class CodingWorkspace {
     func read(_ name: String, observe: Bool = true) throws -> String {
         try stop.check()
         try WorkspacePaths.validate(name)
+        try guidance?.resolver.checkProjectPath(name)
         let text: String
         do { text = try sources.text(name) }
         catch {
@@ -491,6 +534,7 @@ final class CodingWorkspace {
     @discardableResult
     func write(_ name: String, content: String) throws -> String {
         try WorkspacePaths.validate(name)
+        try guidance?.resolver.checkProjectPath(name)
         let old = try sources.exists(name) ? try observedText(name) : nil
         guard old != nil || observed[name] == nil else {
             throw EngineError("The file disappeared after it was read. Check the workspace before recreating it.")
@@ -515,7 +559,7 @@ final class CodingWorkspace {
         let patch = Self.diff(name: name, old: old, new: new)
         guard !patch.isEmpty else { throw EngineError("File already has this content. No change was made.") }
         let truncating = old?.isEmpty == false && new.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let protected = WorkspacePaths.isConfiguration(name) || (!ours && (truncating || (tool == "write_file" && partialReads.contains(name))))
+        let protected = protectedPath(name) || (!ours && (truncating || (tool == "write_file" && partialReads.contains(name))))
         try authorize(protected ? .protectedChange : (ours ? .create : .replace),
                       tool: tool, title: old == nil ? "ファイルを作成しますか？" : "ファイルを変更しますか？",
                       details: name + "\n\n" + patch)
@@ -530,7 +574,7 @@ final class CodingWorkspace {
         return artifact
     }
 
-    private func markChange(_ name: String, old: String?) {
+    func markChange(_ name: String, old: String?) {
         if original[name] == nil && !created.contains(name) {
             if let old { original[name] = old } else { created.insert(name) }
         }
@@ -539,7 +583,7 @@ final class CodingWorkspace {
         runDirectory = nil
     }
 
-    private func recordPatch(_ text: String) throws -> String {
+    func recordPatch(_ text: String) throws -> String {
         let file = UUID().uuidString + ".patch"
         try journal.write(file, data: Data(text.utf8))
         return file
@@ -549,6 +593,7 @@ final class CodingWorkspace {
         let text = try observedText(name)
         if let destination {
             try WorkspacePaths.validate(destination)
+            try guidance?.resolver.checkProjectPath(destination)
             guard try !sources.exists(destination) else { throw EngineError("Destination already exists") }
             let description = "rename from " + name + "\nrename to " + destination + "\n"
             try authorize(.move, tool: "move_file", title: "ファイルを移動しますか？",
@@ -584,8 +629,15 @@ final class CodingWorkspace {
         if let path {
             try WorkspacePaths.validate(path)
             guard paths.contains(path) else { throw EngineError("No edits to this path in this run") }
-            let current = try sources.exists(path) ? try read(path, observe: false) : nil
-            return Self.diff(name: path, old: original[path], new: current)
+            guard try sources.exists(path) else { return Self.diff(name: path, old: original[path], new: nil) }
+            if created.contains(path) {
+                let data = try sources.read(path, limit: 16 << 20)
+                guard data.count <= 1 << 20, !data.contains(0), let text = String(data: data, encoding: .utf8) else {
+                    return "Added \(path) (\(data.count) bytes, SHA-256 \(guidanceDigest(data)))"
+                }
+                return Self.diff(name: path, old: nil, new: text)
+            }
+            return try Self.diff(name: path, old: original[path], new: read(path, observe: false))
         }
         var summary = [String]()
         for name in paths.sorted() {
@@ -882,7 +934,7 @@ final class CodingWorkspace {
             guard !paths.isEmpty, paths.count <= 32 else { throw EngineError("Use mkdir [-p] DIRECTORY ...") }
             for path in paths { try WorkspacePaths.validate(path) }
             try authorizeCommand("run_command", name, arguments, input: "",
-                                 effect: paths.contains(where: WorkspacePaths.isConfiguration) ? .protectedChange : .create)
+                                 effect: paths.contains(where: protectedPath) ? .protectedChange : .create)
             for path in paths {
                 try stop.checkBeforeAction()
                 try sources.mkdir(path, parents: parents)
@@ -899,7 +951,7 @@ final class CodingWorkspace {
             let target = try WorkspacePaths.linkTarget(arguments[1], at: arguments[2]) { _ = try path($0) }
             let from = WorkspacePaths.components(arguments[2]).dropLast()
             try authorizeCommand("run_command", name, ["-s", target, arguments[2]], input: "",
-                                 effect: WorkspacePaths.isConfiguration(arguments[2]) ? .protectedChange : .create)
+                                 effect: protectedPath(arguments[2]) ? .protectedChange : .create)
             try sources.createLink(arguments[2], to: target)
             if !from.isEmpty { fixtureDirectories.insert(from.joined(separator: "/")) }
             fixtureLinks[arguments[2]] = target
@@ -948,7 +1000,7 @@ final class CodingWorkspace {
     }
 
     private func authorizeCommand(_ tool: String, _ command: String, _ arguments: [String],
-                                  input: String, effect: ToolEffect = .execute) throws {
+                                  input: String, effect: ToolEffect = .execute, origin: String = "") throws {
         let argv = [command] + arguments
         guard argv.count <= 2048, !argv.contains(where: { $0.utf8.contains(0) }),
               argv.reduce(0, { $0 + $1.utf8.count }) <= 128 << 10, input.utf8.count <= 1 << 20 else {
@@ -956,11 +1008,56 @@ final class CodingWorkspace {
         }
         let description = effect == .execute ? "隔離したコピーで実行しますか？" : "作業フォルダを変更しますか？"
         try authorize(effect, tool: tool, title: description,
-                      details: String(decoding: JSONEncoder().encode(argv), as: UTF8.self) +
+                      details: origin + String(decoding: JSONEncoder().encode(argv), as: UTF8.self) +
                       (input.isEmpty ? "" : "\n\n標準入力（\(input.utf8.count) バイト）\n" + input))
     }
 
-    private enum CommandKind { case build, project, program, utility }
+    func runSkill(_ script: SkillScript, from selected: GuidanceSession.Active,
+                  arguments: [String], input: String) throws -> (ProcessResult, String) {
+        let command = try ProjectCommand.installed(script.interpreter).path
+        let info = selected.entry.info
+        let limit = 16 << 20
+        var remaining = limit
+        var resources = [(String, Data)]()
+        var manifest = ""
+        for name in script.files {
+            let data = try selected.files.read(name, limit: remaining)
+            remaining -= data.count
+            resources.append((name, data))
+            manifest += name + " SHA-256 " + guidanceDigest(data) + "\n"
+        }
+        let folder = ".skill-" + UUID().uuidString + "/"
+        let argv = [folder + script.path] + arguments
+        try authorizeCommand("run_skill_script", command, argv, input: input, origin: info.source + "\n" + manifest)
+        // Confirm the reviewed bytes again and execute exactly that copy.
+        for (name, data) in resources {
+            guard try selected.files.read(name, limit: data.count) == data else {
+                throw EngineError("Skill file changed during approval")
+            }
+        }
+        // Keep a fresh output area. An existing workspace file must not be
+        // presented as something the skill has just produced.
+        let inputs = try sourceDigests(all: true).filter {
+            WorkspacePaths.components($0.key).first?.lowercased() != "outputs"
+        }
+        let directory = try snapshot(inputs, includeFixtures: false)
+        defer { try? manager.removeItem(at: directory) }
+        let files = try WorkspaceFiles(directory)
+        for (name, data) in resources { try files.write(folder + name, data: data) }
+        try files.mkdir("outputs", parents: false)
+        let result = try process(command, argv, input: input, kind: .skill, directory: directory)
+        if result.status == 0 {
+            if let prior = skillOutputs.removeValue(forKey: info.id) { try? manager.removeItem(at: prior.url) }
+            if try files.entryType("outputs") == S_IFDIR {
+                let output = temp.appendingPathComponent("outputs-" + UUID().uuidString)
+                try manager.moveItem(at: directory.appendingPathComponent("outputs"), to: output)
+                skillOutputs[info.id] = try WorkspaceFiles(output)
+            }
+        }
+        return (result, guidanceDigest(Data(manifest.utf8)))
+    }
+
+    private enum CommandKind { case build, project, program, utility, skill }
 
     private func process(_ command: String, _ args: [String], input: String, kind: CommandKind, directory: URL, repository: RepositoryQuery? = nil) throws -> ProcessResult {
         try stop.checkBeforeAction()
@@ -991,7 +1088,7 @@ final class CodingWorkspace {
         """
         var policy: String
         switch kind {
-        case .project, .build: policy = ProjectCommand.policy
+        case .project, .build, .skill: policy = ProjectCommand.policy
         case .program: policy = programPolicy + "\n(allow file-write* (subpath (param \"PROJECT\")))"
         case .utility: policy = programPolicy
         }
@@ -1034,7 +1131,7 @@ final class CodingWorkspace {
             p.environment?["GIT_WORK_TREE"] = directory.path
             p.environment?["GIT_DIR"] = directory.appendingPathComponent(".git").path
         }
-        if kind == .build || kind == .project {
+        if kind == .build || kind == .project || kind == .skill {
             p.environment?["PATH"] = ProjectCommand.searchPath.joined(separator:":")
             if let sdk = try? toolchain().sdk.path { p.environment?["SDKROOT"] = sdk }
             p.environment?["GOCACHE"] = processTemp.appendingPathComponent("go-cache").path
@@ -1081,14 +1178,14 @@ final class CodingWorkspace {
         func capture(_ handle: FileHandle, log: String) throws -> String {
             try handle.seek(toOffset:0)
             let data = try handle.read(upToCount:limit) ?? Data()
-            try journal.write(log, data: data)
+            if kind != .skill { try journal.write(log, data: data) }
             return String(decoding:data.count > 12000 ? Data(data.prefix(6000)) + Data("\n…\n".utf8) + Data(data.suffix(6000)) : data,as:UTF8.self)
         }
         let outName = id + ".stdout.log", errName = id + ".stderr.log"
         let out = try capture(stdout,log:outName), err = try capture(stderr,log:errName)
         try stop.checkBeforeAction()
         let output = [failure,out.isEmpty ? nil : out,err.isEmpty ? nil : "stderr:\n" + err].compactMap { $0 }.joined(separator:"\n")
-        return ProcessResult(status:failure == nil ? p.terminationStatus : -1,output:output,logs:["stdout":outName,"stderr":errName])
+        return ProcessResult(status:failure == nil ? p.terminationStatus : -1,output:output,logs:kind == .skill ? [:] : ["stdout":outName,"stderr":errName])
     }
 }
 

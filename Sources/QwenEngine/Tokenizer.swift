@@ -52,6 +52,10 @@ public final class QwenTokenizer {
         for match in regex.matches(in:text,range:NSRange(location:0,length:ns.length)) {
             let piece = Data(ns.substring(with:match.range).utf8)
             if let id = ranks[piece] { ids.append(id); continue }
+            if piece.count > 256 {
+                encodeLongPiece(piece, into: &ids)
+                continue
+            }
             var parts = piece.map { Data([$0]) }
             while parts.count > 1 {
                 var best = Int.max, bestIndex = 0
@@ -65,6 +69,62 @@ public final class QwenTokenizer {
             ids.append(contentsOf: parts.map { ranks[$0]! })
         }
         return ids
+    }
+
+    // Long unbroken words in AGENTS.md or a skill can be tens of thousands
+    // of bytes. Re-scanning every pair after every merge is quadratic. Keep
+    // the same lowest-rank, leftmost tie break with a heap of adjacent pairs.
+    private func encodeLongPiece(_ bytes: Data, into ids: inout [Int]) {
+        struct Pair: Comparable {
+            let rank, left, right, end: Int
+            static func < (a: Self, b: Self) -> Bool {
+                a.rank == b.rank ? a.left < b.left : a.rank < b.rank
+            }
+        }
+        let count = bytes.count
+        var previous = Array(-1..<(count - 1))
+        var next = Array(1...count)
+        var heap: [Pair] = []
+        heap.reserveCapacity(count)
+        func enqueue(_ i: Int) {
+            guard i >= 0, next[i] < count else { return }
+            let j = next[i], end = next[j]
+            guard let rank = ranks[bytes[i..<end]] else { return }
+            heap.append(Pair(rank: rank, left: i, right: j, end: end))
+            var child = heap.count - 1
+            while child > 0 {
+                let parent = (child - 1) / 2
+                guard heap[child] < heap[parent] else { break }
+                heap.swapAt(child, parent)
+                child = parent
+            }
+        }
+        for i in 0..<count { enqueue(i) }
+        while let pair = heap.first {
+            heap.swapAt(0, heap.count - 1)
+            heap.removeLast()
+            var parent = 0
+            while 2 * parent + 1 < heap.count {
+                var child = 2 * parent + 1
+                if child + 1 < heap.count && heap[child + 1] < heap[child] { child += 1 }
+                guard heap[child] < heap[parent] else { break }
+                heap.swapAt(parent, child)
+                parent = child
+            }
+            // A merge invalidates neighboring entries already in the queue.
+            let i = pair.left, j = pair.right
+            guard next[i] == j && next[j] == pair.end else { continue }
+            next[i] = pair.end
+            next[j] = -1
+            if pair.end < count { previous[pair.end] = i }
+            enqueue(previous[i])
+            enqueue(i)
+        }
+        var start = 0
+        while start < count {
+            ids.append(ranks[bytes[start..<next[start]]]!)
+            start = next[start]
+        }
     }
 
     func frame(role: String, content: String) throws -> [Int] {

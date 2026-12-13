@@ -144,3 +144,116 @@ private func waitForCompletion(_ session: Session) async throws {
     #expect(!session.canSend)
     #expect(session.project.activities.map(\.operation) == ["instruction", "complete"])
 }
+
+private func addTestSkill(to root: URL, name: String = "quality", text: String = "abc") throws {
+    let folder = root.appendingPathComponent(".agents/skills/" + name)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data("---\nname: \(name)\ndescription: 検査します\n---\n\(text)".utf8)
+        .write(to: folder.appendingPathComponent("SKILL.md"))
+}
+
+@Test @MainActor func guidanceDraftBelongsToItsFolderAndBypassesDiscussion() async throws {
+    let first = try testDirectory(), second = try testDirectory()
+    defer {
+        try? FileManager.default.removeItem(at: first)
+        try? FileManager.default.removeItem(at: second)
+    }
+    try addTestSkill(to: first)
+    try addTestSkill(to: second, text: "別の手順")
+    try Data("この指示を適用する".utf8).write(to: first.appendingPathComponent("AGENTS.md"))
+    let worker = TestWorker()
+    let session = sessionWithModel(worker: worker)
+    await session.openWorkspace(first)
+    #expect(session.guidanceMode == .workspace)
+    #expect(session.overview?.instructions.map(\.id) == ["./AGENTS.md"])
+    let skill = try #require(session.overview?.skills.first)
+    session.draft = "動作を確認"
+    session.selectSkill(skill)
+    session.selectSkill(skill)
+    #expect(session.selectedSkills == [skill])
+    session.newChat()
+    #expect(session.selectedSkills.isEmpty && session.overview == nil && session.guidanceMode == .off)
+    session.draft = "相談"
+    session.send()
+    try await waitForCompletion(session)
+    await session.openWorkspace(second)
+    #expect(session.selectedSkills.isEmpty)
+    await session.selectGuidance(.off)
+    #expect(session.overview?.skills.isEmpty == true)
+    await session.openWorkspace(first)
+    #expect(session.selectedSkills == [skill])
+    session.selectMode(.readOnly)
+    session.send()
+    try await waitForCompletion(session)
+    let jobs = await worker.jobs
+    #expect(jobs[0].guidance.skills.isEmpty && jobs[0].guidance.mode == .off)
+    #expect(jobs[1].request == "動作を確認")
+    #expect(jobs[1].guidance.skills == [skill.id])
+    #expect(jobs[1].guidance.expectedRevisions == [skill.id: skill.revision])
+    #expect(session.selectedSkills.isEmpty)
+    await session.openWorkspace(second)
+    #expect(session.guidanceMode == .off)
+}
+
+@Test @MainActor func pendingSkillChoicesSurviveStopAndDiscoveryChanges() async throws {
+    let dir = try testDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try addTestSkill(to: dir)
+    let worker = TestWorker()
+    await worker.pause()
+    let session = sessionWithModel(worker: worker)
+    await session.openWorkspace(dir)
+    let skill = try #require(session.overview?.skills.first)
+    session.draft = "最初の依頼"
+    session.send()
+    session.selectSkill(skill)
+    session.draft = "この方法で確認"
+    session.send()
+    #expect(session.selectedSkills.isEmpty)
+    session.stop()
+    try await waitForCompletion(session)
+    #expect(session.selectedSkills == [skill])
+    try addTestSkill(to: dir, text: "新しい指示")
+    await session.refreshGuidance()
+    let changed = try #require(session.overview?.skills.first)
+    #expect(changed.revision != skill.revision)
+    #expect(session.selectedSkills == [skill])
+    session.selectSkill(changed)
+    #expect(session.selectedSkills == [changed])
+    await session.selectGuidance(.off)
+    #expect(session.selectedSkills.isEmpty)
+}
+
+@Test @MainActor func launchSupportsSkillIDsAndRejectsIncompatibleOptions() async throws {
+    let dir = try testDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try addTestSkill(to: dir)
+    try addTestSkill(to: dir, name: "audit")
+    let worker = TestWorker()
+    let session = sessionWithModel(worker: worker)
+    await session.launch(["App", "--workspace", dir.path, "--permissions=verify", "--skill=workspace:quality",
+                          "--skill", "audit", "--guidance", "workspace", "--skill", "quality", "--request", "確認"], environment: [:])
+    try await waitForCompletion(session)
+    let jobs = await worker.jobs
+    #expect(jobs.count == 1)
+    #expect(jobs.first?.toolMode == .verify)
+    #expect(jobs.first?.guidance.skills == ["workspace:quality", "workspace:audit"])
+    for options in [["--skill", "quality", "--guidance", "off"], ["--guidance", "wrong"], ["--skill", "missing"],
+                    ["--skill", "quality", "--chat", "相談"], ["--guidance=off", "--guidance=workspace"]] {
+        let other = sessionWithModel(worker: worker)
+        await other.launch(["App", "--workspace", dir.path, "--request", "確認"] + options, environment: [:])
+        #expect(other.error != nil && !other.running)
+    }
+    let total = await worker.jobs.count
+    #expect(total == 1)
+}
+
+@Test func completionRecognizesOnlyTheLastSkillToken() {
+    #expect(SkillCompletion("手順を選ぶ $a-b")?.query == "a-b")
+    #expect(SkillCompletion("この内容で$")?.query == "")
+    #expect(SkillCompletion("最初の依頼\n/skills")?.token == "/skills")
+    for text in ["$HOME", "\\$check", "`$check", "abc$xyz", "$abc です", "place/skills",
+                 "```sh\necho $check", "shell `echo $check", "~~~\n/skills"] {
+        #expect(SkillCompletion(text) == nil)
+    }
+}

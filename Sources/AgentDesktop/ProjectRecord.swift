@@ -16,14 +16,14 @@ struct Activity: Identifiable, Sendable {
     }
 
     var path: String? {
-        if operation == "move_file", let name = start?.arguments?["destination"] ?? result?.arguments?["destination"] { return name }
+        if ["move_file", "copy_skill_asset"].contains(operation), let name = start?.arguments?["destination"] ?? result?.arguments?["destination"] { return name }
         if let path = start?.arguments?["path"] { return path }
         guard let text = result?.message, text.hasPrefix("Wrote ") else { return nil }
         return text.dropFirst(6).split(separator: "\n").first.map(String.init)
     }
 
     var patch: String? {
-        guard ["write_file", "edit_file", "move_file", "delete_file"].contains(operation), result?.success == true,
+        guard ["write_file", "edit_file", "move_file", "delete_file", "copy_skill_asset"].contains(operation), result?.success == true,
               let file = result?.artifact, file.hasSuffix(".patch") else { return nil }
         return file
     }
@@ -68,6 +68,13 @@ struct Activity: Identifiable, Sendable {
 
     var title: String {
         switch operation {
+        case "guidance": "作業指示"
+        case "guidance_notice": "指示とスキルの確認"
+        case "guidance_retry": "対象フォルダの指示を再確認"
+        case "load_skill": "スキルの選択"
+        case "read_skill_resource": "スキルの資料"
+        case "copy_skill_asset": "素材のコピー"
+        case "run_skill_script": "スキルのスクリプト"
         case "list_files": "ファイル一覧"
         case "read_file": "読み込み"
         case "create_fixture": "実行用のテストデータ作成"
@@ -95,6 +102,9 @@ struct Activity: Identifiable, Sendable {
     }
 
     var detail: String {
+        if ["guidance", "guidance_notice", "load_skill", "read_skill_resource", "run_skill_script"].contains(operation) {
+            return result?.message.components(separatedBy: "\n").first ?? start?.arguments?["skill"] ?? ""
+        }
         if operation == "move_file", let old = start?.arguments?["path"], let path { return old + " → " + path }
         if let question = start?.arguments?["question"] { return question }
         if let stream = start?.arguments?["stream"] { return stream }

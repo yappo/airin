@@ -5,34 +5,47 @@ import QwenEngine
 struct ToolOptions {
     let mode: ToolMode
     let effort: String
+    let guidance: GuidanceOptions
 
     init(_ arguments: [String], command: String, request: String = "") throws {
         guard !ToolMode.isOptionToken(request) else {
             throw EngineError("オプションの前に依頼文を指定してください。追加指示なしで再開する場合は空文字列を指定します。")
         }
         var remaining = arguments[...]
-        if let first = remaining.first, ["high", "off", "low", "xhigh"].contains(first) {
+        if !["instructions","skills"].contains(command), let first = remaining.first, ["high", "off", "low", "xhigh"].contains(first) {
             effort = first
             remaining = remaining.dropFirst()
         } else { effort = "high" }
-        if remaining.isEmpty {
-            mode = switch command {
-            case "inspect": .readOnly
-            case "verify": .verify
-            default: .standard
+        var permission: ToolMode?
+        var profile: GuidanceMode?
+        var skills: [String] = []
+        let listing = command == "instructions" || command == "skills"
+        while let option = remaining.popFirst() {
+            let fields = option.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            let key = String(fields[0])
+            let value = fields.count == 2 ? String(fields[1]) : remaining.popFirst()
+            guard let value, !value.isEmpty, !ToolMode.isOptionToken(value) else {
+                throw EngineError("オプション \(option) の値を指定してください。")
             }
-        } else {
-            let name: String?
-            if remaining.count == 1, let option = remaining.first, option.hasPrefix("--permissions=") {
-                name = String(option.dropFirst("--permissions=".count))
-            } else {
-                name = remaining.count == 2 && remaining.first == "--permissions" ? remaining.last : nil
+            switch key {
+            case "--permissions" where permission == nil && !listing:
+                guard let selected = ToolMode(rawValue: value) else {
+                    throw EngineError("--permissions には standard、confirm、workspace、read-only、verify のいずれかを指定してください。")
+                }
+                permission = selected
+            case "--guidance" where profile == nil:
+                guard let selected = GuidanceMode(rawValue: value) else {
+                    throw EngineError("--guidance には workspace、codex、off のいずれかを指定してください。")
+                }
+                profile = selected
+            case "--skill" where !listing:
+                skills.append(value)
+            default: throw EngineError("不明または重複したオプションです。\(option)")
             }
-            guard let name, let selected = ToolMode(rawValue: name) else {
-                throw EngineError("--permissions には standard、confirm、workspace、read-only、verify のいずれかを指定してください。")
-            }
-            mode = selected
         }
+        guard profile != .off || skills.isEmpty else { throw EngineError("--guidance off と --skill は同時に指定できません。") }
+        guidance = GuidanceOptions(mode: profile ?? .workspace, skills: skills)
+        mode = permission ?? (command == "inspect" ? .readOnly : command == "verify" ? .verify : .standard)
         if command == "inspect" && mode != .readOnly { throw EngineError("inspect は読み取り専用です。") }
         if command == "verify" && mode != .verify { throw EngineError("verify は検証専用です。") }
         if command == "resume" && mode.isTemporary { throw EngineError("保存済みの依頼を変えずに調査や検証をするには inspect または verify を使ってください。") }

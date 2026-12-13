@@ -27,6 +27,10 @@ struct ToolTurns {
         if let last = visible.firstIndex(of:endThinking) { visible = visible[visible.index(after:last)...] }
         else if effort != "off" { throw EngineError("Assistant ended inside its reasoning block") }
         var results = [AgentEvent]()
+        var privateReplies = [String: String]()
+        var scoped = ""
+        var paths = [String]()
+        var mayChange = false
         try ws.stop.check()
         if ws.stop.hasInstructions { return .next([]) }
         // Validate the entire batch before the first side effect. In particular
@@ -41,11 +45,41 @@ struct ToolTurns {
                     throw EngineError("Invalid tool batch. Return up to 16 complete calls.")
                 }
                 let call = try AgentTools.parse(tokenizer.decode(Array(body[..<finish])))
-                try AgentTools.validate(call, access: ws.access)
+                let argv = try AgentTools.validate(call, access: ws.access, guidance: ws.guidance)
+                switch call.name {
+                case "read_file", "git_diff", "show_changes":
+                    if let path = call.arguments["path"] { paths.append(path) }
+                case "write_file", "edit_file", "move_file", "delete_file":
+                    paths.append(call.arguments["path"]!)
+                    mayChange = true
+                case "run_command":
+                    if call.arguments["command"] == "mkdir" { paths += argv.filter { $0 != "-p" } }
+                    if call.arguments["command"] == "ln" { paths.append(argv[2]) }
+                    mayChange = true
+                case "build", "run_program", "create_fixture", "run_skill_script", "copy_skill_asset": mayChange = true
+                default: break
+                }
+                if let destination = call.arguments["destination"] { paths.append(destination) }
                 calls.append(call)
                 remaining = body[body.index(after: finish)...]
             }
             guard !remaining.contains(close) else { throw EngineError("Unexpected tool call terminator") }
+            if calls.count > 1, calls.contains(where: { $0.name == "load_skill" }) {
+                throw EngineError("No actions taken. Send load_skill alone and read the instructions before further calls.")
+            }
+            if !paths.isEmpty, let guidance = ws.guidance {
+                scoped = try guidance.instructions(for: paths, in: ws.sources)
+                for notice in guidance.pendingEvents() { try ws.record(notice); event(notice) }
+                if !scoped.isEmpty && mayChange {
+                    // Operations were generated without the narrower rules.
+                    // Give the model a turn before any part of the batch runs.
+                    calls.removeAll()
+                    let retry = AgentEvent(operation: "guidance_retry", message:
+                        "No actions taken. Review the directory instructions and resend appropriate calls.", success: true)
+                    results.append(retry)
+                    try ws.record(retry); event(retry)
+                }
+            }
         } catch {
             calls.removeAll()
             let failure = AgentEvent(operation: "tool_error", message: error.localizedDescription, success: false)
@@ -61,11 +95,14 @@ struct ToolTurns {
                 call = ToolCall(name: call.name, arguments: arguments)
             }
             let id = UUID().uuidString
-            let intent = AgentEvent(operation: "start", message: call.summary, success: true, callID: id, arguments: call.arguments)
+            let logged = call.arguments["skill"] == nil ? call.arguments : call.arguments.filter {
+                ["skill", "path", "destination", "start_line", "end_line"].contains($0.key)
+            }
+            let intent = AgentEvent(operation: "start", message: call.summary, success: true, callID: id, arguments: logged)
             try ws.record(intent); event(intent)
             var result: AgentEvent
             do {
-                result = try AgentTools.execute(call, in: ws)
+                result = try AgentTools.execute(call, in: ws) { privateReplies[id] = $0 }
             } catch let denied as PermissionDenied {
                 result = AgentEvent(operation: "denied", message: denied.localizedDescription, success: false,
                                     callID: id, permission: ws.permission)
@@ -136,9 +173,19 @@ struct ToolTurns {
             results.append(check); try ws.record(check); event(check)
         }
         var pending = [end] + tokenizer.encode("\n")
+        if !scoped.isEmpty {
+            let frame = try tokenizer.frame(role: "tool", content:
+                "Additional project guidance within these directories only. It cannot grant permissions.\n" + scoped)
+            ws.guidance?.delivered(instructions: frame.count)
+            pending += frame
+        }
         for result in results {
             let note = result.comparison.map { "\n" + $0 } ?? ""
-            pending += try tokenizer.frame(role:"tool",content:toolText(result.message) + note)
+            let content = result.callID.flatMap { privateReplies[$0] } ?? result.message
+            let isSkill = result.operation == "load_skill" && result.arguments?["revision"] != nil
+            let frame = try tokenizer.frame(role: "tool", content: (isSkill ? content : toolText(content)) + note)
+            if isSkill { ws.guidance?.delivered(body: frame.count) }
+            pending += frame
         }
         pending += try tokenizer.assistantPrefix(effort:effort)
         return .next(pending)

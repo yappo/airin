@@ -12,13 +12,13 @@ struct SamplingGenerator: RandomNumberGenerator {
 }
 
 extension QwenTokenizer {
-    func toolInstructions(effort: String, access: ToolAccess = ToolAccess()) throws -> [Int] {
+    func toolInstructions(effort: String, access: ToolAccess = ToolAccess(), skills: Bool = false) throws -> [Int] {
         guard ["off","low","high","xhigh"].contains(effort) else { throw EngineError("Invalid reasoning effort") }
         var input = try [special("<|im_start|>")] + encode("system\n")
         input += encode("Reasoning effort is set to \(effort).")
         input += encode("\n\n")
         input += encode("# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n")
-        for definition in AgentTools.definitions(for: access) {
+        for definition in AgentTools.definitions(for: access, skills: skills) {
             input += encode(definition.schema)
             input += encode("\n")
         }
@@ -124,14 +124,35 @@ public final class CodingAgent {
     }
 
     public func implement(_ request: String, workspace directory: URL, effort: String = "high",
-                          resume: Bool = false, seed: UInt64? = nil, generation: AgentGeneration? = nil, stop: StopToken = StopToken(), access: ToolAccess = ToolAccess(), event: (AgentEvent) -> Void = { _ in }) throws -> String {
+                          resume: Bool = false, seed: UInt64? = nil, generation: AgentGeneration? = nil, stop: StopToken = StopToken(),
+                          access: ToolAccess = ToolAccess(), guidance options: GuidanceOptions = GuidanceOptions(),
+                          event: (AgentEvent) -> Void = { _ in }) throws -> String {
         guard resume || !request.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw EngineError("Empty request") }
         let mode = try AgentGeneration.selected(generation,expertWeights:decoder.expertWeightMode)
         try decoder.beginAgentRequest()
         conversation = nil
         let initialSeed = try Self.samplingSeed(seed)
-        let ws = try CodingWorkspace(root:directory, stop:stop, resume:resume, access:access)
         var metrics = RunMetrics(contextTokens:decoder.contextLength)
+        let start = ProcessInfo.processInfo.systemUptime
+        let resolver = try GuidanceResolver(directory: directory, mode: options.mode)
+        let guidance = try GuidanceSession(resolver, request: request, options: options)
+        metrics.guidanceDiscoverySeconds = ProcessInfo.processInfo.systemUptime - start
+        try stop.check()
+        let fixed = try tokenizer.toolInstructions(effort: effort, access: access, skills: guidance.hasSkills)
+        func prompt(_ input: String) throws -> [Int] {
+            try guidance.prompt(input, tokenizer: tokenizer, effort: effort, fixed: fixed, context: decoder.contextLength)
+        }
+        // Invalid selections and oversized initial prompts must not strand a
+        // new project with a half-created session.
+        let first = resume ? nil : try prompt(request)
+        let ws = try CodingWorkspace(root: directory, stop: stop, resume: resume, access: access, guidance: guidance)
+        if resume { try guidance.restore(from: ws.journal) }
+        func publishGuidance() throws {
+            for update in guidance.pendingEvents() {
+                try ws.record(update)
+                event(update)
+            }
+        }
         let graph = decoder.graph
         if graph.measuresDecodeGPU { metrics.decodeMeasurements = [] }
         if mode == .verified { metrics.verification = VerificationMetrics() }
@@ -141,18 +162,28 @@ public final class CodingAgent {
         defer {
             metrics.sample(decoder)
             metrics.swapAfterBytes = systemSwapUsedBytes()
+            metrics.instructionTokens = guidance.instructionTokens
+            metrics.skillCatalogTokens = guidance.catalogTokens
+            metrics.skillBodyTokens = guidance.bodyTokens
             try? ws.journal.write("metrics-" + UUID().uuidString + ".json", data: JSONEncoder().encode(metrics))
         }
-        let fixed = try tokenizer.toolInstructions(effort:effort, access:access)
-        var pending = try tokenizer.agentPrompt(ws.sessionRequest(request), effort:effort,
-                                                projectInstructions:ws.projectInstructions(), instructions:fixed)
-        // sessionRequest has already saved this instruction and included it in the prompt.
-        // Record its position in the transcript just like an instruction sent mid-run.
-        if resume && !request.isEmpty {
-            let update = AgentEvent(operation:"instruction",message:request,success:true)
+        // Resolve and size a correction before acknowledging it. A rejected
+        // request must not be appended to every subsequent recovery prompt.
+        func saveInstruction(_ text: String) throws {
+            try ws.appendInstruction(text)
+            let update = AgentEvent(operation: "instruction", message: text, success: true)
             try ws.record(update)
             event(update)
         }
+        var pending: [Int]
+        if let first {
+            _ = try ws.sessionRequest(request)
+            pending = first
+        } else {
+            pending = try prompt(ws.recoveryRequest(adding: request.isEmpty ? [] : [request]))
+            if !request.isEmpty { try saveInstruction(request) }
+        }
+        try publishGuidance()
         var generator = SamplingGenerator(state:initialSeed)
         try ws.recordConfiguration(model:modelDirectory,revision:decoder.modelRevision,effort:effort,contextLength:decoder.contextLength,expertWeightMode:decoder.expertWeightMode,seed:generator.state,generation:mode)
         let end = try tokenizer.special("<|im_end|>"), stopText = try tokenizer.special("<|endoftext|>")
@@ -165,21 +196,22 @@ public final class CodingAgent {
         var unfinishedReplies = 0
         replyLoop: while turnsUsed < 40 {
             try stop.check()
-            let corrections = stop.takeInstructions()
+            let corrections = stop.takeUpdates()
             if !corrections.isEmpty {
-                for text in corrections {
-                    try ws.appendInstruction(text)
-                    let update = AgentEvent(operation:"instruction",message:text,success:true)
-                    try ws.record(update); event(update)
+                for correction in corrections {
+                    try guidance.select(correction.text, skills: correction.skills, expected: correction.expectedRevisions)
                 }
-                pending = try tokenizer.agentPrompt(ws.recoveryRequest(),effort:effort,projectInstructions:ws.projectInstructions(), instructions:fixed)
+                pending = try prompt(ws.recoveryRequest(adding: corrections.map(\.text)))
+                for correction in corrections { try saveInstruction(correction.text) }
+                try publishGuidance()
                 decoder.reset()
                 verified?.reset()
             }
             if decoder.remainingTokens < pending.count + 1536 && decoder.remainingTokens != decoder.contextLength {
                 metrics.sample(decoder)
                 metrics.contextRefreshes += 1
-                pending = try tokenizer.agentPrompt(ws.recoveryRequest(),effort:effort,projectInstructions:ws.projectInstructions(), instructions:fixed)
+                pending = try prompt(ws.recoveryRequest())
+                try publishGuidance()
                 decoder.reset()
                 verified?.reset()
                 event(AgentEvent(operation:"progress",message:"依頼、作業ファイルの一覧、直近の実行結果を読み直しています",success:true))
@@ -197,7 +229,8 @@ public final class CodingAgent {
                 let exhausted = AgentEvent(operation:"context",message:"The previous reply used the context window before a complete tool turn. Return one complete tool call at a time.",success:false)
                 try ws.record(exhausted); event(exhausted)
                 guard unfinishedReplies < 3 else { throw EngineError("Three consecutive replies exhausted the context before a complete tool turn") }
-                pending = try tokenizer.agentPrompt(ws.recoveryRequest(),effort:effort,projectInstructions:ws.projectInstructions(), instructions:fixed)
+                pending = try prompt(ws.recoveryRequest())
+                try publishGuidance()
                 decoder.reset()
                 verified?.reset()
                 continue

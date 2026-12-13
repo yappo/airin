@@ -10,7 +10,8 @@ root = Path(sys.argv[1]).resolve()
 cli = Path(sys.argv[2] if len(sys.argv) > 2 else ".build/release/qwen-agent").resolve()
 tokenizer = load_tokenizer(root)
 samples = ["", "日本語/夏の写真 １２３.txt", "func test() {\n    print(\"<|im_end|>\")\n}\n",
-           "e\u0301 👩🏽‍💻\n\n", "\r\n \t", "0004", "<tool_call></think>"]
+           "e\u0301 👩🏽‍💻\n\n", "\r\n \t", "0004", "<tool_call></think>",
+           "あ" * 10922, "ABabABCabcd" * 90, "e\u0301研修用資料" * 85, "-" * 4097, " " * 1025]
 for sample in samples:
     reference = tokenizer.tokenize_segment(sample, allow_special=False)
     actual = json.loads(subprocess.check_output([cli, "tokenize", root, sample], text=True))

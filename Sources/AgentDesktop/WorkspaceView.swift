@@ -175,6 +175,9 @@ private struct Composer: View {
                 }
                 Divider()
             }
+            if session.chat == nil, session.workspace != nil {
+                GuidanceBar(session: session)
+            }
             Text(verbatim: session.draft + " ")
                 .lineLimit(3...7)
                 .fixedSize(horizontal: false, vertical: true)
@@ -243,6 +246,7 @@ private struct Composer: View {
                         Text("⌘↩").font(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
                     }
                     Button {
+                        guard (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return }
                         session.send()
                     } label: {
                         Label(session.sendTitle, systemImage: "arrow.up").fixedSize()
@@ -263,5 +267,6 @@ private struct Composer: View {
                         lineWidth: focused.wrappedValue ? 1.5 : 1)
         }
         .shadow(color: .black.opacity(0.065), radius: 10, y: 3)
+        .modifier(SkillSuggestions(session: session))
     }
 }

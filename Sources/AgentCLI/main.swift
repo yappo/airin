@@ -4,10 +4,13 @@ import QwenEngine
 func main() throws {
     let args = Array(CommandLine.arguments.dropFirst())
     let usage = """
+    qwen-agent instructions|skills WORKSPACE [--guidance workspace|codex|off]
     qwen-agent implement MODEL WORKSPACE REQUEST [high|off|low|xhigh] [--permissions MODE]
     qwen-agent resume MODEL WORKSPACE ADDITIONAL_INSTRUCTION [high|off|low|xhigh] [--permissions MODE]
     qwen-agent inspect MODEL WORKSPACE REQUEST [high|off|low|xhigh]
     qwen-agent verify MODEL WORKSPACE REQUEST [high|off|low|xhigh]
+      Project commands also accept --guidance workspace|codex|off and repeatable --skill NAME_OR_ID.
+      Quote '$skill-name' in the request to prevent shell expansion.
       MODE: standard (default), confirm, workspace, read-only, verify
       read-only and verify are temporary and cannot resume saved work.
       Approval requires an interactive terminal. Move and delete always require approval.
@@ -23,6 +26,26 @@ func main() throws {
     qwen-agent recurrent|attention BLOCK_CHECKPOINT TOKEN_COUNT [JSON_POSITIONS]
     """
     if args == ["--help"] || args == ["-h"] { print(usage); return }
+    if let command = args.first, command == "instructions" || command == "skills" {
+        guard args.count >= 2, !ToolMode.isOptionToken(args[1]) else { throw EngineError(usage) }
+        let options = try ToolOptions(Array(args.dropFirst(2)), command: command)
+        let info = try GuidanceOverview.discover(in: URL(fileURLWithPath: args[1], isDirectory: true), mode: options.guidance.mode)
+        if command == "instructions" {
+            for source in info.instructions { print(AgentInteraction.display("\(source.id)\t\(source.bytes) bytes")) }
+            if info.instructions.isEmpty { print("適用する指示はありません。") }
+        } else {
+            for skill in info.skills {
+                let policy = skill.implicit ? "" : "（明示指定のみ）"
+                let dependencies = skill.dependencies.isEmpty ? "" : "\n  依存先 " + skill.dependencies.joined(separator: ", ")
+                print(AgentInteraction.display("$\(skill.name)\(policy)\t\(skill.id)\t\(skill.source)\n  \(skill.description)" + dependencies))
+            }
+            if info.skills.isEmpty { print("利用可能なスキルはありません。") }
+        }
+        for note in info.warnings {
+            FileHandle.standardError.write(Data((AgentInteraction.display(note) + "\n").utf8))
+        }
+        return
+    }
     guard args.count >= 3 else { throw EngineError(usage) }
     let dir = URL(fileURLWithPath: args[1], isDirectory:true)
     if args[0] == "ple" {
@@ -85,7 +108,7 @@ func main() throws {
             return
         }
         let summary = try agent.implement(args[3], workspace: URL(fileURLWithPath: args[2], isDirectory: true), effort: options.effort,
-                                          resume: args[0] == "resume", stop: stop, access: options.access(stop: stop)) { event in
+                                          resume: args[0] == "resume", stop: stop, access: options.access(stop: stop), guidance: options.guidance) { event in
             if let data = try? JSONEncoder().encode(event) { FileHandle.standardError.write(data + [10]) }
         }
         print(AgentInteraction.display(summary))

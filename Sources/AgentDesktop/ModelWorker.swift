@@ -65,6 +65,7 @@ struct Job: Sendable {
     let request: String
     let toolMode: ToolMode
     let interactive: Bool
+    var guidance = GuidanceOptions()
 }
 
 enum Update: Sendable {
@@ -114,7 +115,7 @@ actor ModelWorker: Worker {
                     if case .terminated = updates.yield(.interaction(prompt)) { prompt.respond(.deny) }
                 } : ToolAccess(mode: job.toolMode)
                 _ = try engine.implement(job.request, workspace: workspace, resume: resume,
-                                         generation: selected.generation, stop: stop, access: access) {
+                                         generation: selected.generation, stop: stop, access: access, guidance: job.guidance) {
                     updates.yield(.event($0))
                 }
             case let .chat(id, history):

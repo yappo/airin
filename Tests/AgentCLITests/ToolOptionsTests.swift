@@ -39,3 +39,19 @@ import QwenEngine
         #expect(throws: EngineError.self) { try ToolOptions(args, command: "implement") }
     }
 }
+
+@Test func cliGuidanceDoesNotChangePermissionsOrAllowAmbiguousFlags() throws {
+    let options = try ToolOptions(["off", "--skill", "a", "--guidance=codex", "--skill=user:b"], command: "inspect")
+    #expect(options.mode == .readOnly && options.guidance.mode == .codex && options.effort == "off")
+    #expect(options.guidance.skills == ["a", "user:b"])
+    #expect(try ToolOptions([], command: "implement").guidance.mode == .workspace)
+    for invalid in [["--skill"], ["--skill="], ["--guidance=unknown"], ["--guidance=codex", "--guidance", "off"],
+                    ["--skill", "--permissions=workspace"], ["--guidance", "off", "--skill", "a"]] {
+        #expect(throws: EngineError.self) { try ToolOptions(invalid, command: "implement") }
+    }
+    for command in ["skills", "instructions"] {
+        #expect(try ToolOptions(["--guidance", "off"], command: command).guidance.mode == .off)
+        #expect(throws: EngineError.self) { try ToolOptions(["--skill", "a"], command: command) }
+        #expect(throws: EngineError.self) { try ToolOptions(["--permissions", "confirm"], command: command) }
+    }
+}

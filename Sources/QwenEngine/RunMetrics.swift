@@ -48,6 +48,10 @@ struct RunMetrics: Encodable {
     let swapBeforeBytes = systemSwapUsedBytes()
     var swapAfterBytes: UInt64?
     // Cached positions are excluded from measured prefill throughput.
+    var guidanceDiscoverySeconds = 0.0
+    var instructionTokens = 0
+    var skillCatalogTokens = 0
+    var skillBodyTokens = 0
     var cachedInputTokens = 0
     var prefixCaptureSeconds = 0.0
     var prefixRestoreSeconds = 0.0

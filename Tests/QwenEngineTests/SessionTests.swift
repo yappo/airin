@@ -1,6 +1,29 @@
+import Darwin
 import Foundation
 import Testing
 @testable import QwenEngine
+
+@Test func finishedSessionReleasesItsLockDespiteAnInheritedDescriptor() throws {
+    let manager = FileManager.default
+    let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try manager.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? manager.removeItem(at: root) }
+    let files = try WorkspaceFiles(WorkspacePaths.projectDirectory(root))
+    let inherited: Int32
+    do {
+        let handle = try files.file("session.lock", flags: O_CREAT | O_RDWR).0
+        let lock = try WorkspaceSessionLock(handle)
+        inherited = dup(handle.fileDescriptor)
+        try #require(inherited >= 0)
+        try withExtendedLifetime(lock) {
+            let other = try files.file("session.lock", flags: O_RDWR).0
+            #expect(throws: EngineError.self) { try WorkspaceSessionLock(other) }
+        }
+    }
+    defer { close(inherited) }
+    let next = try WorkspaceSessionLock(files.file("session.lock", flags: O_RDWR).0)
+    withExtendedLifetime(next) {}
+}
 
 @Test func resumePreservesInstructionsAndRequiresFreshRead() throws {
     let fm = FileManager.default

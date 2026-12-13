@@ -131,6 +131,10 @@ struct RunComparisons {
         return lines.isEmpty ? nil : AgentInteraction.display(lines.joined(separator: "\n"))
     }
 
+    static func ending(of input: String) -> String {
+        input.hasSuffix("\r\n") ? "CRLF" : input.hasSuffix("\n") ? "LF" : input.hasSuffix("\r") ? "CR" : "none"
+    }
+
     mutating func observe(_ result: ProcessResult, in journal: WorkspaceFiles, mode: ToolMode, command: String?,
                           arguments: [String], input: String, expectedExit: Int32,
                           checkedStdout: Bool, checkedStderr: Bool) throws -> String? {
@@ -139,7 +143,7 @@ struct RunComparisons {
         // Preserve every other byte, including spaces and extra blank lines.
         let encoded = try JSONEncoder().encode([command ?? ""] + arguments + [body])
         let key = Data(SHA256.hash(data: encoded))
-        let ending = input.hasSuffix("\r\n") ? "CRLF" : input.hasSuffix("\n") ? "LF" : input.hasSuffix("\r") ? "CR" : "none"
+        let ending = Self.ending(of: input)
         let sample = try Sample(
             input: Data(SHA256.hash(data: Data(input.utf8))),
             receipt: "\(input.utf8.count) bytes, final line ending \(ending)",

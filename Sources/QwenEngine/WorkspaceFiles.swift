@@ -41,9 +41,22 @@ package enum WorkspacePaths {
         }
     }
 
+    static func projectDirectory(_ root: URL) throws -> URL {
+        guard root.isFileURL, let resolved = realpath(root.path, nil) else {
+            throw EngineError("Select an existing workspace directory")
+        }
+        defer { free(resolved) }
+        let directory = URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
+        let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path
+        guard directory.path != "/", home != directory.path, !home.hasPrefix(directory.path + "/"),
+              !WorkspacePaths.components(directory.path).contains(where: { WorkspacePaths.privateDirectories.contains($0.lowercased()) })
+        else { throw EngineError("Select a project directory outside private or session data") }
+        return directory
+    }
+
     static func isConfiguration(_ name: String) -> Bool {
         components(name).contains { part in
-            part.utf8.first == 46 || ["agents.md", "claude.md", "head", "config", "hooks", "objects", "refs"].contains(part.lowercased())
+            part.utf8.first == 46 || ["agents.md", "agents.override.md", "claude.md", "head", "config", "hooks", "objects", "refs"].contains(part.lowercased())
         }
     }
 
@@ -110,6 +123,44 @@ struct WorkspaceFiles {
             directory = FileHandle(fileDescriptor: next, closeOnDealloc: true)
         }
         return (directory, leaf)
+    }
+
+    // Discovery uses the same open directory as reads. In particular, enumerating
+    // a symlink at an intermediate skill root would expose unrelated filenames.
+    func entries(limit: Int) throws -> [String] {
+        try checkIdentity()
+        let copy = openat(fd, ".", O_RDONLY | O_CLOEXEC | O_DIRECTORY)
+        guard copy >= 0 else { throw EngineError("Cannot open directory for discovery") }
+        guard let stream = fdopendir(copy) else {
+            close(copy)
+            throw EngineError("Cannot list directory")
+        }
+        defer { closedir(stream) }
+        var names: [String] = []
+        while true {
+            errno = 0
+            guard let entry = readdir(stream) else {
+                guard errno == 0 else { throw EngineError("Cannot read directory") }
+                break
+            }
+            let count = Int(entry.pointee.d_namlen)
+            let name = withUnsafeBytes(of: entry.pointee.d_name) { String(bytes: $0.prefix(count), encoding: .utf8) }
+            guard let name, WorkspacePaths.valid(name), !WorkspacePaths.excluded(name) else { continue }
+            guard names.count < limit else { throw EngineError("Too many skill entries") }
+            names.append(name)
+        }
+        try checkIdentity()
+        return names.sorted()
+    }
+
+    func entryType(_ name: String) throws -> mode_t? {
+        try checkIdentity()
+        guard WorkspacePaths.components(name).allSatisfy(WorkspacePaths.valid) else { throw EngineError("Invalid path") }
+        var info = stat()
+        if fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW_ANY) == 0 { return info.st_mode & S_IFMT }
+        if errno == ENOENT { return nil }
+        if errno == ELOOP { return S_IFLNK }
+        throw EngineError("Cannot check file type")
     }
 
     func exists(_ name: String) throws -> Bool {

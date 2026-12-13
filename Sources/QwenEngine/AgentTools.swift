@@ -62,8 +62,8 @@ enum AgentTools {
     private static let inspectionTools: Set<String> = ["list_files", "read_file", "search_files", "update_plan", "ask_user", "git_status", "git_diff"]
     private static let verificationTools = inspectionTools.union(["build", "create_fixture", "run_program", "read_run_file", "read_log"])
     private static let interactiveTools: Set<String> = ["ask_user", "git_status", "git_diff", "move_file", "delete_file"]
-    static func definitions(for access: ToolAccess) -> [Definition] {
-        catalog.compactMap { definition in
+    static func definitions(for access: ToolAccess, skills: Bool = false) -> [Definition] {
+        let builtins: [Definition] = catalog.compactMap { definition in
             if interactiveTools.contains(definition.name) && access.present == nil { return nil }
             switch access.mode {
             case .readOnly: return inspectionTools.contains(definition.name) ? definition : nil
@@ -71,6 +71,14 @@ enum AgentTools {
                 if definition.name == "read_log" { return logDefinition(utilities: false) }
                 return verificationTools.contains(definition.name) ? definition : nil
             case .standard, .workspace, .confirm: return definition
+            }
+        }
+        guard skills else { return builtins }
+        return builtins + skillDefinitions.filter {
+            switch $0.name {
+            case "copy_skill_asset": return !access.mode.isTemporary
+            case "run_skill_script": return access.mode != .readOnly
+            default: return true
             }
         }
     }
@@ -138,7 +146,7 @@ enum AgentTools {
         }
         _ = newline()
         let name = try header("<function=")
-        guard let definition = catalog.first(where: { $0.name == name }) else { throw EngineError("Unknown tool \(name)") }
+        guard let definition = (catalog + skillDefinitions).first(where: { $0.name == name }) else { throw EngineError("Unknown tool \(name)") }
         var args = [String: String]()
         while input.hasPrefix("<parameter=") {
             let key = try header("<parameter=")
@@ -155,9 +163,9 @@ enum AgentTools {
     /// Check arguments that are independent of workspace state before any
     /// action in the batch. Later calls can still depend on earlier results.
     @discardableResult
-    static func validate(_ call: ToolCall, access: ToolAccess) throws -> [String] {
+    static func validate(_ call: ToolCall, access: ToolAccess, guidance: GuidanceSession? = nil) throws -> [String] {
         let args = call.arguments
-        guard let definition = definitions(for: access).first(where: { $0.name == call.name }) else {
+        guard let definition = definitions(for: access, skills: guidance?.hasSkills == true).first(where: { $0.name == call.name }) else {
             throw EngineError("Tool unavailable in this session: " + call.name)
         }
         let keys = Set(definition.parameters.map(\.0))
@@ -165,15 +173,27 @@ enum AgentTools {
         else { throw EngineError("Invalid arguments for " + call.name) }
         func checkWrite(_ name: String) throws {
             try WorkspacePaths.validate(name)
-            if access.present == nil && WorkspacePaths.isConfiguration(name) {
+            try guidance?.resolver.checkProjectPath(name)
+            if access.present == nil && (WorkspacePaths.isConfiguration(name) || guidance?.resolver.config.protects(name) == true) {
                 throw EngineError("Protected workspace paths require interactive permission. No changes in this batch were applied. For temporary test inputs only, use create_fixture on the isolated copy after build.")
             }
         }
         if let name = args["path"], !(name == "." && ["list_files", "search_files"].contains(call.name)) {
             if ["write_file","edit_file"].contains(call.name) { try checkWrite(name) }
-            else { try WorkspacePaths.validate(name) }
+            else {
+                try WorkspacePaths.validate(name)
+                if args["skill"] == nil { try guidance?.resolver.checkProjectPath(name) }
+            }
         }
-        if let target = args["destination"] { try WorkspacePaths.validate(target) }
+        if let target = args["destination"] { try checkWrite(target) }
+        if let key = args["skill"], let guidance {
+            if call.name == "load_skill" { _ = try guidance.entryForLoad(key) }
+            else { _ = try guidance.selected(key) }
+            if call.name == "run_skill_script" { _ = try SkillScript(args) }
+            if call.name == "copy_skill_asset" && !(args["path"]!.hasPrefix("assets/") || args["path"]!.hasPrefix("outputs/")) {
+                throw EngineError("Use a file under assets/ or outputs/.")
+            }
+        }
         if call.name == "create_fixture" { _ = try TestFixture(args) }
         if args["start_line"] != nil || args["end_line"] != nil { _ = try lineRange(args) }
         if let stream = args["stream"], !["stdout", "stderr"].contains(stream) {
@@ -206,7 +226,7 @@ enum AgentTools {
         if let command = args["command"], command.isEmpty || command.utf8.contains(0) {
             throw EngineError("Invalid command name")
         }
-        guard ["run_command", "run_program", "build"].contains(call.name) else { return [] }
+        guard ["run_command", "run_program", "build", "run_skill_script"].contains(call.name) else { return [] }
         let arguments = args["arguments"] ?? "[]"
         guard let argv = try? JSONDecoder().decode([String].self, from: Data(arguments.utf8)),
               !argv.contains(where: { $0.utf8.contains(0) }) else {
@@ -225,11 +245,14 @@ enum AgentTools {
         return argv
     }
 
-    static func execute(_ call: ToolCall, in workspace: CodingWorkspace) throws -> AgentEvent {
+    static func execute(_ call: ToolCall, in workspace: CodingWorkspace, modelOnly: (String) -> Void = { _ in }) throws -> AgentEvent {
         workspace.permission = nil
         try workspace.stop.checkBeforeAction()
         let args = call.arguments
-        let argv = try validate(call, access: workspace.access)
+        let argv = try validate(call, access: workspace.access, guidance: workspace.guidance)
+        if let key = args["skill"], let guidance = workspace.guidance {
+            return try executeSkill(call, key: key, argv: argv, in: workspace, guidance: guidance, modelOnly: modelOnly)
+        }
         var message: String
         var artifact: String?
         var backup: String?
@@ -243,6 +266,12 @@ enum AgentTools {
             let source = try workspace.read(args["path"]!, observe: false)
             message = try lines(source, args: args)
             workspace.observe(args["path"]!, source: source, partial: source.utf8.count != message.utf8.count || ToolTurns.needsPreview(message))
+            if let resolver = workspace.guidance?.resolver, resolver.mode != .off,
+               let file = WorkspacePaths.components(args["path"]!).last,
+               resolver.config.filenames.contains(where: { $0.caseInsensitiveCompare(file) == .orderedSame }) {
+                modelOnly(message)
+                message = "\(args["path"]!)（\(message.utf8.count) バイト）"
+            }
         case "read_run_file":
             message = try lines(workspace.readRunFile(args["path"]!), args: args)
         case "create_fixture":
@@ -320,6 +349,11 @@ enum AgentTools {
                         inputReceipt = "stdin: \(input.utf8.count) UTF-8 bytes, final line ending: \(ending)\n"
                     default: break
                     }
+                    // A procedure can prescribe byte-exact examples. Report
+                    // what actually reached the program, even on a zero exit.
+                    if inputReceipt.isEmpty, args["stdin"] != nil, workspace.guidance?.active.isEmpty == false {
+                        inputReceipt = "stdin: \(input.utf8.count) UTF-8 bytes, final line ending: \(RunComparisons.ending(of: input))\n"
+                    }
                     if input.contains("\\n") || input.contains("\\r") {
                         if inputReceipt.isEmpty { inputReceipt = "stdin: \(input.utf8.count) UTF-8 bytes. " }
                         inputReceipt += "Backslash sequences were passed literally. For an actual line break, use a double-quoted JSON string. " +
@@ -362,7 +396,7 @@ enum AgentTools {
         return start...end
     }
 
-    private static func lines(_ source: String, args: [String: String]) throws -> String {
+    static func lines(_ source: String, args: [String: String]) throws -> String {
         if args["start_line"] == nil && args["end_line"] == nil { return source }
         let lines = source.components(separatedBy: "\n")
         let range = try lineRange(args)

@@ -28,6 +28,19 @@ final class Session {
     private var token: StopToken?
     private var drafts = [URL: String]()
     private var newDraft = ""
+    private var guidanceModes = [URL: GuidanceMode]()
+    private var skillDrafts = [URL: [SkillInfo]]()
+    private struct QueuedInstruction {
+        let text: String
+        let skills: [SkillInfo]
+    }
+    private var queue = [QueuedInstruction]()
+    private var refreshID = UUID()
+    private(set) var overview: GuidanceOverview?
+    private(set) var discoveryError: String?
+    private(set) var scanning = false
+    private(set) var appliedSources = [String]()
+    private(set) var activeSkills = [String]()
     private(set) var settings: ModelSettings
     private(set) var workspace: URL?
     private(set) var recent: [URL]
@@ -48,7 +61,7 @@ final class Session {
     private(set) var started: Date?
     private(set) var stopping = false
     private(set) var progress = ""
-    private(set) var pending = [String]()
+    var pending: [String] { queue.map(\.text) }
     private(set) var page = UUID()
     var error: String?
     var notice: String?
@@ -77,6 +90,69 @@ final class Session {
             else if let workspace { drafts[workspace] = newValue.isEmpty ? nil : newValue }
             else { newDraft = newValue }
         }
+    }
+
+    var guidanceMode: GuidanceMode {
+        guard chat == nil, let workspace else { return .off }
+        return guidanceModes[workspace] ?? .workspace
+    }
+
+    private(set) var selectedSkills: [SkillInfo] {
+        get {
+            guard chat == nil, let workspace else { return [] }
+            return skillDrafts[workspace] ?? []
+        }
+        set {
+            guard chat == nil, let workspace else { return }
+            skillDrafts[workspace] = newValue.isEmpty ? nil : newValue
+        }
+    }
+
+    func selectGuidance(_ mode: GuidanceMode) async {
+        guard !busy, chat == nil, let workspace, mode != guidanceMode else { return }
+        guidanceModes[workspace] = mode
+        selectedSkills = []
+        overview = nil
+        await refreshGuidance()
+    }
+
+    func refreshGuidance() async {
+        guard let workspace, chat == nil else { return }
+        let mode = guidanceMode
+        let id = UUID()
+        refreshID = id
+        scanning = true
+        defer { if id == refreshID { scanning = false } }
+        let scan = Task.detached(priority: .userInitiated) {
+            try GuidanceOverview.discover(in: workspace, mode: mode)
+        }
+        do {
+            let result = try await withTaskCancellationHandler {
+                try await scan.value
+            } onCancel: { scan.cancel() }
+            guard id == refreshID && !Task.isCancelled else { return }
+            overview = result
+            discoveryError = nil
+        } catch {
+            guard id == refreshID && !Task.isCancelled else { return }
+            overview = nil
+            discoveryError = error.localizedDescription
+        }
+    }
+
+    func selectSkill(_ skill: SkillInfo) {
+        guard guidanceMode != .off, overview?.skills.contains(skill) == true else { return }
+        // Preserve first-selection order, including when a refreshed entry
+        // replaces an older revision or --skill repeats a qualified name.
+        if let index = selectedSkills.firstIndex(where: { $0.id == skill.id }) {
+            selectedSkills[index] = skill
+        } else {
+            selectedSkills.append(skill)
+        }
+    }
+
+    func removeSkill(_ skill: SkillInfo) {
+        selectedSkills.removeAll { $0.id == skill.id }
     }
 
     var hasText: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -126,6 +202,10 @@ final class Session {
     }
 
     private func changePage() {
+        refreshID = UUID()
+        scanning = false
+        overview = nil
+        discoveryError = nil
         toolMode = .standard
         temporaryProject = ProjectRecord()
         showReview = false
@@ -167,6 +247,10 @@ final class Session {
 
     func forget(_ directory: URL) {
         recent.removeAll { $0 == directory }
+        if workspace != directory {
+            guidanceModes[directory] = nil
+            skillDrafts[directory] = nil
+        }
         defaults.set(recent.map(\.path), forKey: "recentWorkspaces")
     }
 
@@ -183,7 +267,7 @@ final class Session {
     }
 
     @discardableResult
-    func openWorkspace(_ url: URL, carryDraft: Bool = false) async -> Bool {
+    func openWorkspace(_ url: URL, carryDraft: Bool = false, guidance: GuidanceMode? = nil) async -> Bool {
         guard !busy else { return false }
         let directory = url.standardizedFileURL
         loading = true
@@ -204,6 +288,8 @@ final class Session {
             chat = nil
             workspace = directory
             project = record
+            if let guidance { guidanceModes[directory] = guidance }
+            await refreshGuidance()
             if !quitAfterRun {
                 recent.removeAll { $0 == directory }
                 recent.insert(directory, at: 0)
@@ -223,36 +309,48 @@ final class Session {
         do {
             try settings.apply(environment)
             var options = [String: String]()
+            var skills = [String]()
             var iterator = arguments.dropFirst().makeIterator()
             while let flag = iterator.next() {
                 if flag == "--quit-after-run" { quitAfterRun = true; continue }
                 // Finder and AppKit supply single-dash arguments. Do not
                 // silently start a writable job for a misspelled long option.
-                if flag.hasPrefix("--permissions=") {
-                    guard options["--permissions"] == nil else {
-                        throw EngineError("--permissions は1回だけ指定してください。")
-                    }
-                    options["--permissions"] = String(flag.dropFirst("--permissions=".count))
-                    continue
-                }
-                guard ["--workspace", "--request", "--chat", "--permissions"].contains(flag) else {
+                let pair = flag.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                let key = String(pair[0])
+                guard ["--workspace", "--request", "--chat", "--permissions", "--guidance", "--skill"].contains(key) else {
                     if flag.hasPrefix("--") { throw EngineError("認識できない起動オプションです。\(flag)") }
                     continue
                 }
-                guard options[flag] == nil, let value = iterator.next(), !ToolMode.isOptionToken(value) else {
-                    throw EngineError("\(flag) の値を1つだけ指定してください。")
+                guard options[key] == nil, let value = pair.count == 2 ? String(pair[1]) : iterator.next(),
+                      !ToolMode.isOptionToken(value), !value.isEmpty || key == "--request" else {
+                    throw EngineError("\(key) の値を1つだけ指定してください。")
                 }
-                options[flag] = value
+                if key == "--skill" { skills.append(value) }
+                else { options[key] = value }
             }
             guard let selected = ToolMode(rawValue: options["--permissions"] ?? "standard") else {
                 throw EngineError("--permissions には standard、confirm、workspace、read-only、verify のいずれかを指定してください。")
+            }
+            guard let mode = GuidanceMode(rawValue: options["--guidance"] ?? "workspace"),
+                  mode != .off || skills.isEmpty else {
+                throw EngineError("--guidance は workspace、codex、off から選び、off では --skill を指定しないでください。")
+            }
+            if options["--guidance"] != nil || !skills.isEmpty {
+                guard options["--workspace"] != nil, options["--chat"] == nil else {
+                    throw EngineError("指示とスキルを利用するには作業フォルダを指定してください。")
+                }
             }
             if let prompt = options["--chat"] {
                 newChat()
                 draft = prompt
             } else if let path = options["--workspace"] {
-                guard await openWorkspace(URL(fileURLWithPath: path, isDirectory: true)) else { return }
+                guard await openWorkspace(URL(fileURLWithPath: path, isDirectory: true), guidance: mode) else { return }
                 selectMode(selected)
+                if let discoveryError { throw EngineError(discoveryError) }
+                for name in skills {
+                    guard let overview else { throw EngineError("スキル一覧を取得できません。") }
+                    selectSkill(try overview.resolveSkill(name))
+                }
                 guard let prompt = options["--request"] else {
                     if quitAfterRun { report("--request に依頼を指定してください。") }
                     return
@@ -286,9 +384,13 @@ final class Session {
     func send() {
         guard canSend else { return }
         let prompt = hasText ? draft : ""
+        let selections = selectedSkills
+        let guidance = GuidanceOptions(mode: guidanceMode, skills: selections.map(\.id),
+            expectedRevisions: Dictionary(uniqueKeysWithValues: selections.map { ($0.id, $0.revision) }))
+        selectedSkills = []
         if let token {
-            pending.append(prompt)
-            token.addInstruction(prompt)
+            queue.append(.init(text: prompt, skills: selections))
+            token.addInstruction(prompt, skills: guidance.skills, expectedRevisions: guidance.expectedRevisions)
             interaction = nil
             draft = ""
             return
@@ -303,9 +405,11 @@ final class Session {
             if temporary { temporaryProject = ProjectRecord() }
             kind = .project(workspace, resume: !temporary && project.canResume)
             if !project.canResume { project.request = prompt }
-            else if !prompt.isEmpty { pending.append(prompt) }
+            else if !prompt.isEmpty { queue.append(.init(text: prompt, skills: selections)) }
         } else { return }
-        let job = Job(kind: kind, settings: settings, request: prompt, toolMode: toolMode, interactive: !quitAfterRun)
+        let job = Job(kind: kind, settings: settings, request: prompt, toolMode: toolMode, interactive: !quitAfterRun, guidance: guidance)
+        appliedSources.removeAll()
+        activeSkills.removeAll()
         monitor.begin(job)
         let stop = StopToken()
         token = stop
@@ -314,10 +418,10 @@ final class Session {
         notice = nil
         progress = "モデルを準備中"
         draft = ""
-        Task { await run(job, stop: stop) }
+        Task { await run(job, stop: stop, selections: selections) }
     }
 
-    private func run(_ job: Job, stop: StopToken) async {
+    private func run(_ job: Job, stop: StopToken, selections: [SkillInfo]) async {
         let (stream, updates) = AsyncStream<Update>.makeStream()
         let task = Task {
             defer { updates.finish() }
@@ -343,8 +447,14 @@ final class Session {
             case let .event(event):
                 if event.operation == "progress" { progress = event.message; continue }
                 monitor.receive(event)
+                if event.success, let source = event.arguments?["source"], event.operation == "guidance" {
+                    appliedSources.append(source)
+                }
+                if event.success, let skill = event.arguments?["skill"], event.operation == "load_skill" {
+                    activeSkills.append(skill)
+                }
                 if quitAfterRun && event.operation == "complete" { print(AgentInteraction.display(event.reportedText)) }
-                if event.operation == "instruction", pending.first == event.message { pending.removeFirst() }
+                if event.operation == "instruction", queue.first?.text == event.message { queue.removeFirst() }
                 project.append(event)
                 progress = event.operation == "start" ? (project.activities.last?.title ?? "操作") + "中" : "次の操作を準備中"
             }
@@ -355,14 +465,17 @@ final class Session {
         } catch {
             monitor.finish(error is CancellationError ? .stopped : .failed)
             if let chat {
-                pending.insert(job.request, at: 0)
+                queue.insert(.init(text: job.request, skills: selections), at: 0)
                 if chat.partial.isEmpty { chat.question = "" }
             } else if temporary {
-                pending.insert(job.request, at: 0)
+                queue.insert(.init(text: job.request, skills: selections), at: 0)
             } else if case let .project(directory, resume) = job.kind, !resume,
                       (try? SessionFiles(directory: directory).url("request.txt")) == nil {
-                pending.insert(job.request, at: 0)
+                queue.insert(.init(text: job.request, skills: selections), at: 0)
                 project.request = ""
+            }
+            for skill in selections where !selectedSkills.contains(where: { $0.id == skill.id }) {
+                selectedSkills.append(skill)
             }
             if error is CancellationError {
                 notice = "停止しました。"
@@ -374,9 +487,12 @@ final class Session {
         interaction = nil
         project.finish()
         if toolMode == .workspace { toolMode = .standard }
-        if !pending.isEmpty {
+        for skill in queue.flatMap(\.skills) where !selectedSkills.contains(where: { $0.id == skill.id }) {
+            selectedSkills.append(skill)
+        }
+        if !queue.isEmpty {
             draft = (pending + [draft]).filter { !$0.isEmpty }.joined(separator: "\n\n")
-            pending.removeAll()
+            queue.removeAll()
             notice = (notice ?? "") + "未処理の依頼を入力欄に戻しました。"
         }
         started = nil
