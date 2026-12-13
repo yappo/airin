@@ -79,7 +79,9 @@ struct WorkspaceView: View {
         if let connector = session.chat?.connector {
             return "「" + connector.label + "」で調べたいことを入力してください。読み取る前に送信内容を確認できます。"
         }
-        if session.chat != nil { return "このMacで回答します。作業フォルダの読み書きは行いません。" }
+        if session.chat != nil {
+            return session.webEnabled ? "このMacで回答します。Web を使うときは送信前に確認します。" : "このMacで回答します。作業フォルダの読み書きは行いません。"
+        }
         if session.workspace == nil { return "作業フォルダを選ぶか、ここにドロップしてください。" }
         if session.inspecting { return "ファイルを読み、根拠となる箇所を示します。調査結果は保存されません。" }
         return session.toolMode.explanation
@@ -215,9 +217,14 @@ private struct Composer: View {
                 if session.chat == nil {
                     if let workspace = session.workspace {
                         Button(action: session.chooseWorkspace) {
-                            Label(workspace.lastPathComponent, systemImage: "folder")
-                                .lineLimit(1).truncationMode(.middle)
+                            ViewThatFits(in: .horizontal) {
+                                Label(workspace.lastPathComponent, systemImage: "folder")
+                                    .lineLimit(1).truncationMode(.middle)
+                                    .frame(idealWidth: 100, alignment: .leading)
+                                Image(systemName: "folder")
+                            }
                         }
+                        .accessibilityLabel("作業フォルダ　\(workspace.lastPathComponent)")
                         .disabled(session.busy).buttonStyle(.borderless).help(workspace.path)
                         Menu {
                             ForEach(ToolMode.allCases, id: \.self) { mode in
@@ -241,6 +248,9 @@ private struct Composer: View {
                     }
                 } else {
                     ConnectorMenu(session: session)
+                }
+                if !session.running && session.chat?.connector == nil && (session.chat != nil || session.workspace != nil) {
+                    WebMenu(session: session)
                 }
                 Spacer(minLength: 2)
                 if session.running {

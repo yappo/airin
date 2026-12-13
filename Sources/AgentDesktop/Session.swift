@@ -81,6 +81,9 @@ final class Session {
     var notice: String?
     var showSettings = false
     var showConnectors = false
+    var webEnabled: Bool {
+        didSet { defaults.set(webEnabled, forKey: "askBeforeWeb") }
+    }
     let connectorStore: ConnectorStore
     private(set) var connectors = [ConnectorProfile]()
     var connectorToken = "" {
@@ -96,6 +99,7 @@ final class Session {
     init(defaults: UserDefaults = .standard, worker: any Worker = ModelWorker(),
          connectorStore: ConnectorStore = ConnectorStore()) {
         self.connectorStore = connectorStore
+        webEnabled = defaults.object(forKey: "askBeforeWeb") as? Bool ?? true
         self.worker = worker
         self.defaults = defaults
         settings = ModelSettings(defaults: defaults)
@@ -370,7 +374,8 @@ final class Session {
                 // silently start a writable job for a misspelled long option.
                 let pair = flag.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 let key = String(pair[0])
-                guard ["--workspace", "--request", "--chat", "--permissions", "--guidance", "--skill"].contains(key) else {
+                guard ["--workspace", "--request", "--chat", "--permissions", "--guidance", "--skill"].contains(key)
+                    || WebAccess.flags.contains(key) else {
                     if flag.hasPrefix("--") { throw EngineError("認識できない起動オプションです。\(flag)") }
                     continue
                 }
@@ -393,6 +398,7 @@ final class Session {
                     throw EngineError("指示とスキルを利用するには作業フォルダを指定してください。")
                 }
             }
+            let web = try WebAccess.parse(options, interactive: !quitAfterRun && (webEnabled || options["--web"] == "ask"))
             if let prompt = options["--chat"] {
                 newChat()
                 draft = prompt
@@ -413,7 +419,7 @@ final class Session {
                 if quitAfterRun { report("--workspace と --request、または --chat が必要です。") }
                 return
             }
-            if canSend { send() }
+            if canSend { send(web: web) }
             else { report(settings.directory == nil ? "設定からモデルを選んでください。" : "依頼を入力してください。") }
         } catch {
             if arguments.dropFirst().contains("--quit-after-run") { quitAfterRun = true }
@@ -434,8 +440,9 @@ final class Session {
         interaction = nil
     }
 
-    func send() {
+    func send(web: WebAccess? = nil) {
         guard canSend else { return }
+        guard web == nil || (token == nil && chat?.connector == nil) else { return }
         let prompt = hasText ? draft : ""
         let selections = selectedSkills
         let guidance = GuidanceOptions(mode: guidanceMode, skills: selections.map(\.id),
@@ -463,7 +470,8 @@ final class Session {
         let connection = chat?.connector.map { ConnectorRequest(profile: $0, store: connectorStore,
                                                                 token: $0.endpoint.bearer ? connectorToken : nil) }
         let job = Job(kind: kind, settings: settings, request: prompt, toolMode: toolMode, interactive: !quitAfterRun,
-                      guidance: guidance, connector: connection)
+                      guidance: guidance, connector: connection,
+                      web: connection == nil ? (web ?? (webEnabled && !quitAfterRun ? .ask : .off)) : .off)
         appliedSources.removeAll()
         activeSkills.removeAll()
         monitor.begin(job)
@@ -496,20 +504,26 @@ final class Session {
             case let .fragment(text):
                 chat?.partial += text
                 if !progress.hasPrefix("応答を生成中") { progress = "回答を生成中" }
-            case let .answer(answer, speed, source):
+            case let .answer(answer, speed, source, web):
                 var exchange = ChatExchange(request: job.request, answer: answer)
                 exchange.source = source
+                exchange.webSources = web
                 chat?.exchanges.append(exchange)
                 chat?.question = ""
                 chat?.partial = ""
                 chat?.lastSpeed = speed
-                if quitAfterRun { print(AgentInteraction.display(answer)) }
+                if quitAfterRun { print(AgentInteraction.display(answer + WebSource.appendix(web))) }
             case let .event(event):
                 if event.operation == "progress" { progress = event.message; continue }
                 monitor.receive(event)
                 if job.connector != nil {
                     progress = event.operation == "start" && event.message == "connector_list"
                         ? "接続先の操作を確認中" : "回答を準備中"
+                    continue
+                }
+                if chat != nil {
+                    if event.operation == "start" { chat?.partial = "" }
+                    progress = event.operation == "start" ? "Web を確認中" : "回答を準備中"
                     continue
                 }
                 if event.success, let source = event.arguments?["source"], event.operation == "guidance" {

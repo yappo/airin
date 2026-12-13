@@ -58,6 +58,14 @@ struct ToolUsage {
     private var started = 0.0
     private var startTime: TimeInterval?
     private(set) var entries = [Entry]()
+    struct WebUsage {
+        var requests = 0
+        var communicating = 0.0
+        var confirmations = 0
+        var waiting = 0.0
+        var tokens = 0
+    }
+    private(set) var web = WebUsage()
     var current: Entry? { activeID == nil ? nil : entries.first }
     var count: Int { entries.reduce(0) { $0 + $1.count } }
     var successes: Int { entries.reduce(0) { $0 + $1.successes } }
@@ -77,6 +85,13 @@ struct ToolUsage {
             started = now
             startTime = event.timestamp
         } else if activeID == id {
+            if current?.id.hasPrefix("web_") == true, let counts = event.arguments {
+                web.requests += Int(counts["requests"] ?? "") ?? 0
+                web.communicating += (Double(counts["milliseconds"] ?? "") ?? 0) / 1000
+                web.confirmations += Int(counts["confirmations"] ?? "") ?? 0
+                web.waiting += (Double(counts["waitMilliseconds"] ?? "") ?? 0) / 1000
+                web.tokens += Int(counts["tokens"] ?? "") ?? 0
+            }
             let outcome: Outcome = switch event.operation {
             case "denied": .denied
             case "skipped": .stopped
@@ -117,6 +132,7 @@ final class RunMonitor {
     private(set) var settings: ModelSettings?
     private(set) var kind = ""
     private(set) var isChat = false
+    private(set) var webAvailable = false
     private(set) var started = 0.0
     private(set) var ended: Double?
     private(set) var latest = InferenceSnapshot()
@@ -145,6 +161,7 @@ final class RunMonitor {
         latest = InferenceSnapshot()
         history = SpeedHistory()
         tools = ToolUsage()
+        webAvailable = job.web != .off && job.connector == nil
         connector = job.connector == nil ? nil : ConnectorTiming()
         recent = []
     }

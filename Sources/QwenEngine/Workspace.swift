@@ -55,8 +55,16 @@ public struct AgentEvent: Codable, Sendable {
     public var comparison: String? = nil
     public var executionSummary: String? = nil
     public var runDetails: [String]? = nil
+    package var webSources: [WebSource]? = nil
     // Older journals have no timestamp and remain readable on resume.
     public var timestamp: TimeInterval? = Date().timeIntervalSince1970
+
+    // Links are supplied only by the live session. A project journal cannot
+    // provide trusted links on replay, and must not retain visited URLs.
+    private enum CodingKeys: String, CodingKey {
+        case operation, message, success, artifact, callID, arguments, logs, permission
+        case backup, comparison, executionSummary, runDetails, timestamp
+    }
 }
 
 extension AgentEvent {
@@ -67,8 +75,8 @@ extension AgentEvent {
     /// The journal keeps the model's answer and the host's observations
     /// separate. A plain-text client should still show both.
     package var reportedText: String {
-        guard operation == "complete", let verificationNote else { return message }
-        return message + "\n\n【ツールによる検証の記録】\n" + verificationNote
+        guard operation == "complete" else { return message }
+        return message + WebSource.appendix(webSources) + (verificationNote.map { "\n\n【ツールによる検証の記録】\n" + $0 } ?? "")
     }
 
     package var verificationNote: String? {
@@ -202,6 +210,7 @@ final class CodingWorkspace {
     let stop: StopToken
     let access: ToolAccess
     let guidance: GuidanceSession?
+    var web: WebSession?
     private(set) var skillOutputs = [String: WorkspaceFiles]()
     let sources: WorkspaceFiles
     let journal: WorkspaceFiles

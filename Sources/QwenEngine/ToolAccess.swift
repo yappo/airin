@@ -46,6 +46,7 @@ public enum ToolMode: String, Sendable, CaseIterable {
 public struct ToolAccess: Sendable {
     public let mode: ToolMode
     let present: (@Sendable (AgentInteraction) -> Void)?
+    package var web: WebAccess = .off
 
     public init(mode: ToolMode = .standard, present: (@Sendable (AgentInteraction) -> Void)? = nil) {
         self.mode = mode
@@ -57,7 +58,10 @@ public struct ToolAccess: Sendable {
 /// permission, and a delayed response cannot apply to the next operation.
 public final class AgentInteraction: Identifiable, @unchecked Sendable {
     public enum Kind: Sendable { case permission, question }
-    public enum Response: Equatable, Sendable { case allowOnce, deny, answer(String) }
+    public enum Response: Equatable, Sendable {
+        case allowOnce, deny, answer(String)
+        case search(query: String, allowParallel: Bool)
+    }
 
     public let id = UUID()
     public let kind: Kind
@@ -66,17 +70,22 @@ public final class AgentInteraction: Identifiable, @unchecked Sendable {
     public let tool: String
     public let title: String
     public let details: String
+    package let webQuery: String?
+    package let allowBackupChoice: Bool
     private let condition = NSCondition()
     private var response: Response?
     private var closed = false
 
-    init(kind: Kind, workspace: URL, tool: String, title: String, details: String, destination: String? = nil) {
+    init(kind: Kind, workspace: URL, tool: String, title: String, details: String, destination: String? = nil,
+         webQuery: String? = nil, allowBackupChoice: Bool = false) {
         self.kind = kind
         self.workspace = workspace
         self.destination = destination
         self.tool = tool
         self.title = title
         self.details = Self.display(details)
+        self.webQuery = webQuery
+        self.allowBackupChoice = allowBackupChoice
     }
 
     public var displayWorkspace: String { Self.display(destination ?? workspace.path) }
@@ -112,6 +121,9 @@ public final class AgentInteraction: Identifiable, @unchecked Sendable {
         guard !closed, response == nil else { return false }
         switch (kind, value) {
         case (.permission, .allowOnce), (_, .deny): break
+        case let (.permission, .search(query, backup)):
+            guard webQuery != nil, !backup || allowBackupChoice,
+                  (try? WebPolicy.query(query)) == query else { return false }
         case let (.question, .answer(text)):
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   text.utf8.count <= 8192 else { return false }

@@ -14,7 +14,10 @@ func main() throws {
       MODE: standard (default), confirm, workspace, read-only, verify
       read-only and verify are temporary and cannot resume saved work.
       Approval requires an interactive terminal. Move and delete always require approval.
-    qwen-agent chat MODEL [--json] PROMPT [FOLLOW_UP ...]
+    qwen-agent chat MODEL [--json] [WEB_OPTIONS] [--] PROMPT [FOLLOW_UP ...]
+      Chat and project commands accept --web off|ask (ask on interactive terminals, otherwise off).
+      --web-query QUERY authorizes one Exa search and reading public results. Optional --web-fallback parallel.
+      --web-url HTTPS_URL reads one public page directly. Explicit inputs apply only to the first request.
     qwen-agent connectors list
     qwen-agent connectors remove LABEL
     qwen-agent connectors add NAME [--account ACCOUNT] [--read TOOL ...] --url URL [--bearer]
@@ -94,8 +97,8 @@ func main() throws {
         return
     }
     if ["implement", "resume", "inspect", "verify", "chat"].contains(args[0]) {
-        let json = args[0] == "chat" && args[2] == "--json"
-        guard args.count >= (args[0] == "chat" && !json ? 3 : 4) else { throw EngineError(usage) }
+        let chat = args[0] == "chat" ? try ChatOptions(Array(args.dropFirst(2))) : nil
+        guard chat != nil || args.count >= 4 else { throw EngineError(usage) }
         let options = try ToolOptions(args[0] == "chat" ? [] : Array(args.dropFirst(4)), command: args[0],
                                       request: args[0] == "chat" ? "" : args[3])
         let stop = StopToken()
@@ -106,11 +109,23 @@ func main() throws {
         defer { interrupt.cancel() }
         let context = try QwenDecoder.selectedContextLength(ProcessInfo.processInfo.environment["QWEN_CONTEXT_TOKENS"])
         let agent = try CodingAgent(modelDirectory:dir,contextLength:context,reuseToolPrefix:false)
-        if args[0] == "chat" {
-            for (i,prompt) in args.dropFirst(json ? 3 : 2).enumerated() {
-                let reply = try agent.chat(prompt,continuing:i > 0,stop:stop)
-                if json { print(String(decoding:try JSONEncoder().encode(reply),as:UTF8.self)) }
-                else { print(AgentInteraction.display(reply.text)) }
+        if let chat {
+            var history = [ChatExchange]()
+            for (i, prompt) in chat.prompts.enumerated() {
+                var access = options.access(stop: stop)
+                access.web = i == 0 || chat.web == .ask ? chat.web : .off
+                let cached = i > 0 && agent.canContinueChat(web: access.web)
+                let reply = try agent.chat(prompt, continuing: cached, history: cached ? [] : history,
+                                           stop: stop, access: access, event: { event in
+                    if event.operation.hasPrefix("web_") {
+                        FileHandle.standardError.write(Data((AgentInteraction.display(event.message) + "\n").utf8))
+                    }
+                })
+                var exchange = ChatExchange(request: prompt, answer: reply.text)
+                exchange.webSources = reply.webSources
+                history.append(exchange)
+                if chat.json { print(String(decoding:try JSONEncoder().encode(reply),as:UTF8.self)) }
+                else { print(AgentInteraction.display(reply.displayedText)) }
             }
             return
         }

@@ -92,7 +92,7 @@ private actor RecordingWorker: Worker {
 }
 
 @MainActor
-private func preview(_ content: some View, _ name: String, size: CGSize) async throws {
+func preview(_ content: some View, _ name: String, size: CGSize) async throws {
     _ = NSApplication.shared
     let host = NSHostingController(rootView: content)
     let fitting = host.sizeThatFits(in: size)

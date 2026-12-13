@@ -49,6 +49,7 @@ extension QwenTokenizer {
 
 public final class CodingAgent {
     var inferenceRecorder: InferenceRecorder?
+    var webTransport: any WebTransport = PublicWebTransport()
     let tokenizer: QwenTokenizer
     let decoder: QwenDecoder
     let modelDirectory: URL
@@ -56,6 +57,13 @@ public final class CodingAgent {
     private let reuseToolPrefix: Bool
     var toolPrefix: ToolPrefix?
     private var draftStorage: NativeDraft.Storage?
+
+    // Capture whole prefill batches of built-in instructions only. No user
+    // input, project guidance, source identifiers or approval state.
+    func reusablePrefix(_ fixed: [Int], verified: VerifiedGeneration?) -> [Int] {
+        guard reuseToolPrefix, verified != nil, decoder.contextLength > 2048 else { return [] }
+        return Array(fixed.prefix(fixed.count / decoder.prefillWidth * decoder.prefillWidth))
+    }
 
     func newVerifier(stops: Set<Int>) throws -> VerifiedGeneration {
         let verifier = try VerifiedGeneration(decoder:decoder,stopIDs:stops,storage:draftStorage)
@@ -144,13 +152,27 @@ public final class CodingAgent {
         metrics.guidanceDiscoverySeconds = ProcessInfo.processInfo.systemUptime - start
         try stop.check()
         let fixed = try tokenizer.toolInstructions(effort: effort, access: access, skills: guidance.hasSkills)
+        func newWeb(_ text: String, correcting: Bool = false) -> WebSession? {
+            // A correction invalidates all preapproved inputs. Only interactive
+            // requests can ask again, using refs from the new instruction.
+            if correcting && access.web != .ask { return nil }
+            return WebSession(request: text, access: access, tokenizer: tokenizer,
+                              context: decoder.contextLength, stop: stop, transport: webTransport)
+        }
+        var web = newWeb(request)
         func prompt(_ input: String) throws -> [Int] {
-            try guidance.prompt(input, tokenizer: tokenizer, effort: effort, fixed: fixed, context: decoder.contextLength)
+            let base = try guidance.prompt(input, tokenizer: tokenizer, effort: effort, fixed: fixed, context: decoder.contextLength)
+            let prepared = try tokenizer.addWebNote(web?.promptNote, to: base, effort: effort, beforeRequest: true)
+            guard prepared.count + 128 < decoder.contextLength else {
+                throw EngineError("依頼と履歴が文脈長を超えています。依頼を短くしてください。")
+            }
+            return prepared
         }
         // Invalid selections and oversized initial prompts must not strand a
         // new project with a half-created session.
         let first = resume ? nil : try prompt(request)
         let ws = try CodingWorkspace(root: directory, stop: stop, resume: resume, access: access, guidance: guidance)
+        ws.web = web
         if resume { try guidance.restore(from: ws.journal) }
         func publishGuidance() throws {
             for update in guidance.pendingEvents() {
@@ -193,16 +215,25 @@ public final class CodingAgent {
         try ws.recordConfiguration(model:modelDirectory,revision:decoder.modelRevision,effort:effort,contextLength:decoder.contextLength,expertWeightMode:decoder.expertWeightMode,seed:generator.state,generation:mode)
         let end = try tokenizer.special("<|im_end|>"), stopText = try tokenizer.special("<|endoftext|>")
         let verified = mode == .verified ? try newVerifier(stops:[end,stopText]) : nil
-        let prefixSize = fixed.count / decoder.prefillWidth * decoder.prefillWidth
-        let cacheable = reuseToolPrefix && verified != nil && decoder.contextLength > 2048
-            ? Array(fixed.prefix(prefixSize)) : []
+        let cacheable = reusablePrefix(fixed, verified: verified)
         let turns = ToolTurns(tokenizer:tokenizer, effort:effort, ws:ws)
+        if let web, let call = web.initial {
+            do {
+                let result = try web.perform(call, explicit: true, remaining: decoder.remainingTokens - pending.count) { update in
+                    if update.operation != "progress" { try ws.record(update) }
+                    event(update)
+                }
+                pending = try tokenizer.addWebNote(result, to: pending, effort: effort, beforeRequest: true)
+            } catch is SupersededTool { /* take the new instruction in the loop */ }
+        }
         var turnsUsed = 0
         var unfinishedReplies = 0
         replyLoop: while turnsUsed < 40 {
             try stop.check()
             let corrections = stop.takeUpdates()
             if !corrections.isEmpty {
+                web = newWeb(corrections.map(\.text).joined(separator: "\n"), correcting: true)
+                ws.web = web
                 for correction in corrections {
                     try guidance.select(correction.text, skills: correction.skills, expected: correction.expectedRevisions)
                 }
@@ -243,7 +274,7 @@ public final class CodingAgent {
             unfinishedReplies = 0
             if stop.hasInstructions { continue }
             turnsUsed += 1
-            switch try turns.consume(answer, event:event) {
+            switch try turns.consume(answer, remainingTokens: decoder.remainingTokens, event:event) {
             case let .finished(summary): return summary
             case let .next(input): pending = input
             }

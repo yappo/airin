@@ -67,6 +67,7 @@ struct Job: Sendable {
     let interactive: Bool
     var guidance = GuidanceOptions()
     var connector: ConnectorRequest?
+    var web: WebAccess = .off
 }
 
 enum Update: Sendable {
@@ -75,7 +76,7 @@ enum Update: Sendable {
     case event(AgentEvent)
     case interaction(AgentInteraction)
     case fragment(String)
-    case answer(String, speed: Double?, source: ConnectorSource? = nil)
+    case answer(String, speed: Double?, source: ConnectorSource? = nil, web: [WebSource]? = nil)
 }
 
 protocol Worker: Sendable {
@@ -114,9 +115,10 @@ actor ModelWorker: Worker {
         activeChat = nil
         engine.observeInference { updates.yield(.inference($0)) }
         defer { engine.observeInference(nil) }
-        let access = job.interactive ? ToolAccess(mode: job.toolMode) { prompt in
+        var access = job.interactive ? ToolAccess(mode: job.toolMode) { prompt in
             if case .terminated = updates.yield(.interaction(prompt)) { prompt.respond(.deny) }
         } : ToolAccess(mode: job.toolMode)
+        if job.connector == nil { access.web = job.web }
         do {
             switch job.kind {
             case let .project(workspace, resume):
@@ -132,13 +134,13 @@ actor ModelWorker: Worker {
                     updates.yield(.answer(reply.text, speed: reply.tokensPerSecond, source: reply.source))
                     return
                 }
-                let cached = previous == id && !history.isEmpty
+                let cached = previous == id && !history.isEmpty && engine.canContinueChat(web: access.web)
                 let reply = try engine.chat(job.request, continuing: cached, history: cached ? [] : history,
-                                            generation: selected.generation, stop: stop,
+                                            generation: selected.generation, stop: stop, access: access,
                                             event: { updates.yield(.event($0)) },
                                             partial: { updates.yield(.fragment($0)) })
                 activeChat = id
-                updates.yield(.answer(reply.text, speed: reply.tokensPerSecond))
+                updates.yield(.answer(reply.text, speed: reply.tokensPerSecond, web: reply.webSources))
             }
         } catch {
             if selected.contextLength > QwenDecoder.defaultContextLength { self.engine = nil }

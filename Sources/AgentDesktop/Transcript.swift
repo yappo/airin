@@ -23,7 +23,7 @@ struct Transcript: View {
                         ForEach(chat.exchanges.indices, id: \.self) { i in
                             let exchange = chat.exchanges[i]
                             Question(text: exchange.request)
-                            Response(text: exchange.answer, chat: true, source: exchange.source,
+                            Response(text: exchange.answer, chat: true, source: exchange.source, webSources: exchange.webSources,
                                      speed: i == chat.exchanges.count - 1 ? chat.lastSpeed : nil)
                         }
                         if !chat.question.isEmpty {
@@ -296,6 +296,7 @@ private struct Response: View {
     var mode = ToolMode.standard
     var evidence: AgentEvent?
     var source: ConnectorSource?
+    var webSources: [WebSource]?
     var speed: Double?
     var streaming = false
     var interrupted = false
@@ -310,12 +311,14 @@ private struct Response: View {
                     Text(String(format: "%.1f tok/s", speed)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 Spacer()
-                CopyButton(text: evidence?.reportedText ?? (text + (source.map { "\n\n" + $0.display } ?? "")))
+                CopyButton(text: evidence?.reportedText ?? (text + (source.map { "\n\n" + $0.display } ?? "") + WebSource.appendix(webSources)))
             }
             if streaming {
                 Text(verbatim: text).textSelection(.enabled).lineSpacing(4)
             } else {
-                MessageBody(text: text)
+                MessageBody(text: text, webLinks: (webSources ?? evidence?.webSources).map {
+                    Dictionary(uniqueKeysWithValues: $0.map { ($0.id, $0.url) })
+                })
             }
             if let source {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -329,6 +332,9 @@ private struct Response: View {
             }
             if let note = evidence?.verificationNote {
                 VerificationNotice(text: note, warning: evidence?.comparison != nil, runDetails: evidence?.runDetails)
+            }
+            if let pages = webSources ?? evidence?.webSources {
+                WebReferences(pages: pages)
             }
         }.font(.system(size: 14)).frame(maxWidth: .infinity, alignment: .leading)
     }

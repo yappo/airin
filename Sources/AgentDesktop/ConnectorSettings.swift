@@ -10,7 +10,7 @@ struct ConnectorMenu: View {
         let current = session.chat?.connector
         Menu {
             Button { session.selectConnector(nil) } label: {
-                Label("この Mac だけ", systemImage: current == nil ? "checkmark" : "lock")
+                Label("コネクターなし", systemImage: current == nil ? "checkmark" : "lock")
             }
             if !session.connectors.isEmpty {
                 Divider()
@@ -26,13 +26,13 @@ struct ConnectorMenu: View {
                 session.showConnectors = true
             }
         } label: {
-            Label(current?.label ?? "この Mac だけ", systemImage: current == nil ? "lock" : "link")
+            Label(current?.label ?? "コネクターなし", systemImage: current == nil ? "lock" : "link")
                 .lineLimit(1).truncationMode(.middle)
         }
         .menuStyle(.borderlessButton).controlSize(.regular).disabled(session.busy)
         .frame(maxWidth: 230, alignment: .leading)
         .help(current.map { "\($0.label)　\($0.endpoint.display)" } ?? "接続先を選ぶか、MCP コネクターを追加します")
-        .accessibilityLabel("相談の接続先　" + (current?.label ?? "この Mac だけ"))
+        .accessibilityLabel("相談の接続先　" + (current?.label ?? "コネクターなし"))
     }
 }
 
@@ -90,7 +90,7 @@ struct ConnectorSettings: View {
                 }
                 if let error { Text(error).foregroundStyle(.red) }
                 HStack {
-                    Button("この Mac だけに戻す") {
+                    Button("コネクターを使わない") {
                         session.selectConnector(nil)
                         dismiss()
                     }.disabled(session.chat?.connector == nil)

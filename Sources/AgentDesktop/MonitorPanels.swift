@@ -126,6 +126,12 @@ struct ToolsPanel: View {
                                 }
                                 Text("時間は終了した呼び出しの合計で、確認待ちを含みます。")
                                     .font(.caption).foregroundStyle(.secondary)
+                                if tools.web.requests > 0 || tools.web.confirmations > 0 {
+                                    Divider()
+                                    LabeledContent("Web の通信（\(tools.web.requests) 回）", value: MonitorFormat.duration(tools.web.communicating))
+                                    LabeledContent("確認待ち（\(tools.web.confirmations) 回）", value: MonitorFormat.duration(tools.web.waiting))
+                                    LabeledContent("モデルに渡した検索結果と本文", value: "\(tools.web.tokens) トークン")
+                                }
                                 if let timing = run.connector {
                                     Divider()
                                     LabeledContent("コネクターの通信", value: MonitorFormat.duration(timing.communicating))
@@ -138,7 +144,7 @@ struct ToolsPanel: View {
                 }
             }
             if tools.entries.isEmpty {
-                Label(run.isChat && run.connector == nil ? "この相談ではツールを使いません" : "まだ呼び出しはありません", systemImage: "wrench.and.screwdriver")
+                Label(run.isChat && run.connector == nil && !run.webAvailable ? "この相談ではツールを使いません" : "まだ呼び出しはありません", systemImage: "wrench.and.screwdriver")
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 67)
             } else {
                 if let timing = run.connector, timing.stage != .idle {

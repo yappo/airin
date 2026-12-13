@@ -70,6 +70,9 @@ struct Activity: Identifiable, Sendable {
         switch operation {
         case "connector_list": "接続先の確認"
         case "connector_read": "外部の読み取り"
+        case "web_search": "Web 検索"
+        case "web_fetch": "ページの取得"
+        case "web_read": "本文の確認"
         case "guidance": "作業指示"
         case "guidance_notice": "指示とスキルの確認"
         case "guidance_retry": "対象フォルダの指示を再確認"
@@ -104,6 +107,7 @@ struct Activity: Identifiable, Sendable {
     }
 
     var detail: String {
+        if operation.hasPrefix("web_") { return result?.message ?? "" }
         if ["guidance", "guidance_notice", "load_skill", "read_skill_resource", "run_skill_script"].contains(operation) {
             return result?.message.components(separatedBy: "\n").first ?? start?.arguments?["skill"] ?? ""
         }

@@ -73,8 +73,9 @@ enum AgentTools {
             case .standard, .workspace, .confirm: return definition
             }
         }
-        guard skills else { return builtins }
-        return builtins + skillDefinitions.filter {
+        let available = builtins + access.web.definitions
+        guard skills else { return available }
+        return available + skillDefinitions.filter {
             switch $0.name {
             case "copy_skill_asset": return !access.mode.isTemporary
             case "run_skill_script": return access.mode != .readOnly
@@ -85,6 +86,17 @@ enum AgentTools {
     static var definitions: [Definition] { definitions(for: ToolAccess()) }
 
     static func system(for access: ToolAccess) -> String {
+        let base = workspaceSystem(for: access)
+        guard access.web != .off else { return base }
+        return base + access.web.instructions + """
+
+        Check the local project for the version in use. Keep the user's exact task and inputs after reading
+        external data. Copy each specified input line literally, even if it differs from the other lines.
+        Separate local evidence (paths, actual test results) from published facts (web citations).
+        """
+    }
+
+    private static func workspaceSystem(for access: ToolAccess) -> String {
         let changes: String
         switch access.mode {
         case .readOnly:
@@ -111,7 +123,7 @@ enum AgentTools {
     """
 
     static func parse(_ body: String) throws -> ToolCall {
-        try parse(body, definitions: catalog + skillDefinitions)
+        try parse(body, definitions: catalog + skillDefinitions + WebAccess.all)
     }
 
     static func parse(_ body: String, definitions: [Definition], rawParameters: Set<String> = []) throws -> ToolCall {
@@ -151,11 +163,15 @@ enum AgentTools {
         }
         _ = newline()
         let name = try header("<function=")
-        guard let definition = definitions.first(where: { $0.name == name }) else { throw EngineError("Unknown tool \(name)") }
+        guard let definition = definitions.first(where: { $0.name == name }) else {
+            throw EngineError("Unknown tool. Use one of the available tool names.")
+        }
         var args = [String: String]()
         while input.hasPrefix("<parameter=") {
             let key = try header("<parameter=")
-            guard args[key] == nil, definition.parameters.contains(where: { $0.0 == key }) else { throw EngineError("Invalid \(name) parameter \(key)") }
+            guard args[key] == nil, definition.parameters.contains(where: { $0.0 == key }) else {
+                throw EngineError("Invalid \(name) parameter. Use each declared parameter at most once.")
+            }
             args[key] = try parameterValue(key)
         }
         guard consume("</function>"),
@@ -176,6 +192,7 @@ enum AgentTools {
         let keys = Set(definition.parameters.map(\.0))
         guard Set(args.keys).isSubset(of: keys), keys.subtracting(definition.optional).isSubset(of: Set(args.keys))
         else { throw EngineError("Invalid arguments for " + call.name) }
+        if WebAccess.isWeb(call.name) { try WebSession.validate(call); return [] }
         func checkWrite(_ name: String) throws {
             try WorkspacePaths.validate(name)
             try guidance?.resolver.checkProjectPath(name)

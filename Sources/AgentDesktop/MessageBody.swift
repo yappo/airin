@@ -10,7 +10,9 @@ struct MessageBody: View {
     }
 
     let blocks: [Block]
-    init(text: String) {
+    let webLinks: [String:URL]?
+    init(text: String, webLinks: [String:URL]? = nil) {
+        self.webLinks = webLinks
         var blocks = [Block]()
         var language: String?
         var pending = [String]()
@@ -108,13 +110,29 @@ struct MessageBody: View {
         }
     }
 
-    private func prose(_ text: String) -> some View {
+    func formatted(_ text: String) -> AttributedString {
         var value = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(text)
-        // An answer must not be able to launch a local file or an app via a link.
-        for run in value.runs where run.link != nil {
-            if !["http", "https"].contains(run.link?.scheme?.lowercased() ?? "") { value[run.range].link = nil }
+        // For a Web answer only the pages actually read can become links.
+        // The model can cite an ID but cannot choose its destination.
+        for run in value.runs {
+            guard let url = run.link else { continue }
+            if !["http", "https"].contains(url.scheme?.lowercased() ?? "") ||
+                webLinks?.values.contains(url) == false { value[run.range].link = nil }
         }
-        return Text(value).textSelection(.enabled)
+        if let webLinks {
+            for (id, url) in webLinks {
+                var start = value.startIndex
+                while start < value.endIndex, let range = value[start...].range(of: "[\(id)]") {
+                    value[range].link = url
+                    start = range.upperBound
+                }
+            }
+        }
+        return value
+    }
+
+    private func prose(_ text: String) -> some View {
+        Text(formatted(text)).textSelection(.enabled)
     }
 }

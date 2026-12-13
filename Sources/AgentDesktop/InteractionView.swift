@@ -8,14 +8,17 @@ struct InteractionView: View {
     let respond: (AgentInteraction.Response) -> Void
     let stop: () -> Void
     @State private var answer = ""
+    @State private var backup = false
     @FocusState private var focused: Bool
 
     private var asking: Bool { request.kind == .question }
+    private var web: Bool { request.tool == "web_search" || request.tool == "web_fetch" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label(asking ? "回答待ち" : "操作の確認", systemImage: asking ? "questionmark.bubble" : "lock.shield")
+                Label(web ? "Web の利用" : asking ? "回答待ち" : "操作の確認",
+                      systemImage: web ? "globe" : asking ? "questionmark.bubble" : "lock.shield")
                     .foregroundStyle(Color.accentColor)
                 Spacer()
                 Button("停止", systemImage: "stop.fill", action: stop)
@@ -23,20 +26,28 @@ struct InteractionView: View {
             }
             Text(verbatim: request.title).font(.title2.bold())
             VStack(alignment: .leading, spacing: 5) {
-                Text(verbatim: request.tool).font(.callout.monospaced())
+                if !web { Text(verbatim: request.tool).font(.callout.monospaced()) }
                 Text(verbatim: request.displayWorkspace).foregroundStyle(.secondary)
                     .lineLimit(2).truncationMode(.middle).help(request.displayWorkspace).textSelection(.enabled)
             }
-            ScrollView {
-                Text(verbatim: request.details).font(asking ? .body : .system(.body, design: .monospaced))
-                    .lineSpacing(3).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .vertical) {
+                if web { details.fixedSize(horizontal: false, vertical: true) }
+                ScrollView {
+                    details
+                }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .padding(14)
+                    .background(.quinary, in: RoundedRectangle(cornerRadius: 10))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(.quinary, in: RoundedRectangle(cornerRadius: 10))
-            if asking {
+            if request.webQuery != nil {
+                TextField("Exa に送る検索語", text: $answer, axis: .vertical)
+                    .lineLimit(1...4).textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                if request.allowBackupChoice {
+                    BackupChoice(query: answer, enabled: $backup)
+                }
+                if (try? WebAccess.checkedQuery(answer)) != answer {
+                    Text("前後の空白や秘密情報を含まない短い検索語を入力してください。").foregroundStyle(.orange)
+                }
+            } else if asking {
                 TextField("回答を入力…", text: $answer, axis: .vertical)
                     .lineLimit(2...4).textFieldStyle(.roundedBorder).focused($focused)
                 Text("回答は依頼の補足として使います。パスワードや秘密鍵は入力しないでください。")
@@ -49,7 +60,11 @@ struct InteractionView: View {
                 Button(asking ? "スキップ" : "拒否して停止") { respond(.deny) }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                if asking {
+                if request.webQuery != nil {
+                    Button("検索する") { respond(.search(query: answer, allowParallel: backup)) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled((try? WebAccess.checkedQuery(answer)) != answer)
+                } else if asking {
                     Button("回答を送る") { respond(.answer(answer)) }
                         .buttonStyle(.borderedProminent)
                         .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || answer.utf8.count > 8192)
@@ -59,8 +74,20 @@ struct InteractionView: View {
                 }
             }.controlSize(.large)
         }
-        .frame(maxWidth: 760)
+        .frame(maxWidth: web ? 540 : 760)
         .padding(24)
-        .onAppear { focused = asking }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            answer = request.webQuery ?? ""
+            focused = asking
+        }
+    }
+
+    private var details: some View {
+        Text(verbatim: request.details).font(asking || web ? .body : .system(.body, design: .monospaced))
+            .lineSpacing(3).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(web ? 0 : 14)
     }
 }

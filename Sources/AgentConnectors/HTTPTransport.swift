@@ -147,13 +147,14 @@ actor ConnectorHTTP: Transport {
 
 /// Incremental SSE framing. A server can keep the stream open after returning
 /// the result. Never buffer an unbounded line waiting for EOF.
-struct EventStream {
+package struct EventStream {
+    package init() {}
     private var line = Data()
     private var data = Data()
     private var cr = false
     private var first = true
 
-    mutating func consume(_ byte: UInt8) -> Data? {
+    package mutating func consume(_ byte: UInt8) -> Data? {
         defer { cr = byte == 13 }
         if cr && byte == 10 { return nil }
         guard byte == 10 || byte == 13 else { line.append(byte); return nil }

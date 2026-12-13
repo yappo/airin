@@ -19,7 +19,7 @@ struct ToolTurns {
         return String(head.prefix(Self.previewCharacters / 2)) + "\n… (omitted, request a smaller range) …\n" + String(tail.suffix(Self.previewCharacters / 2))
     }
 
-    func consume(_ answer: [Int], event: (AgentEvent) -> Void) throws -> TurnResult {
+    func consume(_ answer: [Int], remainingTokens: Int = .max, event: (AgentEvent) -> Void) throws -> TurnResult {
         let end = try tokenizer.special("<|im_end|>")
         let open = try tokenizer.special("<tool_call>"), close = try tokenizer.special("</tool_call>")
         let endThinking = try tokenizer.special("</think>")
@@ -64,6 +64,9 @@ struct ToolTurns {
                 remaining = body[body.index(after: finish)...]
             }
             guard !remaining.contains(close) else { throw EngineError("Unexpected tool call terminator") }
+            if calls.count > 1, calls.contains(where: { WebAccess.isWeb($0.name) }) {
+                throw EngineError("No actions taken. Send a single web call alone, then read the result.")
+            }
             if calls.count > 1, calls.contains(where: { $0.name == "load_skill" }) {
                 throw EngineError("No actions taken. Send load_skill alone and read the instructions before further calls.")
             }
@@ -85,6 +88,16 @@ struct ToolTurns {
             let failure = AgentEvent(operation: "tool_error", message: error.localizedDescription, success: false)
             results.append(failure)
             try ws.record(failure); event(failure)
+        }
+        if let call = calls.first, WebAccess.isWeb(call.name) {
+            guard let web = ws.web else { throw WebFailure.unavailable }
+            do {
+                let reply = try web.perform(call, remaining: remainingTokens) { update in
+                    if update.operation != "progress" { try ws.record(update) }
+                    event(update)
+                }
+                return .next(try tokenizer.webFeedback(reply, effort: effort))
+            } catch is SupersededTool { return .next([]) }
         }
         for var call in calls {
             try ws.stop.check()
@@ -134,7 +147,7 @@ struct ToolTurns {
         if results.isEmpty {
             if ws.stop.hasInstructions { return .next([]) }
             let mode = ws.access.mode
-            let summary = tokenizer.decode(Array(visible)).trimmingCharacters(in: .whitespacesAndNewlines)
+            var summary = tokenizer.decode(Array(visible)).trimmingCharacters(in: .whitespacesAndNewlines)
             let currentBuild = try !mode.isTemporary && ws.hasBuiltChanges && ws.verified()
             let verified = switch mode {
             case .readOnly: ws.inspected
@@ -145,13 +158,20 @@ struct ToolTurns {
             if ws.stop.hasInstructions { return .next([]) }
             let review = verified && !summary.isEmpty ? ws.comparisons.takeReview() : nil
             if verified && !summary.isEmpty && review == nil {
+                if let web = ws.web {
+                    switch try web.checkAnswer(summary) {
+                    case .feedback(let retry): return .next(try tokenizer.webFeedback(retry, effort: effort))
+                    case .answer(let checked): summary = checked
+                    }
+                }
                 let warnings = [ws.checks.warning, ws.comparisons.notice].compactMap { $0 }
                 let records = [ws.checks.summary, ws.comparisons.runSummary].compactMap { $0 }
                 let details = ws.comparisons.runDetails
-                let done = AgentEvent(operation: "complete", message: summary, success: true,
+                var done = AgentEvent(operation: "complete", message: summary, success: true,
                                       comparison: warnings.isEmpty ? nil : warnings.joined(separator: "\n"),
                                       executionSummary: records.isEmpty ? nil : records.joined(separator: "\n"),
                                       runDetails: details.isEmpty ? nil : details)
+                if let web = ws.web, !web.sources.isEmpty { done.webSources = web.sources }
                 try ws.record(done); event(done)
                 return .finished(done.reportedText)
             }
