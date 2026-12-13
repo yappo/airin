@@ -26,7 +26,7 @@ M4 Air 32 GB、Xcode起動中、全40層をGPUに割り当てた署名済みの�
 
 ## ビルドと起動
 
-Xcode の macOS SDK と Metal Toolchain を使用する。初回ビルドでは SwiftPM が [Yams](https://github.com/jpsim/Yams) と [TOMLDecoder](https://github.com/dduan/TOMLDecoder) を [固定したバージョン](Package.resolved) で取得する。指示とスキルの利用時にはこれらの取得や Codex の起動は不要。ここでの作業ディレクトリはパッケージのルート。
+Xcode の macOS SDK と Metal Toolchain を使用する。[MCP の Swift SDK](https://github.com/modelcontextprotocol/swift-sdk/blob/1.0.0-rc.1/Package.swift) のビルドには Swift 6.2.3 以降が必要。この Mac では Swift 6.4.2 で検証している。初回ビルドで SwiftPM が [Yams](https://github.com/jpsim/Yams)、[TOMLDecoder](https://github.com/dduan/TOMLDecoder)、MCP、[JSON Schema](https://github.com/ajevans99/swift-json-schema/releases/tag/v0.14.0) などを [固定したバージョン](Package.resolved) で取得する。指示とスキルの利用時にはこれらの取得や Codex の起動は不要。ここでの作業ディレクトリはパッケージのルート。
 
 ```sh
 swift test
@@ -149,7 +149,7 @@ workspace="$(mktemp -d)"
 
 ### 相談する
 
-サイドバーで「新しい相談」（⇧⌘N）を選んで入力し、「送信」または ⌘Return で送る。続けて送ると直前までのやりとりを引き継ぎ、新しい入力だけを読み込む。回答は生成中から表示される。作業フォルダは不要で、ファイル操作、カレンダーの更新、メール送信などのツールは呼び出さない。
+サイドバーで「新しい相談」（⇧⌘N）を選んで入力し、「送信」または ⌘Return で送る。作業フォルダは不要。既定の「この Mac だけ」では外部ツールを呼ばず、回答は生成中から表示される。続けて送ると直前までのやりとりを引き継ぎ、新しい入力だけを読み込む。
 
 相談の履歴はアプリのメモリ内だけに保持する。サイドバーから別の相談に戻れる。別の相談や実装でモデルを使った後は、戻った相談の完了済みのやりとりを読み直す。中断した回答は次の質問の前提に含めない。相談を右クリックすると個別に削除できる。ターミナルからは `open -n ".build/Local Coding Agent.app" --args --chat '夕食の献立を考えてください。'` で起動できる。
 
@@ -159,6 +159,18 @@ CLIでは、同じ呼び出しに渡した引数を順番に一つの会話と�
 .build/release/qwen-agent chat "$model" \
   '10時から11時に打合せ、13時から14時に面談があります。9時から17時の空き時間を教えて。' \
   '面談が15時まで延びたので、空き時間を更新して。'
+```
+
+### MCP コネクターで調べる
+
+「新しい相談」の入力欄で「この Mac だけ」→「コネクターを管理…」→「追加…」を開く。信頼できる MCP サーバーと、読み取りに使う操作を選ぶ。質問ごとに送信先と引数を確認して許可すると、回答に接続名、操作名、取得時刻が付く。コネクターは「相談」専用で、実装やスキルから自動では起動しない。
+
+[アプリと CLI の設定手順、権限、保存範囲、対応する接続方法](CONNECTORS.md) に詳細をまとめた。次の例は登録せずに [テスト用の予定表](Tests/Fixtures/mcp_calendar.py) に一度だけ質問する。実アカウントや API キーは不要。
+
+```sh
+.build/release/qwen-agent connected-chat "$model" --once \
+  '明日の最初の予定は何時から？ 内容も教えて' テスト予定表 \
+  --read list_events --stdio /usr/bin/python3 -- -B "$PWD/Tests/Fixtures/mcp_calendar.py"
 ```
 
 ### 実装する

@@ -126,15 +126,29 @@ struct ToolsPanel: View {
                                 }
                                 Text("時間は終了した呼び出しの合計で、確認待ちを含みます。")
                                     .font(.caption).foregroundStyle(.secondary)
+                                if let timing = run.connector {
+                                    Divider()
+                                    LabeledContent("コネクターの通信", value: MonitorFormat.duration(timing.communicating))
+                                    LabeledContent("確認待ち（\(timing.confirmations) 回）", value: MonitorFormat.duration(timing.waiting))
+                                    LabeledContent("取得したテキスト", value: "\(timing.resultBytes) B" + (timing.partial ? "（一部）" : ""))
+                                }
                             }
                             .padding().frame(width: 420).monospacedDigit()
                         }
                 }
             }
             if tools.entries.isEmpty {
-                Label(run.isChat ? "相談ではツールを使いません" : "まだ呼び出しはありません", systemImage: "wrench.and.screwdriver")
+                Label(run.isChat && run.connector == nil ? "この相談ではツールを使いません" : "まだ呼び出しはありません", systemImage: "wrench.and.screwdriver")
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 67)
             } else {
+                if let timing = run.connector, timing.stage != .idle {
+                    switch timing.stage {
+                    case .waiting: Text("許可を待っています").foregroundStyle(.secondary)
+                    case .listing: Text("操作一覧を確認中").foregroundStyle(.secondary)
+                    case .reading: Text("接続先から読み取り中").foregroundStyle(.secondary)
+                    case .idle: EmptyView()
+                    }
+                }
                 ForEach(tools.entries.prefix(3)) { entry in row(entry, detailed: false) }
             }
             Spacer(minLength: 0)

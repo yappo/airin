@@ -62,6 +62,7 @@ public final class AgentInteraction: Identifiable, @unchecked Sendable {
     public let id = UUID()
     public let kind: Kind
     public let workspace: URL
+    private let destination: String?
     public let tool: String
     public let title: String
     public let details: String
@@ -69,15 +70,27 @@ public final class AgentInteraction: Identifiable, @unchecked Sendable {
     private var response: Response?
     private var closed = false
 
-    init(kind: Kind, workspace: URL, tool: String, title: String, details: String) {
+    init(kind: Kind, workspace: URL, tool: String, title: String, details: String, destination: String? = nil) {
         self.kind = kind
         self.workspace = workspace
+        self.destination = destination
         self.tool = tool
         self.title = title
         self.details = Self.display(details)
     }
 
-    public var displayWorkspace: String { Self.display(workspace.path) }
+    public var displayWorkspace: String { Self.display(destination ?? workspace.path) }
+
+    /// A connector can wait for the user without blocking a Swift worker thread.
+    func approve(stop: StopToken) async throws -> Bool {
+        defer { condition.withLock { closed = true } }
+        while true {
+            try stop.checkBeforeAction()
+            try Task.checkCancellation()
+            if let value = condition.withLock({ response }) { return value == .allowOnce }
+            try await Task.sleep(for: .milliseconds(60))
+        }
+    }
 
     /// Render control sequences as text, including terminal escapes and
     /// bidirectional overrides in a proposed patch. Keep genuine line breaks.

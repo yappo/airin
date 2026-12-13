@@ -12,15 +12,24 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/jpsim/Yams.git", exact: "6.3.0"),
         .package(url: "https://github.com/dduan/TOMLDecoder.git", exact: "0.4.5"),
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", exact: "1.0.0-rc.1"),
+        .package(url: "https://github.com/ajevans99/swift-json-schema.git", exact: "0.14.0"),
+        .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0"),
     ],
     targets: [
-        .target(name: "QwenEngine", dependencies: ["Yams", "TOMLDecoder"],
+        .target(name: "AgentConnectors", dependencies: [
+            .product(name: "MCP", package: "swift-sdk"),
+            .product(name: "Logging", package: "swift-log"),
+            .product(name: "JSONSchema", package: "swift-json-schema"),
+        ]),
+        .target(name: "QwenEngine", dependencies: ["Yams", "TOMLDecoder", "AgentConnectors"],
                 resources: [.copy("Shaders"), .copy("model-manifest.json")]),
-        .executableTarget(name: "AgentCLI", dependencies: ["QwenEngine"]),
-        .executableTarget(name: "AgentDesktop", dependencies: ["QwenEngine"]),
+        .executableTarget(name: "AgentCLI", dependencies: ["QwenEngine", "AgentConnectors"]),
+        .executableTarget(name: "AgentDesktop", dependencies: ["QwenEngine", "AgentConnectors"]),
+        .testTarget(name: "AgentConnectorsTests", dependencies: ["AgentConnectors", .product(name: "MCP", package: "swift-sdk")]),
         .testTarget(name: "AgentCLITests", dependencies: ["AgentCLI", "QwenEngine"]),
-        .testTarget(name: "AgentDesktopTests", dependencies: ["AgentDesktop", "QwenEngine"]),
-        .testTarget(name: "QwenEngineTests", dependencies: ["QwenEngine"]),
+        .testTarget(name: "AgentDesktopTests", dependencies: ["AgentDesktop", "QwenEngine", "AgentConnectors"]),
+        .testTarget(name: "QwenEngineTests", dependencies: ["QwenEngine", "AgentConnectors", .product(name: "MCP", package: "swift-sdk")]),
     ]
 )
 

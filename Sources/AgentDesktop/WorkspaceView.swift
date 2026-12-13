@@ -23,6 +23,7 @@ struct WorkspaceView: View {
                             .font(.system(size: 27, weight: .semibold))
                         Text(introduction)
                             .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .lineLimit(session.chat?.connector == nil ? nil : 3)
                     }.padding(.horizontal, 22).padding(.bottom, 26)
                 } else {
                     Transcript(session: session, review: $review).id(session.page)
@@ -38,7 +39,7 @@ struct WorkspaceView: View {
                         Button("ローカルモデルを選ぶ…", systemImage: "cpu") { session.showSettings = true }
                     }
                     Composer(session: session, focused: $focused).id(session.page)
-                    if session.empty {
+                    if session.empty && session.chat?.connector == nil {
                         suggestions
                     }
                 }
@@ -75,6 +76,9 @@ struct WorkspaceView: View {
     }
 
     private var introduction: String {
+        if let connector = session.chat?.connector {
+            return "「" + connector.label + "」で調べたいことを入力してください。読み取る前に送信内容を確認できます。"
+        }
         if session.chat != nil { return "このMacで回答します。作業フォルダの読み書きは行いません。" }
         if session.workspace == nil { return "作業フォルダを選ぶか、ここにドロップしてください。" }
         if session.inspecting { return "ファイルを読み、根拠となる箇所を示します。調査結果は保存されません。" }
@@ -177,6 +181,10 @@ private struct Composer: View {
             }
             if session.chat == nil, session.workspace != nil {
                 GuidanceBar(session: session)
+            } else if session.chat?.connector?.endpoint.bearer == true && !session.running {
+                SecureField("Bearer トークン（保存しません）", text: $session.connectorToken)
+                    .textFieldStyle(.roundedBorder)
+                    .help("接続先や相談を切り替えると消去します。")
             }
             Text(verbatim: session.draft + " ")
                 .lineLimit(3...7)
@@ -232,8 +240,7 @@ private struct Composer: View {
                             .buttonStyle(.borderedProminent).help("作業フォルダを選ぶ（⌘O）")
                     }
                 } else {
-                    Label("このMacで相談", systemImage: "lock").font(.callout).foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    ConnectorMenu(session: session)
                 }
                 Spacer(minLength: 2)
                 if session.running {

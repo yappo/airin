@@ -89,6 +89,7 @@ struct SessionView: View {
         }
         .frame(minWidth: 760, minHeight: 525)
         .sheet(isPresented: $session.showSettings) { ModelSettingsView(session: session) }
+        .sheet(isPresented: $session.showConnectors) { ConnectorSettings(session: session) }
         .sheet(item: $review) { selection in ReviewView(selection: selection) }
         .alert("この相談を削除しますか？", isPresented: Binding(get: { deleteChat != nil }, set: {
             if !$0 { deleteChat = nil }
@@ -101,6 +102,7 @@ struct SessionView: View {
     }
 
     private var subtitle: String {
+        if session.chat?.connector != nil { return "相談 · コネクターで読み取り" }
         if session.chat != nil { return "相談 · このウインドウ内のみ" }
         if session.inspecting { return "読み取り専用 · 調査結果は保存されません" }
         if session.verifying { return "検証のみ · 検証結果は保存されません" }

@@ -17,6 +17,8 @@ swift Scripts/render-app-icon.swift "$staging/Agent.iconset"
 iconutil -c icns "$staging/Agent.iconset" -o "$contents/Resources/Agent.icns"
 cp "$bin/LocalCodingAgent" "$contents/MacOS/"
 ditto "$bin/NewCodingAgent_QwenEngine.bundle" "$contents/Resources/NewCodingAgent_QwenEngine.bundle"
+ditto "$bin/swift-json-schema_JSONSchema.bundle" "$contents/Resources/swift-json-schema_JSONSchema.bundle"
+ditto "$bin/swift-crypto_Crypto.bundle" "$contents/Resources/swift-crypto_Crypto.bundle"
 xcrun --sdk macosx metal -fmetal-math-mode=safe -c Sources/QwenEngine/Shaders/Qwen.metal -o .build/Qwen.air
 xcrun --sdk macosx metallib .build/Qwen.air -o "$contents/Resources/Qwen.metallib"
 if (( $# )); then

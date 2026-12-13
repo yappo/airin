@@ -68,6 +68,8 @@ struct Activity: Identifiable, Sendable {
 
     var title: String {
         switch operation {
+        case "connector_list": "接続先の確認"
+        case "connector_read": "外部の読み取り"
         case "guidance": "作業指示"
         case "guidance_notice": "指示とスキルの確認"
         case "guidance_retry": "対象フォルダの指示を再確認"

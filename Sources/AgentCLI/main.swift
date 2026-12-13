@@ -15,6 +15,13 @@ func main() throws {
       read-only and verify are temporary and cannot resume saved work.
       Approval requires an interactive terminal. Move and delete always require approval.
     qwen-agent chat MODEL [--json] PROMPT [FOLLOW_UP ...]
+    qwen-agent connectors list
+    qwen-agent connectors remove LABEL
+    qwen-agent connectors add NAME [--account ACCOUNT] [--read TOOL ...] --url URL [--bearer]
+    qwen-agent connectors add NAME [--account ACCOUNT] [--read TOOL ...] --stdio ABSOLUTE_PATH [-- ARG ...]
+    qwen-agent connected-chat MODEL LABEL PROMPT [--json]
+    qwen-agent connected-chat MODEL --once PROMPT NAME [same connection options as connectors add]
+      Adding and using a connector requires an interactive terminal. Credentials are never command arguments.
     qwen-agent generate MODEL PROMPT [max-new-tokens]
     qwen-agent benchmark MODEL PROMPT [max-new-tokens] [--warm]
     qwen-agent tokenize|chat-tokens|tool-fixture MODEL TEXT
@@ -160,7 +167,12 @@ func main() throws {
     default: throw EngineError("Unknown command \(args[0])")
     }
 }
-do { try main() } catch {
+do {
+    let arguments = Array(CommandLine.arguments.dropFirst())
+    if arguments.first == "connectors" || arguments.first == "connected-chat" {
+        try await ConnectorCLI.run(arguments)
+    } else { try main() }
+} catch {
     FileHandle.standardError.write(Data("qwen-agent: \(AgentInteraction.display(error.localizedDescription))\n".utf8))
     exit(1)
 }

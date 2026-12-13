@@ -13,20 +13,25 @@ struct SamplingGenerator: RandomNumberGenerator {
 
 extension QwenTokenizer {
     func toolInstructions(effort: String, access: ToolAccess = ToolAccess(), skills: Bool = false) throws -> [Int] {
+        try toolInstructions(effort: effort, schemas: AgentTools.definitions(for: access, skills: skills).map(\.schema),
+                             system: AgentTools.system(for: access))
+    }
+
+    func toolInstructions(effort: String, schemas: [String], system: String) throws -> [Int] {
         guard ["off","low","high","xhigh"].contains(effort) else { throw EngineError("Invalid reasoning effort") }
         var input = try [special("<|im_start|>")] + encode("system\n")
         input += encode("Reasoning effort is set to \(effort).")
         input += encode("\n\n")
         input += encode("# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>\n")
-        for definition in AgentTools.definitions(for: access, skills: skills) {
-            input += encode(definition.schema)
+        for schema in schemas {
+            input += encode(schema)
             input += encode("\n")
         }
         input += encode("</tools>\n\nIf you choose to call a function, use exactly this format:\n")
         input += try [special("<tool_call>")] + encode("\n")
         input += encode("<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n")
         input += try [special("</tool_call>"),special("<|im_end|>")] + encode("\n")
-        input += try frame(role:"system", content:AgentTools.system(for: access))
+        input += try frame(role:"system", content:system)
         return input
     }
 

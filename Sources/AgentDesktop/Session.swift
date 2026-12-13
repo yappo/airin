@@ -1,4 +1,5 @@
 import AppKit
+import AgentConnectors
 import Observation
 import QwenEngine
 
@@ -10,6 +11,19 @@ final class Discussion: Identifiable {
     var question = ""
     var partial = ""
     var lastSpeed: Double?
+    private(set) var connector: ConnectorProfile?
+    private var historyStart = 0
+    var history: [ChatExchange] { Array(exchanges.dropFirst(historyStart)) }
+
+    func resetHistory() {
+        historyStart = exchanges.count
+    }
+
+    func select(_ value: ConnectorProfile?) {
+        guard connector != value else { return }
+        resetHistory()
+        connector = value
+    }
 
     var title: String {
         let first = exchanges.first?.request ?? (question.isEmpty ? draft : question)
@@ -66,9 +80,22 @@ final class Session {
     var error: String?
     var notice: String?
     var showSettings = false
+    var showConnectors = false
+    let connectorStore: ConnectorStore
+    private(set) var connectors = [ConnectorProfile]()
+    var connectorToken = "" {
+        didSet {
+            guard connectorToken != oldValue, let chat, chat.connector?.endpoint.bearer == true,
+                  !chat.history.isEmpty else { return }
+            chat.resetHistory()
+            notice = "認証情報が変わりました。ここまでの会話を次の質問には使いません。"
+        }
+    }
     var showReview = false
 
-    init(defaults: UserDefaults = .standard, worker: any Worker = ModelWorker()) {
+    init(defaults: UserDefaults = .standard, worker: any Worker = ModelWorker(),
+         connectorStore: ConnectorStore = ConnectorStore()) {
+        self.connectorStore = connectorStore
         self.worker = worker
         self.defaults = defaults
         settings = ModelSettings(defaults: defaults)
@@ -163,7 +190,7 @@ final class Session {
     var canSend: Bool {
         guard !loading, !stopping, settings.directory != nil else { return false }
         if running { return chat == nil && hasText }
-        if chat != nil { return hasText }
+        if let chat { return hasText && (chat.connector?.endpoint.bearer != true || !connectorToken.isEmpty) }
         if temporary { return workspace != nil && hasText }
         return workspace != nil && (hasText || (project.canResume && !project.completed))
     }
@@ -202,6 +229,7 @@ final class Session {
     }
 
     private func changePage() {
+        connectorToken = ""
         refreshID = UUID()
         scanning = false
         overview = nil
@@ -225,7 +253,7 @@ final class Session {
 
     func newChat() {
         guard !busy else { return }
-        let discussion = discussions.first(where: { $0.exchanges.isEmpty && $0.question.isEmpty && $0.draft.isEmpty }) ?? Discussion()
+        let discussion = discussions.first(where: { $0.connector == nil && $0.exchanges.isEmpty && $0.question.isEmpty && $0.draft.isEmpty }) ?? Discussion()
         if !discussions.contains(where: { $0 === discussion }) { discussions.insert(discussion, at: 0) }
         selectChat(discussion)
     }
@@ -234,6 +262,31 @@ final class Session {
         guard !busy else { return }
         changePage()
         chat = discussion
+        refreshConnectors()
+    }
+
+    func refreshConnectors() {
+        guard !busy else { return }
+        do { connectors = try connectorStore.load() }
+        catch { connectors = []; self.error = error.localizedDescription }
+        for discussion in discussions {
+            if let selected = discussion.connector, !connectors.contains(selected) {
+                discussion.select(nil)
+                if discussion === chat {
+                    connectorToken = ""
+                    notice = "接続設定が変わりました。必要な場合は接続先を選び直してください。"
+                }
+            }
+        }
+    }
+
+    func selectConnector(_ profile: ConnectorProfile?, token: String = "") {
+        guard !busy, let chat, chat.connector != profile else { return }
+        if let profile, !connectors.contains(profile) { return }
+        chat.select(profile)
+        connectorToken = profile?.endpoint.bearer == true ? token : ""
+        error = nil
+        notice = chat.exchanges.isEmpty ? nil : "接続先を変更しました。ここまでの会話を次の質問には使いません。"
     }
 
     func removeChat(_ discussion: Discussion) {
@@ -397,7 +450,7 @@ final class Session {
         }
         let kind: Job.Kind
         if let chat {
-            kind = .chat(chat.id, history: chat.exchanges)
+            kind = .chat(chat.id, history: chat.history)
             chat.question = prompt
             chat.partial = ""
             chat.lastSpeed = nil
@@ -407,7 +460,10 @@ final class Session {
             if !project.canResume { project.request = prompt }
             else if !prompt.isEmpty { queue.append(.init(text: prompt, skills: selections)) }
         } else { return }
-        let job = Job(kind: kind, settings: settings, request: prompt, toolMode: toolMode, interactive: !quitAfterRun, guidance: guidance)
+        let connection = chat?.connector.map { ConnectorRequest(profile: $0, store: connectorStore,
+                                                                token: $0.endpoint.bearer ? connectorToken : nil) }
+        let job = Job(kind: kind, settings: settings, request: prompt, toolMode: toolMode, interactive: !quitAfterRun,
+                      guidance: guidance, connector: connection)
         appliedSources.removeAll()
         activeSkills.removeAll()
         monitor.begin(job)
@@ -431,6 +487,8 @@ final class Session {
             switch update {
             case let .inference(value):
                 monitor.receive(value)
+            case let .connector(timing):
+                monitor.receive(timing)
             case let .interaction(request):
                 guard !stopping, pending.isEmpty else { request.respond(.deny); continue }
                 interaction = request
@@ -438,8 +496,10 @@ final class Session {
             case let .fragment(text):
                 chat?.partial += text
                 if !progress.hasPrefix("応答を生成中") { progress = "回答を生成中" }
-            case let .answer(answer, speed):
-                chat?.exchanges.append(ChatExchange(request: job.request, answer: answer))
+            case let .answer(answer, speed, source):
+                var exchange = ChatExchange(request: job.request, answer: answer)
+                exchange.source = source
+                chat?.exchanges.append(exchange)
                 chat?.question = ""
                 chat?.partial = ""
                 chat?.lastSpeed = speed
@@ -447,6 +507,11 @@ final class Session {
             case let .event(event):
                 if event.operation == "progress" { progress = event.message; continue }
                 monitor.receive(event)
+                if job.connector != nil {
+                    progress = event.operation == "start" && event.message == "connector_list"
+                        ? "接続先の操作を確認中" : "回答を準備中"
+                    continue
+                }
                 if event.success, let source = event.arguments?["source"], event.operation == "guidance" {
                     appliedSources.append(source)
                 }
@@ -485,7 +550,7 @@ final class Session {
             }
         }
         interaction = nil
-        project.finish()
+        if chat == nil { project.finish() }
         if toolMode == .workspace { toolMode = .standard }
         for skill in queue.flatMap(\.skills) where !selectedSkills.contains(where: { $0.id == skill.id }) {
             selectedSkills.append(skill)

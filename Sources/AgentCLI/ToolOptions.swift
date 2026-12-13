@@ -51,10 +51,13 @@ struct ToolOptions {
         if command == "resume" && mode.isTemporary { throw EngineError("保存済みの依頼を変えずに調査や検証をするには inspect または verify を使ってください。") }
     }
 
-    func access(stop: StopToken) -> ToolAccess {
+    static var interactive: Bool {
         // Piped input, EOF and background jobs must not grant permissions.
-        guard isatty(STDIN_FILENO) == 1, isatty(STDERR_FILENO) == 1,
-              tcgetpgrp(STDIN_FILENO) == getpgrp() else { return ToolAccess(mode: mode) }
+        isatty(STDIN_FILENO) == 1 && isatty(STDERR_FILENO) == 1 && tcgetpgrp(STDIN_FILENO) == getpgrp()
+    }
+
+    func access(stop: StopToken) -> ToolAccess {
+        guard Self.interactive else { return ToolAccess(mode: mode) }
         return ToolAccess(mode: mode) { prompt in
             let asking = prompt.kind == .question
             let instruction = asking
@@ -75,7 +78,7 @@ struct ToolOptions {
         }
     }
 
-    private static func line(stop: StopToken) -> String? {
+    static func line(stop: StopToken) -> String? {
         var descriptor = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
         var bytes = [UInt8](repeating: 0, count: 8194)
         while !stop.isCancelled {

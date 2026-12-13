@@ -111,6 +111,10 @@ enum AgentTools {
     """
 
     static func parse(_ body: String) throws -> ToolCall {
+        try parse(body, definitions: catalog + skillDefinitions)
+    }
+
+    static func parse(_ body: String, definitions: [Definition], rawParameters: Set<String> = []) throws -> ToolCall {
         var input = body[...]
         func consume(_ text: String) -> Bool {
             guard input.hasPrefix(text) else { return false }
@@ -118,7 +122,7 @@ enum AgentTools {
             return true
         }
         func newline() -> Bool { consume("\r\n") || consume("\n") }
-        func parameterValue() throws -> String {
+        func parameterValue(_ key: String) throws -> String {
             // A generated empty parameter can close immediately after its header.
             // Its closing line must never become part of the next argument's value.
             if input.hasPrefix("</parameter>\n") || input.hasPrefix("</parameter>\r\n") {
@@ -133,6 +137,7 @@ enum AgentTools {
                 guard rest.first == "\n" || rest.first == "\r\n" else { continue }
                 let raw = String(input[..<i])
                 input = rest.dropFirst()
+                if rawParameters.contains(key) { return raw }
                 return (try? JSONDecoder().decode(String.self, from:Data(raw.utf8))) ?? raw
             }
             throw EngineError("Unterminated tool parameter")
@@ -146,12 +151,12 @@ enum AgentTools {
         }
         _ = newline()
         let name = try header("<function=")
-        guard let definition = (catalog + skillDefinitions).first(where: { $0.name == name }) else { throw EngineError("Unknown tool \(name)") }
+        guard let definition = definitions.first(where: { $0.name == name }) else { throw EngineError("Unknown tool \(name)") }
         var args = [String: String]()
         while input.hasPrefix("<parameter=") {
             let key = try header("<parameter=")
             guard args[key] == nil, definition.parameters.contains(where: { $0.0 == key }) else { throw EngineError("Invalid \(name) parameter \(key)") }
-            args[key] = try parameterValue()
+            args[key] = try parameterValue(key)
         }
         guard consume("</function>"),
               Set(definition.parameters.map(\.0)).subtracting(definition.optional).isSubset(of:Set(args.keys)) else { throw EngineError("Incomplete \(name) call") }

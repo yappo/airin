@@ -122,6 +122,7 @@ final class RunMonitor {
     private(set) var latest = InferenceSnapshot()
     private(set) var history = SpeedHistory()
     private(set) var tools = ToolUsage()
+    private(set) var connector: ConnectorTiming?
     private(set) var recent = [Step]()
 
     func begin(_ job: Job, now: Double = ProcessInfo.processInfo.systemUptime) {
@@ -144,6 +145,7 @@ final class RunMonitor {
         latest = InferenceSnapshot()
         history = SpeedHistory()
         tools = ToolUsage()
+        connector = job.connector == nil ? nil : ConnectorTiming()
         recent = []
     }
 
@@ -153,6 +155,10 @@ final class RunMonitor {
             append(.phase(value.phase))
         }
         latest = value
+    }
+
+    func receive(_ timing: ConnectorTiming) {
+        connector = timing
     }
 
     func receive(_ event: AgentEvent, now: Double = ProcessInfo.processInfo.systemUptime) {

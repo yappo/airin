@@ -15,6 +15,8 @@ public struct ChatReply: Encodable {
     public let text: String
     public let seed: UInt64
     let metrics: RunMetrics
+    package var source: ConnectorSource? = nil
+    package var displayedText: String { text + (source.map { "\n\n" + $0.display } ?? "") }
     public var tokensPerSecond: Double? { metrics.decodeTokensPerSecond }
 }
 
@@ -22,6 +24,7 @@ public struct ChatReply: Encodable {
 public struct ChatExchange: Sendable {
     public let request: String
     public let answer: String
+    package var source: ConnectorSource?
 
     public init(request: String, answer: String) {
         self.request = request

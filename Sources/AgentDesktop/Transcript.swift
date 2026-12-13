@@ -23,7 +23,7 @@ struct Transcript: View {
                         ForEach(chat.exchanges.indices, id: \.self) { i in
                             let exchange = chat.exchanges[i]
                             Question(text: exchange.request)
-                            Response(text: exchange.answer, chat: true,
+                            Response(text: exchange.answer, chat: true, source: exchange.source,
                                      speed: i == chat.exchanges.count - 1 ? chat.lastSpeed : nil)
                         }
                         if !chat.question.isEmpty {
@@ -295,6 +295,7 @@ private struct Response: View {
     let chat: Bool
     var mode = ToolMode.standard
     var evidence: AgentEvent?
+    var source: ConnectorSource?
     var speed: Double?
     var streaming = false
     var interrupted = false
@@ -309,12 +310,22 @@ private struct Response: View {
                     Text(String(format: "%.1f tok/s", speed)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 Spacer()
-                CopyButton(text: evidence?.reportedText ?? text)
+                CopyButton(text: evidence?.reportedText ?? (text + (source.map { "\n\n" + $0.display } ?? "")))
             }
             if streaming {
                 Text(verbatim: text).textSelection(.enabled).lineSpacing(4)
             } else {
                 MessageBody(text: text)
+            }
+            if let source {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: source.partial ? "exclamationmark.circle" : "link")
+                        .foregroundStyle(source.partial ? Color.orange : Color.secondary)
+                    Text(verbatim: source.display).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.callout).foregroundStyle(.secondary)
+                .padding(9).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
             }
             if let note = evidence?.verificationNote {
                 VerificationNotice(text: note, warning: evidence?.comparison != nil, runDetails: evidence?.runDetails)

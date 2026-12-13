@@ -66,14 +66,16 @@ struct Job: Sendable {
     let toolMode: ToolMode
     let interactive: Bool
     var guidance = GuidanceOptions()
+    var connector: ConnectorRequest?
 }
 
 enum Update: Sendable {
     case inference(InferenceSnapshot)
+    case connector(ConnectorTiming)
     case event(AgentEvent)
     case interaction(AgentInteraction)
     case fragment(String)
-    case answer(String, speed: Double?)
+    case answer(String, speed: Double?, source: ConnectorSource? = nil)
 }
 
 protocol Worker: Sendable {
@@ -84,9 +86,13 @@ actor ModelWorker: Worker {
     private var settings: ModelSettings?
     private var engine: CodingAgent?
     private var activeChat: UUID?
+    private var processing = false
 
-    func run(_ job: Job, stop: StopToken, updates: AsyncStream<Update>.Continuation) throws {
+    func run(_ job: Job, stop: StopToken, updates: AsyncStream<Update>.Continuation) async throws {
         if stop.isCancelled { throw CancellationError() }
+        guard !processing else { throw EngineError("モデルはほかの依頼で使用中です。") }
+        processing = true
+        defer { processing = false }
         let selected = job.settings
         guard let directory = selected.directory else { throw EngineError("モデルを選んでください。") }
         if settings?.directory != directory || settings?.contextLength != selected.contextLength ||
@@ -108,17 +114,24 @@ actor ModelWorker: Worker {
         activeChat = nil
         engine.observeInference { updates.yield(.inference($0)) }
         defer { engine.observeInference(nil) }
+        let access = job.interactive ? ToolAccess(mode: job.toolMode) { prompt in
+            if case .terminated = updates.yield(.interaction(prompt)) { prompt.respond(.deny) }
+        } : ToolAccess(mode: job.toolMode)
         do {
             switch job.kind {
             case let .project(workspace, resume):
-                let access = job.interactive ? ToolAccess(mode: job.toolMode) { prompt in
-                    if case .terminated = updates.yield(.interaction(prompt)) { prompt.respond(.deny) }
-                } : ToolAccess(mode: job.toolMode)
                 _ = try engine.implement(job.request, workspace: workspace, resume: resume,
                                          generation: selected.generation, stop: stop, access: access, guidance: job.guidance) {
                     updates.yield(.event($0))
                 }
             case let .chat(id, history):
+                if let connector = job.connector {
+                    let reply = try await engine.connectedChat(job.request, using: connector, history: history,
+                        generation: selected.generation, stop: stop, access: access,
+                        event: { updates.yield(.event($0)) }, measure: { updates.yield(.connector($0)) })
+                    updates.yield(.answer(reply.text, speed: reply.tokensPerSecond, source: reply.source))
+                    return
+                }
                 let cached = previous == id && !history.isEmpty
                 let reply = try engine.chat(job.request, continuing: cached, history: cached ? [] : history,
                                             generation: selected.generation, stop: stop,
