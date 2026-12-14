@@ -8,9 +8,9 @@ public enum GuidanceMode: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .workspace: "作業フォルダ内"
-        case .codex: "Codex と共有"
-        case .off: "使用しない"
+        case .workspace: "Project Folder"
+        case .codex: "Share with Codex"
+        case .off: "Off"
         }
     }
 }
@@ -112,7 +112,7 @@ struct GuidanceConfig: Decodable {
                   }) != false else { throw EngineError("Invalid guidance options") }
             return config
         } catch {
-            throw EngineError("Codex の config.toml を読み取れません。設定を確認するか、作業フォルダ内の指示に切り替えてください。")
+            throw EngineError("Cannot read Codex config.toml. Check your settings or switch to Project Folder.")
         }
     }
 
@@ -152,21 +152,21 @@ struct GuidanceDocument {
             let id = label + "/" + name
             if type == S_IFDIR { continue }
             guard type == S_IFREG else {
-                warnings.append("\(id) はリンクまたは特殊ファイルのため使用しません。")
+                warnings.append("Skipped \(id) because it is a link or special file.")
                 return nil
             }
             let (input, info) = try files.file(name)
             defer { try? input.close() }
             let total = Int(info.st_size)
             guard remaining > 0 else {
-                warnings.append("\(id) は上限に達したため \(total) バイトを省略しました。")
+                warnings.append("Size limit reached. Omitted \(total) bytes from \(id).")
                 return nil
             }
             // Even a hand-edited config cannot request an unbounded allocation.
-            guard min(total, remaining) <= 1 << 20 else { throw EngineError("\(id) は 1 MiB を超えています。") }
+            guard min(total, remaining) <= 1 << 20 else { throw EngineError("\(id) exceeds 1 MiB.") }
             let count = min(total, remaining)
             let data = try input.read(upToCount: count) ?? Data()
-            guard data.count == count, !data.contains(0) else { throw EngineError("\(id) の読み取りに失敗しました。") }
+            guard data.count == count, !data.contains(0) else { throw EngineError("Could not read \(id).") }
             var text = String(data: data, encoding: .utf8)
             if text == nil && count < total {
                 for trim in 1...min(3, count) {
@@ -176,10 +176,10 @@ struct GuidanceDocument {
                     }
                 }
             }
-            guard let text else { throw EngineError("\(id) は UTF-8 で保存してください。") }
+            guard let text else { throw EngineError("Save \(id) as UTF-8.") }
             let bytes = text.utf8.count
             if count < total {
-                warnings.append("\(id) は \(total) バイト中 \(bytes) バイトを使用し、残りを省略しました。")
+                warnings.append("Used \(bytes) of \(total) bytes from \(id).")
                 remaining = 0
             }
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -236,7 +236,7 @@ struct GuidanceResolver {
             let ignored = (config.project_doc_fallback_filenames ?? []).count + 2 - config.filenames.count
                         + (config.project_root_markers ?? [".git"]).count - config.markers.count
             if ignored > 0 {
-                warnings.append("ファイル名が無効、または非公開ファイルに当たる設定を \(ignored) 件除外しました。")
+                warnings.append("Ignored settings with invalid or private filenames: \(ignored).")
             }
             if let global {
                 var size = 1 << 20
@@ -266,7 +266,7 @@ struct GuidanceResolver {
                     label: base + ".agents/skills", url: files.url.appendingPathComponent(".agents/skills")))
             }
         } else {
-            warnings.append("Codex で信頼しない設定のため、このプロジェクトの指示とスキルを使用しません。")
+            warnings.append("Codex marks this project as untrusted. Its instructions and skills are disabled.")
         }
         if mode == .codex {
             roots += [

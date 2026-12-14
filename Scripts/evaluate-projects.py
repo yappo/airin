@@ -459,7 +459,7 @@ def main():
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--engine", type=Path, default=ROOT / ".build/release/qwen-agent")
-    parser.add_argument("--desktop", type=Path, help="Launch the signed app with its bundled model")
+    parser.add_argument("--desktop", type=Path, help="Launch Airin with the model directory supplied above")
     parser.add_argument("--monitor-m4", action="store_true", help="Sample system memory and GPU bandwidth with Xcode open")
     parser.add_argument("--use-defaults", action="store_true",
                         help="Do not override the application's weight layout, context length or decoding mode")
@@ -485,8 +485,9 @@ def main():
         folder.mkdir()
         tag = output.name + "-" + language
         if args.desktop:
-            executable = args.desktop.resolve() / "Contents/MacOS/LocalCodingAgent"
-            launch = [executable, "--workspace", folder, "--request", request_for(language), "--quit-after-run"]
+            executable = args.desktop.resolve() / "Contents/MacOS/Airin"
+            launch = [executable, "--model", args.model.resolve(), "--workspace", folder,
+                      "--request", request_for(language), "--quit-after-run"]
         else:
             launch = [args.engine.resolve(), "implement", args.model.resolve(), folder, request_for(language), "high"]
         command = ["/usr/bin/sandbox-exec", "-p", OFFLINE, *launch]

@@ -165,8 +165,8 @@ func preview(_ content: some View, _ name: String, size: CGSize) async throws {
         while session.busy, ContinuousClock.now < end {
             if let prompt = session.interaction {
                 prompts.append(prompt.tool)
-                let launch = prompt.tool == "MCP · 起動" && prompt.details.contains(fixture.path)
-                let read = prompt.tool == "MCP · 読み取り" && prompt.details.contains("list_events")
+                let launch = prompt.tool == "MCP · Launch" && prompt.details.contains(fixture.path)
+                let read = prompt.tool == "MCP · Read" && prompt.details.contains("list_events")
                     && prompt.details.contains(tomorrow) && prompt.displayWorkspace == profile.label
                 if read && allow {
                     try await preview(WorkspaceView(session: session, review: .constant(nil)), "consent", size: .init(width: 410, height: 525))
@@ -178,7 +178,7 @@ func preview(_ content: some View, _ name: String, size: CGSize) async throws {
         let elapsed = ProcessInfo.processInfo.systemUptime - started
         if session.busy { session.stop() }
         try #require(!session.busy)
-        #expect(prompts == ["MCP · 起動", "MCP · 読み取り"])
+        #expect(prompts == ["MCP · Launch", "MCP · Read"])
         let calls = try String(contentsOf: trace, encoding: .utf8)
         #expect(calls.components(separatedBy: "tools/call").count - 1 == (allow ? 1 : 0))
         #expect(session.project.activities.isEmpty)
@@ -191,7 +191,7 @@ func preview(_ content: some View, _ name: String, size: CGSize) async throws {
             #expect(discussion.exchanges.isEmpty)
             #expect(session.monitor.latest.cachedInputTokens == 0)
             #expect(session.monitor.tools.entries.first?.outcome == .denied)
-            #expect(session.error?.contains("許可") == true)
+            #expect(session.error?.contains("denied") == true)
             continue
         }
         try #require(session.error == nil)
@@ -214,7 +214,7 @@ func preview(_ content: some View, _ name: String, size: CGSize) async throws {
         let answer = try #require(discussion.exchanges.first?.answer)
         #expect(answer.contains("9時25分") || answer.contains("9:25"))
         #expect(answer.contains("図書館"))
-        #expect(discussion.exchanges.first?.source?.display.contains("出典　テスト予定表（個人） / list_events") == true)
+        #expect(discussion.exchanges.first?.source?.display.contains("Source: テスト予定表 (個人) / list_events") == true)
         // Only the opt-in local fixture prints timings. It runs after the denied
         // request, so report the warm turn separately from a cold app launch.
         let timing: [String: Any] = [

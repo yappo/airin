@@ -10,7 +10,7 @@ struct ConnectorOptions {
     let reads: Set<String>
 
     init(_ arguments: [String]) throws {
-        let invalid = EngineError("接続名と --url または --stdio を指定してください。読み取り操作は --read で個別に指定できます。")
+        let invalid = EngineError("Specify a name and either --url or --stdio. Use --read to select individual read operations.")
         var args = arguments[...]
         guard let name = args.popFirst(), !name.hasPrefix("--") else { throw invalid }
         var account: String?, url: String?, path: String?
@@ -41,7 +41,7 @@ struct ConnectorOptions {
 }
 
 enum ConnectorCLI {
-    private static let interactive = EngineError("確認できる対話端末から実行してください。パイプではコネクターを利用できません。")
+    private static let interactive = EngineError("Use an interactive terminal to approve connector requests. Pipes are unsupported.")
 
     private static func show(_ message: String) {
         FileHandle.standardError.write(Data(AgentInteraction.display(message).utf8))
@@ -66,18 +66,18 @@ enum ConnectorCLI {
     }
 
     private static func confirm(_ message: String, stop: StopToken) throws {
-        guard try prompt(message + "\n許可する場合だけ yes と入力してください。", stop: stop) == "yes" else {
+        guard try prompt(message + "\nType yes to allow this request.", stop: stop) == "yes" else {
             throw ConnectorError.denied
         }
     }
 
     private static func credential(_ endpoint: ConnectorEndpoint, stop: StopToken) throws -> String? {
         guard endpoint.bearer else { return nil }
-        return try prompt("\(endpoint.address) に送る Bearer トークンを入力してください。保存しません。", stop: stop, secret: true)
+        return try prompt("Enter the bearer token for \(endpoint.address). It will not be saved.", stop: stop, secret: true)
     }
 
     static func run(_ args: [String], store: ConnectorStore = ConnectorStore()) async throws {
-        let usage = EngineError("qwen-agent --help で connectors と connected-chat の使い方を確認してください。")
+        let usage = EngineError("Run qwen-agent --help for connectors and connected-chat usage.")
         guard args.count >= 2 else { throw usage }
         let once = args[0] == "connected-chat" && args.count >= 5 && args[2] == "--once"
         let profiles = once ? [] : try store.load()
@@ -85,7 +85,7 @@ enum ConnectorCLI {
             for item in profiles {
                 print(AgentInteraction.display("\(item.label)\t\(item.endpoint.kind.rawValue)\t\(item.grants.keys.sorted().joined(separator: ", "))"))
             }
-            if profiles.isEmpty { print("登録された接続先はありません。") }
+            if profiles.isEmpty { print("No connectors configured.") }
             return
         }
         guard ToolOptions.interactive else { throw interactive }
@@ -99,42 +99,42 @@ enum ConnectorCLI {
             let options = try ConnectorOptions(Array(args.dropFirst(once ? 4 : 2)))
             let endpoint = options.endpoint
             let notice = endpoint.kind == .stdio
-                ? "このプログラムはあなたの権限で起動し、ファイル操作や外部通信が可能です。信頼できる場合に限り許可してください。引数に秘密情報を含めないでください。"
-                : "この URL に接続します。"
-            try confirm("\(notice)\n\(endpoint.display)\n操作一覧を取得しますか？", stop: stop)
+                ? "This program runs with your permissions and can access files and the network. Only run programs you trust. Keep secrets out of arguments."
+                : "Airin will connect to this URL."
+            try confirm("\(notice)\n\(endpoint.display)\nList available tools?", stop: stop)
             let token = try credential(endpoint, stop: stop)
             let tools = try await ConnectorSession.inspect(endpoint, token: token, stopped: { stop.isCancelled })
             let candidates = tools.filter { options.reads.isEmpty || options.reads.contains($0.name) }
             for tool in candidates {
-                let kind = tool.unavailableReason ?? (tool.readOnlyHint == true ? "読み取りの申告あり" : "読み取りの申告なし")
-                show("\(tool.name)（\(kind)）\n  \(String(tool.summary.prefix(500)).debugDescription)\n")
+                let kind = tool.unavailableReason ?? (tool.readOnlyHint == true ? "Declared read-only" : "No read-only declaration")
+                show("\(tool.name) (\(kind))\n  \(String(tool.summary.prefix(500)).debugDescription)\n")
             }
             var reads = options.reads
             if reads.isEmpty {
-                let text = try prompt("内容を確認した読み取り専用の操作名をスペースで区切って入力してください。", stop: stop)
+                let text = try prompt("Enter the names of verified read-only tools, separated by spaces.", stop: stop)
                 reads = Set(text.split(whereSeparator: \.isWhitespace).map(String.init))
             }
             let profile = try ConnectorProfile(name: options.name, account: options.account, endpoint: endpoint, reviewed: tools, reads: reads)
-            for tool in tools where reads.contains(tool.name) { show("\(tool.name)　\(tool.schema)\n") }
+            for tool in tools where reads.contains(tool.name) { show("\(tool.name) \(tool.schema)\n") }
             if once {
-                try confirm("今回だけ \(profile.label) の上記の操作を読み取り専用として使いますか？設定は保存しません。", stop: stop)
+                try confirm("Use these tools as read-only for \(profile.label) this time? Settings will not be saved.", stop: stop)
                 let request = ConnectorRequest(profile: profile, store: nil, token: token)
                 try await chat(model: args[1], prompt: args[3], using: request, json: false, stop: stop)
                 return
             }
-            try confirm("\(profile.label) に上記の操作を読み取り専用として登録しますか？\n接続先と起動引数は保存されます。秘密情報を含めないでください。", stop: stop)
+            try confirm("Save these tools as read-only for \(profile.label)?\nAirin saves the endpoint and launch arguments. Keep secrets out of both.", stop: stop)
             try store.save(profile)
-            print("登録しました。\(profile.label)")
+            print("Saved \(profile.label).")
             return
         }
         guard args.count >= 3 else { throw usage }
         guard let profile = profiles.first(where: { $0.label == args[2] || $0.id.uuidString == args[2] }) else {
-            throw EngineError("接続先が見つかりません。connectors list の接続名を指定してください。")
+            throw EngineError("Connector not found. Choose a name from connectors list.")
         }
         if args[0] == "connectors", args[1] == "remove", args.count == 3 {
-            try confirm("\(profile.label) の登録を削除しますか？", stop: stop)
+            try confirm("Remove \(profile.label)?", stop: stop)
             try store.remove(profile)
-            print("登録を削除しました。")
+            print("Connector removed.")
             return
         }
         guard args[0] == "connected-chat", args.count == 4 || (args.count == 5 && args[4] == "--json") else { throw usage }

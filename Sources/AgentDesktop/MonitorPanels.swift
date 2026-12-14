@@ -58,15 +58,15 @@ struct OutputPanel: View {
     var body: some View {
         let value = run.latest
         let parts = [
-            MonitorSegment("推論", value.reasoningTokens, .indigo),
-            MonitorSegment("ツール", value.toolTokens, .purple),
-            MonitorSegment("回答", value.answerTokens, .teal)
+            MonitorSegment("Thinking", value.reasoningTokens, .indigo),
+            MonitorSegment("Tools", value.toolTokens, .purple),
+            MonitorSegment("Answer", value.answerTokens, .teal)
         ]
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("出力の内訳").font(.headline)
+                Text("Output breakdown").font(.headline)
                 Spacer()
-                Text(run.isChat ? "推論オフ" : "トークン").foregroundStyle(.secondary)
+                Text(run.isChat ? "Thinking off" : "Tokens").foregroundStyle(.secondary)
             }
             SegmentBar(segments: parts, capacity: value.generatedTokens)
             HStack {
@@ -75,19 +75,19 @@ struct OutputPanel: View {
                     part.legend
                 }
             }
-            .help("推論とツール呼び出しは、区切りのトークンを含みます。回答はその外側に生成した分です。")
+            .help("Thinking and tool calls include their delimiter tokens. Other generated tokens count toward the answer.")
             Spacer(minLength: 0)
             HStack {
-                Text("先読みの採用率").foregroundStyle(.secondary)
+                Text("Draft acceptance").foregroundStyle(.secondary)
                 Spacer()
                 if verified && value.proposed > 0 {
                     Text("\(MonitorFormat.count(value.accepted)) / \(MonitorFormat.count(value.proposed))")
                         .foregroundStyle(.secondary)
                     Text(MonitorFormat.percent(100 * Double(value.accepted) / Double(value.proposed)))
                         .fontWeight(.semibold)
-                } else { Text(verified ? "—" : "オフ") }
+                } else { Text(verified ? "—" : "Off") }
             }
-            .help("先読みで提案した候補のうち、モデル本体が採用した割合です。提案を伴う検証は \(value.rounds) 回。")
+            .help("Share of draft tokens accepted by the main model. Verification rounds with proposals: \(value.rounds).")
         }
         .frame(minHeight: 108)
         .monitorPanel()
@@ -110,33 +110,33 @@ struct ToolsPanel: View {
         let tools = run.tools
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("ツール").font(.headline)
+                Text("Tools").font(.headline)
                 if tools.count > 0 {
-                    Text("\(tools.count) 回  ·  成功 \(tools.successes)").foregroundStyle(.secondary)
+                    Text("Calls: \(tools.count)  ·  Successful: \(tools.successes)").foregroundStyle(.secondary)
                 }
                 Spacer()
                 if !tools.entries.isEmpty {
-                    Button("詳細") { expanded = true }
+                    Button("Details") { expanded = true }
                         .buttonStyle(.link)
                         .popover(isPresented: $expanded, arrowEdge: .trailing) {
                             VStack(alignment: .leading, spacing: 12) {
-                                Text("ツール別の実行状況").font(.headline)
+                                Text("Tool Activity").font(.headline)
                                 ForEach(tools.entries) { entry in
                                     row(entry, detailed: true)
                                 }
-                                Text("時間は終了した呼び出しの合計で、確認待ちを含みます。")
+                                Text("Total time for completed calls includes time waiting for approval.")
                                     .font(.caption).foregroundStyle(.secondary)
                                 if tools.web.requests > 0 || tools.web.confirmations > 0 {
                                     Divider()
-                                    LabeledContent("Web の通信（\(tools.web.requests) 回）", value: MonitorFormat.duration(tools.web.communicating))
-                                    LabeledContent("確認待ち（\(tools.web.confirmations) 回）", value: MonitorFormat.duration(tools.web.waiting))
-                                    LabeledContent("モデルに渡した検索結果と本文", value: "\(tools.web.tokens) トークン")
+                                    LabeledContent("Web requests (\(tools.web.requests))", value: MonitorFormat.duration(tools.web.communicating))
+                                    LabeledContent("Approvals (\(tools.web.confirmations))", value: MonitorFormat.duration(tools.web.waiting))
+                                    LabeledContent("Search results and page text sent to the model", value: "\(tools.web.tokens) tokens")
                                 }
                                 if let timing = run.connector {
                                     Divider()
-                                    LabeledContent("コネクターの通信", value: MonitorFormat.duration(timing.communicating))
-                                    LabeledContent("確認待ち（\(timing.confirmations) 回）", value: MonitorFormat.duration(timing.waiting))
-                                    LabeledContent("取得したテキスト", value: "\(timing.resultBytes) B" + (timing.partial ? "（一部）" : ""))
+                                    LabeledContent("Connector traffic", value: MonitorFormat.duration(timing.communicating))
+                                    LabeledContent("Approvals (\(timing.confirmations))", value: MonitorFormat.duration(timing.waiting))
+                                    LabeledContent("Retrieved text", value: "\(timing.resultBytes) B" + (timing.partial ? " (partial)" : ""))
                                 }
                             }
                             .padding().frame(width: 420).monospacedDigit()
@@ -144,14 +144,14 @@ struct ToolsPanel: View {
                 }
             }
             if tools.entries.isEmpty {
-                Label(run.isChat && run.connector == nil && !run.webAvailable ? "この相談ではツールを使いません" : "まだ呼び出しはありません", systemImage: "wrench.and.screwdriver")
+                Label(run.isChat && run.connector == nil && !run.webAvailable ? "Tools are off for this chat" : "No calls yet", systemImage: "wrench.and.screwdriver")
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 67)
             } else {
                 if let timing = run.connector, timing.stage != .idle {
                     switch timing.stage {
-                    case .waiting: Text("許可を待っています").foregroundStyle(.secondary)
-                    case .listing: Text("操作一覧を確認中").foregroundStyle(.secondary)
-                    case .reading: Text("接続先から読み取り中").foregroundStyle(.secondary)
+                    case .waiting: Text("Waiting for approval").foregroundStyle(.secondary)
+                    case .listing: Text("Checking available tools").foregroundStyle(.secondary)
+                    case .reading: Text("Reading from connector").foregroundStyle(.secondary)
                     case .idle: EmptyView()
                     }
                 }
@@ -170,15 +170,15 @@ struct ToolsPanel: View {
                 .lineLimit(1).help(entry.id)
             Spacer(minLength: 0)
             if detailed {
-                Text("成功 \(entry.successes) / \(entry.count)").foregroundStyle(.secondary)
+                Text("Successful: \(entry.successes) / \(entry.count)").foregroundStyle(.secondary)
                 Text(MonitorFormat.duration(entry.seconds)).frame(width: 76, alignment: .trailing)
-            } else { Text("\(entry.count) 回").foregroundStyle(.secondary) }
+            } else { Text("Calls: \(entry.count)").foregroundStyle(.secondary) }
             HStack(spacing: 4) {
                 entry.outcome.symbol.accessibilityHidden(true)
                 Text(entry.outcome.rawValue)
-            }.font(.callout).frame(width: 59, alignment: .trailing)
+            }.font(.callout).fixedSize().frame(minWidth: 89, alignment: .trailing)
                 .help(entry.outcome == .difference
-                      ? "実行は成功しましたが、改行形式によって出力が異なります。詳細はメインウインドウで確認できます。"
+                      ? "The program ran successfully but output varied by line ending. See the main window for details."
                       : entry.outcome.rawValue)
         }
         .accessibilityElement(children: .combine)
@@ -192,9 +192,9 @@ extension MachineSample {
             Spacer()
             Text("GPU \(MonitorFormat.percent(gpu))")
             Spacer()
-            Text("メモリ \(MonitorFormat.percent(memoryPercent))")
+            Text("Memory \(MonitorFormat.percent(memoryPercent))")
             Spacer()
-            Text("圧迫度 \(pressureLabel)").foregroundStyle((pressure ?? 0) > 1 ? Color.orange : .secondary)
+            Text("Pressure: \(pressureLabel)").foregroundStyle((pressure ?? 0) > 1 ? Color.orange : .secondary)
         }
         .font(.callout).foregroundStyle(.secondary)
         .accessibilityElement(children: .combine)
@@ -202,9 +202,9 @@ extension MachineSample {
 
     var pressureLabel: String {
         switch pressure {
-        case 1: "通常"
-        case 2: "警告"
-        case 4: "危険"
+        case 1: "Normal"
+        case 2: "Warning"
+        case 4: "Critical"
         default: "—"
         }
     }
@@ -218,18 +218,18 @@ struct MachinePanel: View {
 
     private var thermal: String {
         switch value.thermal {
-        case .nominal: "通常"
-        case .fair: "やや高い"
-        case .serious: "高い"
-        case .critical: "危険"
+        case .nominal: "Normal"
+        case .fair: "Fair"
+        case .serious: "Serious"
+        case .critical: "Critical"
         default: "—"
         }
     }
 
     private var power: String {
         switch value.power {
-        case "AC Power": "電源接続"
-        case "Battery Power": "バッテリー"
+        case "AC Power": "AC power"
+        case "Battery Power": "Battery"
         case "UPS Power": "UPS"
         default: "—"
         }
@@ -241,49 +241,49 @@ struct MachinePanel: View {
         columns {
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
-                    Text("この Mac").font(.headline)
+                    Text("This Mac").font(.headline)
                     Spacer()
                     Text(value.device ?? "—").foregroundStyle(.secondary)
                 }
                 meter("CPU", percent: value.cpu, color: .blue)
                 meter("GPU", percent: value.gpu, color: .indigo)
-                    .help("ドライバが報告する GPU 全体の使用率です。取得できない場合は — を表示します。")
-                item("熱状態", thermal)
+                    .help("Overall GPU utilization reported by the driver. A dash means unavailable.")
+                item("Thermal state", thermal)
                     .foregroundStyle((value.thermal?.rawValue ?? 0) >= 2 ? Color.orange : .primary)
-                item("電源", value.lowPower ? power + "・省電力" : power)
+                item("Power", value.lowPower ? power + " · Low Power Mode" : power)
             }.frame(maxWidth: .infinity)
             if wide { Divider().frame(height: 144) }
             else { Divider() }
             VStack(alignment: .leading, spacing: wide ? 7 : 9) {
                 HStack {
-                    Text("メモリ").font(.headline)
+                    Text("Memory").font(.headline)
                     Spacer()
-                    Text("圧迫度  \(value.pressureLabel)")
+                    Text("Pressure: \(value.pressureLabel)")
                         .foregroundStyle((value.pressure ?? 0) > 1 ? Color.orange : .secondary)
                 }
-                item("使用量の概算", MonitorFormat.bytes(value.estimatedUsed) + " / " + MonitorFormat.bytes(value.physical))
-                    .help("固定メモリ、圧縮後のメモリ、破棄可能な分を除いた匿名ページを合計した概算です。")
-                meter("使用率", percent: value.memoryPercent, color: .teal)
-                item("匿名メモリ", MonitorFormat.bytes(value.anonymous))
-                    .help("アプリなどが使用する、ファイルに紐づかないメモリ。破棄可能な分を除きます。")
-                item("固定", MonitorFormat.bytes(value.wired))
-                item("圧縮", MonitorFormat.bytes(value.compressed))
-                item("スワップ", MonitorFormat.bytes(value.swap))
+                item("Estimated usage", MonitorFormat.bytes(value.estimatedUsed) + " / " + MonitorFormat.bytes(value.physical))
+                    .help("Sum of wired, compressed and nonpurgeable anonymous memory.")
+                meter("Usage", percent: value.memoryPercent, color: .teal)
+                item("Anonymous", MonitorFormat.bytes(value.anonymous))
+                    .help("Memory without a backing file, excluding purgeable pages.")
+                item("Wired", MonitorFormat.bytes(value.wired))
+                item("Compressed", MonitorFormat.bytes(value.compressed))
+                item("Swap", MonitorFormat.bytes(value.swap))
             }.frame(maxWidth: .infinity)
             if wide { Divider().frame(height: 144) }
             else { Divider() }
             VStack(alignment: .leading, spacing: wide ? 7 : 9) {
-                Text("このアプリ").font(.headline)
-                item("物理フットプリント", MonitorFormat.bytes(value.footprint))
-                item("起動後の最大値", MonitorFormat.bytes(value.peak))
-                item("Metal 確保量", MonitorFormat.bytes(value.metal))
-                    .help("Metal デバイスのリソース確保量。物理フットプリントとは重なるため合算できません。")
-                item("Metal 推奨サイズ", MonitorFormat.bytes(value.recommended))
-                    .help("性能への影響を抑えられる作業サイズの目安です。")
-                item("本体の KV 確保量", MonitorFormat.bytes(kvBytes > 0 ? UInt64(kvBytes) : nil))
-                    .help("この依頼でモデル本体がキーと値のために確保した容量。先読み用や索引用の領域は含めません。")
-                item("うち有効な KV", MonitorFormat.bytes(validKVBytes.map { UInt64($0) }))
-                    .help("確保済みの領域のうち、現在のコンテキストに対応するキーと値のサイズです。")
+                Text("Airin").font(.headline)
+                item("Physical footprint", MonitorFormat.bytes(value.footprint))
+                item("Peak since launch", MonitorFormat.bytes(value.peak))
+                item("Metal allocations", MonitorFormat.bytes(value.metal))
+                    .help("Metal resources overlap with the physical footprint. Avoid adding the two values.")
+                item("Metal working set", MonitorFormat.bytes(value.recommended))
+                    .help("Recommended working set for good performance.")
+                item("KV cache allocated", MonitorFormat.bytes(kvBytes > 0 ? UInt64(kvBytes) : nil))
+                    .help("Memory allocated for the main model’s keys and values for this task. Excludes draft and index storage.")
+                item("Active KV cache", MonitorFormat.bytes(validKVBytes.map { UInt64($0) }))
+                    .help("Keys and values in use by the current context.")
             }.frame(maxWidth: .infinity)
         }.monitorPanel()
     }

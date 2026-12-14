@@ -35,9 +35,9 @@ struct TestFixture {
 
     var description: String {
         switch kind {
-        case let .file(text): "ファイル　\(path)\n\n" + text
-        case .directory: "フォルダ　" + path
-        case let .link(target): "リンク　\(path) → \(target)"
+        case let .file(text): "File: \(path)\n\n" + text
+        case .directory: "Folder: " + path
+        case let .link(target): "Link: \(path) → \(target)"
         }
     }
 }

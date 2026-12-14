@@ -42,7 +42,7 @@ struct SpeedHistory {
 /// model output and permission responses belong to the main window.
 struct ToolUsage {
     enum Outcome: String {
-        case running = "処理中", done = "成功", difference = "差あり", failed = "失敗", denied = "拒否", stopped = "中断"
+        case running = "Running", done = "Success", difference = "Mismatch", failed = "Failed", denied = "Denied", stopped = "Interrupted"
     }
 
     struct Entry: Identifiable {
@@ -149,13 +149,13 @@ final class RunMonitor {
         switch job.kind {
         case .chat:
             isChat = true
-            kind = "相談"
+            kind = "Chat"
         case .project:
             isChat = false
             kind = switch job.toolMode {
-            case .readOnly: "調査"
-            case .verify: "検証"
-            case .standard, .confirm, .workspace: "実装"
+            case .readOnly: "Inspect"
+            case .verify: "Verify"
+            case .standard, .confirm, .workspace: "Code"
             }
         }
         latest = InferenceSnapshot()

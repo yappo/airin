@@ -28,7 +28,8 @@ final class Discussion: Identifiable {
     var title: String {
         let first = exchanges.first?.request ?? (question.isEmpty ? draft : question)
         let line = first.split(whereSeparator: \.isNewline).first ?? ""
-        return line.isEmpty ? "新しい相談" : String(line.prefix(55))
+        guard !line.isEmpty else { return "New Chat" }
+        return line.count > 55 ? String(line.prefix(54)) + "…" : String(line)
     }
 }
 
@@ -91,7 +92,7 @@ final class Session {
             guard connectorToken != oldValue, let chat, chat.connector?.endpoint.bearer == true,
                   !chat.history.isEmpty else { return }
             chat.resetHistory()
-            notice = "認証情報が変わりました。ここまでの会話を次の質問には使いません。"
+            notice = "Credentials changed. Earlier messages will be excluded from the next request."
         }
     }
     var showReview = false
@@ -199,12 +200,12 @@ final class Session {
         return workspace != nil && (hasText || (project.canResume && !project.completed))
     }
     var sendTitle: String {
-        if chat != nil { return "送信" }
-        if running { return "指示を送る" }
-        if inspecting { return "調査を開始" }
-        if verifying { return "検証を開始" }
-        if project.canResume { return hasText || project.completed ? "追加で依頼" : "再開" }
-        return "実装を開始"
+        if chat != nil { return "Send" }
+        if running { return "Send Instructions" }
+        if inspecting { return "Inspect" }
+        if verifying { return "Verify" }
+        if project.canResume { return hasText || project.completed ? "Send Follow-Up" : "Resume" }
+        return "Start"
     }
 
     func configure(_ value: ModelSettings) {
@@ -229,7 +230,7 @@ final class Session {
     func respond(to request: AgentInteraction, with response: AgentInteraction.Response) {
         guard request === interaction, request.respond(response) else { return }
         interaction = nil
-        progress = "操作を確認中"
+        progress = "Reviewing action"
     }
 
     private func changePage() {
@@ -278,7 +279,7 @@ final class Session {
                 discussion.select(nil)
                 if discussion === chat {
                     connectorToken = ""
-                    notice = "接続設定が変わりました。必要な場合は接続先を選び直してください。"
+                    notice = "Connector settings changed. Select the connector again if needed."
                 }
             }
         }
@@ -290,7 +291,7 @@ final class Session {
         chat.select(profile)
         connectorToken = profile?.endpoint.bearer == true ? token : ""
         error = nil
-        notice = chat.exchanges.isEmpty ? nil : "接続先を変更しました。ここまでの会話を次の質問には使いません。"
+        notice = chat.exchanges.isEmpty ? nil : "Connector changed. Earlier messages will be excluded from the next request."
     }
 
     func removeChat(_ discussion: Discussion) {
@@ -317,8 +318,8 @@ final class Session {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.prompt = "ここで作業する"
-        panel.message = "実装するフォルダを選んでください。前の依頼がある場合は、その履歴を開きます。"
+        panel.prompt = "Use This Folder"
+        panel.message = "Choose a project folder. Airin opens any saved history for this folder."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task { await openWorkspace(url, carryDraft: chat == nil && workspace == nil) }
     }
@@ -339,7 +340,7 @@ final class Session {
                     drafts[directory] = newDraft
                     newDraft = ""
                 } else {
-                    notice = "このフォルダの下書きを表示しています。元の下書きは「新しい実装」に残っています。"
+                    notice = "Showing the draft for this folder. Your original draft is still in New Project."
                 }
             }
             chat = nil
@@ -374,28 +375,33 @@ final class Session {
                 // silently start a writable job for a misspelled long option.
                 let pair = flag.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 let key = String(pair[0])
-                guard ["--workspace", "--request", "--chat", "--permissions", "--guidance", "--skill"].contains(key)
+                guard ["--workspace", "--request", "--chat", "--permissions", "--guidance", "--skill", "--model"].contains(key)
                     || WebAccess.flags.contains(key) else {
-                    if flag.hasPrefix("--") { throw EngineError("認識できない起動オプションです。\(flag)") }
+                    if flag.hasPrefix("--") { throw EngineError("Unknown launch option: \(flag)") }
                     continue
                 }
                 guard options[key] == nil, let value = pair.count == 2 ? String(pair[1]) : iterator.next(),
                       !ToolMode.isOptionToken(value), !value.isEmpty || key == "--request" else {
-                    throw EngineError("\(key) の値を1つだけ指定してください。")
+                    throw EngineError("Specify exactly one value for \(key).")
                 }
                 if key == "--skill" { skills.append(value) }
                 else { options[key] = value }
             }
+            if let path = options["--model"] {
+                let directory = URL(fileURLWithPath: path, isDirectory: true)
+                try ModelManifest.bundled().checkForInference(in: directory)
+                settings.directory = directory
+            }
             guard let selected = ToolMode(rawValue: options["--permissions"] ?? "standard") else {
-                throw EngineError("--permissions には standard、confirm、workspace、read-only、verify のいずれかを指定してください。")
+                throw EngineError("Use standard, confirm, workspace, read-only or verify for --permissions.")
             }
             guard let mode = GuidanceMode(rawValue: options["--guidance"] ?? "workspace"),
                   mode != .off || skills.isEmpty else {
-                throw EngineError("--guidance は workspace、codex、off から選び、off では --skill を指定しないでください。")
+                throw EngineError("Use workspace, codex or off for --guidance. Omit --skill when guidance is off.")
             }
             if options["--guidance"] != nil || !skills.isEmpty {
                 guard options["--workspace"] != nil, options["--chat"] == nil else {
-                    throw EngineError("指示とスキルを利用するには作業フォルダを指定してください。")
+                    throw EngineError("Choose a folder to use instructions and skills.")
                 }
             }
             let web = try WebAccess.parse(options, interactive: !quitAfterRun && (webEnabled || options["--web"] == "ask"))
@@ -407,20 +413,21 @@ final class Session {
                 selectMode(selected)
                 if let discoveryError { throw EngineError(discoveryError) }
                 for name in skills {
-                    guard let overview else { throw EngineError("スキル一覧を取得できません。") }
+                    guard let overview else { throw EngineError("Could not load the skill list.") }
                     selectSkill(try overview.resolveSkill(name))
                 }
                 guard let prompt = options["--request"] else {
-                    if quitAfterRun { report("--request に依頼を指定してください。") }
+                    if quitAfterRun { report("Provide a request with --request.") }
                     return
                 }
                 draft = prompt
             } else {
-                if quitAfterRun { report("--workspace と --request、または --chat が必要です。") }
+                if quitAfterRun { report("Provide --workspace and --request together, or use --chat.") }
+                else if settings.directory == nil { showSettings = true }
                 return
             }
             if canSend { send(web: web) }
-            else { report(settings.directory == nil ? "設定からモデルを選んでください。" : "依頼を入力してください。") }
+            else { report(settings.directory == nil ? "Choose a model in Settings." : "Enter a request.") }
         } catch {
             if arguments.dropFirst().contains("--quit-after-run") { quitAfterRun = true }
             report(error.localizedDescription)
@@ -480,7 +487,7 @@ final class Session {
         started = Date()
         error = nil
         notice = nil
-        progress = "モデルを準備中"
+        progress = "Loading model"
         draft = ""
         Task { await run(job, stop: stop, selections: selections) }
     }
@@ -500,10 +507,10 @@ final class Session {
             case let .interaction(request):
                 guard !stopping, pending.isEmpty else { request.respond(.deny); continue }
                 interaction = request
-                progress = request.kind == .permission ? "操作の許可を待っています" : "回答を待っています"
+                progress = request.kind == .permission ? "Waiting for approval" : "Waiting for your answer"
             case let .fragment(text):
                 chat?.partial += text
-                if !progress.hasPrefix("応答を生成中") { progress = "回答を生成中" }
+                if !progress.hasPrefix("Generating") { progress = "Writing answer" }
             case let .answer(answer, speed, source, web):
                 var exchange = ChatExchange(request: job.request, answer: answer)
                 exchange.source = source
@@ -518,12 +525,12 @@ final class Session {
                 monitor.receive(event)
                 if job.connector != nil {
                     progress = event.operation == "start" && event.message == "connector_list"
-                        ? "接続先の操作を確認中" : "回答を準備中"
+                        ? "Checking connector tools" : "Preparing answer"
                     continue
                 }
                 if chat != nil {
                     if event.operation == "start" { chat?.partial = "" }
-                    progress = event.operation == "start" ? "Web を確認中" : "回答を準備中"
+                    progress = event.operation == "start" ? "Checking the web" : "Preparing answer"
                     continue
                 }
                 if event.success, let source = event.arguments?["source"], event.operation == "guidance" {
@@ -535,7 +542,7 @@ final class Session {
                 if quitAfterRun && event.operation == "complete" { print(AgentInteraction.display(event.reportedText)) }
                 if event.operation == "instruction", queue.first?.text == event.message { queue.removeFirst() }
                 project.append(event)
-                progress = event.operation == "start" ? (project.activities.last?.title ?? "操作") + "中" : "次の操作を準備中"
+                progress = event.operation == "start" ? (project.activities.last?.title ?? "Action") + "…" : "Preparing next action"
             }
         }
         do {
@@ -557,7 +564,7 @@ final class Session {
                 selectedSkills.append(skill)
             }
             if error is CancellationError {
-                notice = "停止しました。"
+                notice = "Stopped."
                 if quitAfterRun { exit(EXIT_FAILURE) }
             } else {
                 report(error.localizedDescription)
@@ -572,7 +579,7 @@ final class Session {
         if !queue.isEmpty {
             draft = (pending + [draft]).filter { !$0.isEmpty }.joined(separator: "\n\n")
             queue.removeAll()
-            notice = (notice ?? "") + "未処理の依頼を入力欄に戻しました。"
+            notice = [notice, "Unprocessed requests were returned to the editor."].compactMap { $0 }.joined(separator: " ")
         }
         started = nil
         token = nil

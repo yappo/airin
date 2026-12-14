@@ -50,7 +50,7 @@ final class GuidanceSession {
         }
         for entry in selected {
             if let revision = expected[entry.info.id], revision != entry.info.revision {
-                throw EngineError("\(entry.info.source) が選択後に変更されました。内容を確認して選び直してください。")
+                throw EngineError("\(entry.info.source) changed after selection. Review and select it again.")
             }
             _ = try activate(entry, reason: "explicit")
         }
@@ -60,7 +60,7 @@ final class GuidanceSession {
         if let current = active.first(where: { $0.entry.info.id == entry.info.id }) { return current }
         let (files, body) = try entry.open()
         guard active.reduce(body.utf8.count, { $0 + $1.markdown.utf8.count }) <= 1 << 20 else {
-            throw EngineError("選択したスキルの合計が 1 MiB を超えます。選択数を減らしてください。")
+            throw EngineError("Selected skills exceed 1 MiB. Select fewer skills.")
         }
         let item = Active(entry: entry, files: files, markdown: body, reason: reason)
         active.append(item)
@@ -89,9 +89,9 @@ final class GuidanceSession {
 
     private func selectionEvent(_ item: Active) -> AgentEvent {
         let info = item.entry.info
-        let origin = ["explicit": "指定", "implicit": "自動選択", "resumed": "再開"][item.reason] ?? item.reason
-        let dependencies = info.dependencies.isEmpty ? "" : "\n外部ツールの指定あり（接続は含まれません）"
-        return AgentEvent(operation: "load_skill", message: "\(info.name) を使用（\(origin)）\n\(info.source)" + dependencies,
+        let origin = ["explicit": "Manual", "implicit": "Automatic", "resumed": "Resume"][item.reason] ?? item.reason
+        let dependencies = info.dependencies.isEmpty ? "" : "\nExternal tools required (connections excluded)"
+        return AgentEvent(operation: "load_skill", message: "Using \(info.name) (\(origin))\n\(info.source)" + dependencies,
                           success: true, arguments: ["skill": info.id, "revision": info.revision,
                                                      "origin": item.reason, "run": runID])
     }
@@ -129,12 +129,12 @@ final class GuidanceSession {
         }
         for id in order.reversed() {
             guard let entry = resolver.catalog.entries.first(where: { $0.info.id == id }) else {
-                throw EngineError("中断時のスキル \(id) が利用できません。参照範囲や設定を確認してください。")
+                throw EngineError("Previously active skill \(id) is unavailable. Check sources and settings.")
             }
-            if prior[id] != entry.info.revision { warnings.append("\(entry.info.source) は中断後に更新されました。") }
+            if prior[id] != entry.info.revision { warnings.append("\(entry.info.source) changed since the task stopped.") }
             if active.contains(where: { $0.entry.info.id == id }) { continue }
             guard entry.info.implicit else {
-                throw EngineError("明示指定が必要なスキルです。再開時に \(id) を選び直してください。")
+                throw EngineError("Select \(id) again to resume. This skill requires explicit selection.")
             }
             _ = try activate(entry, reason: "resumed")
         }
@@ -152,11 +152,11 @@ final class GuidanceSession {
         }
         for doc in documents {
             if let previous = instructions[doc.source.id], previous != doc.source.revision {
-                warnings.append("\(doc.source.id) は中断後に更新されました。")
+                warnings.append("\(doc.source.id) changed since the task stopped.")
             }
         }
         let removed = Set(instructions.keys).subtracting(documents.map(\.source.id))
-        if !removed.isEmpty { warnings.append("中断時に使用した指示のうち \(removed.count) 件は現在の適用範囲にありません。") }
+        if !removed.isEmpty { warnings.append("Previously used instructions now out of scope: \(removed.count).") }
     }
 
     /// All public events contain metadata only. The full text is sent through
@@ -165,7 +165,7 @@ final class GuidanceSession {
         var events: [AgentEvent] = []
         for file in documents.dropFirst(loggedDocuments) {
             let source = file.source
-            events.append(AgentEvent(operation: "guidance", message: "\(source.id) を適用（\(source.bytes) バイト）",
+            events.append(AgentEvent(operation: "guidance", message: "Applied \(source.id) (\(source.bytes) bytes)",
                                      success: true, arguments: ["source": source.id, "revision": source.revision, "run": runID]))
         }
         events += warnings.dropFirst(loggedWarnings).map {
@@ -231,7 +231,7 @@ final class GuidanceSession {
         let total = fixed.count + instructions.count + bodies.count + tail.count
         let needed = total + (instructions.isEmpty && bodies.isEmpty ? 129 : 1536)
         guard needed <= context else {
-            throw EngineError("依頼、履歴、指示、スキルと応答の余白に最低 \(needed) トークン必要です。現在の枠では \(needed - context) トークン不足しています。")
+            throw EngineError("The request, history, instructions, skills and space for the answer require at least \(needed) tokens. Increase context by \(needed - context) tokens.")
         }
         let available = max(0, context - total - 1536)
         let budget = min(available, min(10_000, resolver.config.skills?.max_context_tokens ?? context / 50))
@@ -268,7 +268,7 @@ final class GuidanceSession {
             if shown == available.count { break }
         }
         if shown < available.count {
-            let warning = "スキル一覧の上限で \(available.count - shown) 件を省略しました。名前による指定は可能です。"
+            let warning = "Skills omitted from the list: \(available.count - shown). You can still select them by name."
             if !warnings.contains(warning) { warnings.append(warning) }
         }
         return best

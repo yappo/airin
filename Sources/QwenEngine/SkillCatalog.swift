@@ -45,7 +45,7 @@ struct SkillEntry {
         let files = try WorkspaceFiles(directory)
         let current = try Contents(files)
         guard current.revision == info.revision else {
-            throw EngineError("\(info.source) は一覧の取得後に変更されました。もう一度選択してください。")
+            throw EngineError("\(info.source) changed since the list loaded. Select it again.")
         }
         return (files, current.markdown)
     }
@@ -61,7 +61,7 @@ private struct SkillManifest: Decodable {
         var lines = content.split(separator: "\n", omittingEmptySubsequences: false)[...]
         guard lines.popFirst()?.trimmingCharacters(in: .whitespaces) == "---",
               let close = lines.firstIndex(where: { $0.hasPrefix("---") && $0.dropFirst(3).allSatisfy(\.isWhitespace) }) else {
-            throw EngineError("SKILL.md の冒頭に --- で囲んだ YAML が必要です。")
+            throw EngineError("Start SKILL.md with a YAML header between --- lines.")
         }
         return try SkillYAML.decode(Self.self, text: lines[..<close].joined(separator: "\n"))
     }
@@ -152,7 +152,7 @@ struct SkillCatalog {
                 try scan(folder, prefix: "", root: root, config: config, visited: &visited, warnings: &warnings)
             } catch is CancellationError { throw CancellationError() }
             catch {
-                warnings.append("\(root.label) は参照できません。リンク、アクセス権、ファイル数を確認してください。")
+                warnings.append("Cannot access \(root.label). Check links, permissions and file count.")
             }
         }
     }
@@ -167,7 +167,7 @@ struct SkillCatalog {
             let source = root.label + "/" + relative + "/SKILL.md"
             do {
                 let type = try folder.entryType(name)
-                if type == S_IFLNK { warnings.append("\(root.label)/\(relative) はリンクのため使用しません。") }
+                if type == S_IFLNK { warnings.append("Skipped link: \(root.label)/\(relative).") }
                 guard type == S_IFDIR else { continue }
                 let url = folder.url.appendingPathComponent(name, isDirectory: true)
                 let sub = try WorkspaceFiles(url)
@@ -181,23 +181,23 @@ struct SkillCatalog {
                 let fields: SkillManifest
                 do { fields = try SkillManifest.parse(contents.markdown) }
                 catch {
-                    warnings.append("\(source) の先頭に name と description を含む YAML を指定してください。")
+                    warnings.append("Start \(source) with a YAML header containing name and description.")
                     continue
                 }
                 let metadata: SkillMetadata?
                 do { metadata = try contents.metadata.map { try SkillYAML.decode(SkillMetadata.self, text: $0) } }
                 catch {
-                    warnings.append("\(root.label)/\(relative)/agents/openai.yaml の形式か利用条件が無効です。このスキルを除外しました。")
+                    warnings.append("Skipped skill due to invalid format or policy in \(root.label)/\(relative)/agents/openai.yaml.")
                     continue
                 }
                 let declaredName = fields.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 let skillName = declaredName.isEmpty ? name : declaredName
                 let description = fields.description.split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 guard Self.validName(skillName), !description.isEmpty, description.count <= 1024 else {
-                    warnings.append("\(source) の name または description を確認してください。")
+                    warnings.append("Check name and description in \(source).")
                     continue
                 }
-                if declaredName.isEmpty { warnings.append("\(source) の名前をフォルダ名から補いました。") }
+                if declaredName.isEmpty { warnings.append("Used the folder name for \(source).") }
                 let ui = metadata?.interface
                 let dependencies = metadata?.dependencies?.tools?.map { $0.type + "/" + $0.value } ?? []
                 let info = SkillInfo(id: root.key + ":" + relative, name: skillName,
@@ -206,13 +206,13 @@ struct SkillCatalog {
                     dependencies: dependencies, implicit: metadata?.policy?.allow_implicit_invocation ?? true,
                     revision: contents.revision)
                 guard config.enabled(info, path: url.appendingPathComponent("SKILL.md").path) else {
-                    warnings.append("\(source) は設定で無効です。")
+                    warnings.append("\(source) is disabled in settings.")
                     continue
                 }
                 entries.append(SkillEntry(info: info, directory: url))
             } catch is CancellationError { throw CancellationError() }
             catch {
-                warnings.append("\(source) を使用できません。SKILL.md と agents/openai.yaml の形式、リンク、読み取り権限を確認してください。")
+                warnings.append("Cannot use \(source). Check SKILL.md, agents/openai.yaml, links and read permissions.")
             }
         }
     }
@@ -229,9 +229,9 @@ struct SkillCatalog {
     static func resolve<T>(_ identifier: String, in items: [T], info: (T) -> SkillInfo) throws -> T {
         if let skill = items.first(where: { info($0).id == identifier }) { return skill }
         let matches = items.filter { info($0).name == identifier }
-        guard let first = matches.first else { throw EngineError("利用できるスキルに \(identifier) がありません。") }
+        guard let first = matches.first else { throw EngineError("Skill \(identifier) is unavailable.") }
         guard matches.count == 1 else {
-            throw EngineError("\(identifier) が複数あります。一覧から選ぶか、--skill に次の識別子を指定してください。\n" + matches.map { info($0).id }.joined(separator: "\n"))
+            throw EngineError("Multiple skills match \(identifier). Select one from the list or pass one of these IDs to --skill:\n" + matches.map { info($0).id }.joined(separator: "\n"))
         }
         return first
     }

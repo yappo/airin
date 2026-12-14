@@ -7,26 +7,26 @@ struct WebMenu: View {
 
     var body: some View {
         Menu {
-            Picker("Web の利用", selection: $session.webEnabled) {
-                Text("使う前に確認").tag(true)
-                Text("オフ").tag(false)
+            Picker("Web Access", selection: $session.webEnabled) {
+                Text("Ask Before Using").tag(true)
+                Text("Off").tag(false)
             }.pickerStyle(.inline)
             Divider()
-            Button("検索語を指定…", systemImage: "magnifyingglass") { sheet = .search }
-            Button("URL を指定して読む…", systemImage: "link") { sheet = .read }
+            Button("Enter Search Query…", systemImage: "magnifyingglass") { sheet = .search }
+            Button("Read URL…", systemImage: "link") { sheet = .read }
             Button(BrowserSearch.menuTitle, systemImage: "safari") { sheet = .browser }
         } label: {
-            Label(session.webEnabled ? "Web" : "Web オフ", systemImage: session.webEnabled ? "globe" : "globe.badge.chevron.backward")
+            Label(session.webEnabled ? "Web" : "Web Off", systemImage: session.webEnabled ? "globe" : "globe.badge.chevron.backward")
                 .lineLimit(1).fixedSize()
         }
         .menuStyle(.borderlessButton).controlSize(.regular).fixedSize().disabled(session.busy)
-        .help(session.webEnabled ? "Web を使う前に送信先と内容を確認します" : "Web はオフです。この依頼だけ検索語や URL を指定できます")
+        .help(session.webEnabled ? "Review the destination and content before using the web" : "Web is off. Specify a query or URL for this request only.")
         .sheet(item: $sheet) { WebSheet(session: session, action: $0) }
     }
 }
 
 enum WebAction: String, Identifiable, CaseIterable {
-    case search = "検索語を指定", read = "URL を指定して読む", browser = "ブラウザで検索"
+    case search = "Enter Search Query", read = "Read URL", browser = "Search in Browser"
     var id: String { rawValue }
 }
 
@@ -49,21 +49,21 @@ struct WebSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(action.rawValue).font(.title2.bold())
             if action == .browser {
-                Picker("検索先", selection: $browser) {
+                Picker("Search provider", selection: $browser) {
                     ForEach(BrowserSearch.allCases, id: \.self) { Text($0.rawValue) }
                 }.pickerStyle(.segmented)
             }
-            TextField(action == .read ? "https://…" : "公開できる検索語", text: $value, axis: .vertical)
+            TextField(action == .read ? "https://…" : "Public search query", text: $value, axis: .vertical)
                 .lineLimit(1...4).textFieldStyle(.roundedBorder).focused($focused)
                 .autocorrectionDisabled()
             switch action {
             case .search:
                 Text(session.toolMode == .confirm ?
-                     "検索語を Exa に送ります。各ページを読む前に確認します。" :
-                     "検索語を Exa に送り、結果から公開ページを最大4件読みます。相談やコードは添付しません。")
+                     "Send the query to Exa. Review each page before opening it." :
+                     "Send the query to Exa and read up to four public pages. Chat and code are excluded.")
                 BackupChoice(query: text, enabled: $parallel)
             case .read:
-                Text("指定サイトに直接接続し、公開されている本文を読みます。同じサイト内の転送と Markdown 版も対象です。")
+                Text("Read public text directly from this site, including same-site redirects and Markdown versions.")
                 if let url {
                     ViewThatFits(in: .vertical) {
                         address(url)
@@ -71,27 +71,27 @@ struct WebSheet: View {
                     }.frame(maxHeight: 112)
                 }
             case .browser:
-                Text("普段のブラウザで検索します。検索結果はアプリに取り込みません。読みたい記事の URL を相談に貼り付けられます。")
+                Text("Open a search in your browser. Airin will not import the results. Paste a URL in chat to read a page.")
             }
             if !text.isEmpty && (action == .read ? url == nil : query == nil) {
-                Text(action == .read ? "認証情報を含まない公開 HTTPS アドレスを指定してください。" : "秘密情報や長い文字列を含まない検索語にしてください。")
+                Text(action == .read ? "Enter a public HTTPS URL without credentials." : "Use a short query without secrets or long strings.")
                     .foregroundStyle(.orange)
             } else if missingRequest {
-                Text("作業の依頼文を入力欄に書いてから、もう一度開いてください。").foregroundStyle(.orange)
+                Text("Enter a project request first, then reopen this menu.").foregroundStyle(.orange)
             } else if action != .browser && session.hasText {
-                Text("入力中の依頼に、この調査の結果を使います。").foregroundStyle(.secondary)
+                Text("Use these results for your current request.").foregroundStyle(.secondary)
             }
             HStack {
-                Button("キャンセル") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button(action == .browser ? BrowserSearch.openTitle : action == .read ? "読んで依頼を送る" : "検索して依頼を送る") {
+                Button(action == .browser ? BrowserSearch.openTitle : action == .read ? "Read and Send" : "Search and Send") {
                     if action == .browser, let destination = browser.destination(text) {
                         open(destination)
                     } else if action == .read, let url {
-                        if !session.hasText { session.draft = "指定したページを読んで、要点を教えてください。" }
+                        if !session.hasText { session.draft = "Summarize the page at this URL." }
                         session.send(web: .url(url))
                     } else if action == .search, let query {
-                        if !session.hasText { session.draft = "「\(query)」について調べてください。" }
+                        if !session.hasText { session.draft = "Research “\(query)”." }
                         session.send(web: .query(query, parallel: parallel))
                     }
                     dismiss()
@@ -119,9 +119,9 @@ struct BackupChoice: View {
     @Binding var enabled: Bool
 
     var body: some View {
-        Toggle("上限や一時障害のときだけ Parallel にも同じ語を送る", isOn: $enabled)
+        Toggle("Allow Parallel to retry the query on rate limits or temporary errors", isOn: $enabled)
         if enabled {
-            Text(verbatim: "併せて送る目的文　" + WebAccess.backupPurpose(query))
+            Text(verbatim: "Additional objective: " + WebAccess.backupPurpose(query))
                 .font(.callout).foregroundStyle(.secondary).lineLimit(4).help(WebAccess.backupPurpose(query))
         }
     }
@@ -132,7 +132,7 @@ struct WebReferences: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("確認したページ").font(.callout.bold()).foregroundStyle(.secondary)
+            Text("Sources").font(.callout.bold()).foregroundStyle(.secondary)
             ForEach(WebSource.groups(pages)) { group in
                 let source = group.page
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -143,10 +143,10 @@ struct WebReferences: View {
                         Link(destination: source.url) {
                             Text(verbatim: source.title).lineLimit(2).multilineTextAlignment(.leading)
                         }.help(source.url.absoluteString)
-                        Text(verbatim: (source.url.host ?? "") + " · " + source.received.formatted(date: .numeric, time: .shortened) + " 取得")
+                        Text(verbatim: (source.url.host ?? "") + " · Retrieved " + source.received.formatted(date: .numeric, time: .shortened))
                             .foregroundStyle(.secondary)
                         if source.url.host == source.original.host && source.url.path != source.original.path {
-                            Link("元のページ", destination: source.original).help(source.original.absoluteString)
+                            Link("Original Page", destination: source.original).help(source.original.absoluteString)
                         }
                     }
                     Spacer(minLength: 0)

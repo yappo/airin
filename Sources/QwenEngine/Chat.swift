@@ -78,10 +78,10 @@ extension CodingAgent {
                              transport: webTransport)
         if continuing {
             guard let previous = conversation, previous.web == access.web, seed == nil, history.isEmpty else {
-                throw EngineError("会話を引き継げません。新しい相談を始めてください。")
+                throw EngineError("Cannot continue this conversation. Start a new chat.")
             }
             if let generation, (generation == .verified) != (previous.verified != nil) {
-                throw EngineError("生成方式を変更するには新しい相談を始めてください。")
+                throw EngineError("Start a new chat to change the generation mode.")
             }
             input = try [end] + tokenizer.encode("\n") + tokenizer.frame(role:"user",content:request)
                 + tokenizer.assistantPrefix(effort:"off")
@@ -105,7 +105,7 @@ extension CodingAgent {
         }
         input = try tokenizer.addWebNote(web?.refs, to: input, effort: "off")
         guard input.count < decoder.remainingTokens else {
-            throw EngineError("入力が文脈長を超えています。依頼を短くするか、新しい相談を始めてください。")
+            throw EngineError("Input exceeds the context limit. Shorten your request or start a new chat.")
         }
         // An interrupted or failed turn may have advanced just some of the caches.
         conversation = nil
@@ -125,7 +125,7 @@ extension CodingAgent {
                 partial: web == nil ? partial : web?.stream(partial)
             ) else { throw CancellationError() }
             try stop.check()
-            guard ended else { throw EngineError("応答の途中で文脈長に達しました。新しい相談を始めてください。") }
+            guard ended else { throw EngineError("Reached the context limit while generating the answer. Start a new chat.") }
             var text = tokenizer.decode(answer).trimmingCharacters(in: .whitespacesAndNewlines)
             if let web {
                 switch try web.next(answer, text: text, remaining: decoder.remainingTokens, event: event) {

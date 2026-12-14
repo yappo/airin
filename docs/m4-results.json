@@ -1,0 +1,277 @@
+{
+  "date_jst": "2026-12-13",
+  "machine": {
+    "chip": "Apple M4",
+    "model": "MacBook Air",
+    "unified_memory_bytes": 34359738368,
+    "os": "macOS 27.2 (26B123)",
+    "swift": "6.4.2",
+    "gpu_cores": 10,
+    "fan": "User reported running at session start. External fan status not instrumented. No controlled fan-off comparison."
+  },
+  "engine_source_sha256": "f3290df8f5a991ea0d1a43e91dd2d24ebde869838b0b9476d65ddcb8e6e4577b",
+  "settings": {
+    "context_tokens": 32768,
+    "expert_weight_mode": "mapped",
+    "generation_mode": "verified",
+    "target_revision": "b2ba2a33a33b9885ec2795ad418bcf54735499d1",
+    "sampler": "philox-gumbel-v1",
+    "temperature": 1,
+    "top_k": 20,
+    "top_p": 0.95
+  },
+  "app": {
+    "python": {
+      "seconds_to_agent_completion": 122.116789,
+      "hidden_passes": 25,
+      "sampler_seed": "207196387",
+      "input_tokens": 2639,
+      "read_seconds": 23.439657,
+      "decode": {
+        "tokens": 2934,
+        "seconds": 52.607114,
+        "tps": 55.771925
+      }
+    },
+    "javascript": {
+      "seconds_to_agent_completion": 79.032924,
+      "hidden_passes": 25,
+      "sampler_seed": "207196387",
+      "input_tokens": 2662,
+      "read_seconds": 17.551595,
+      "decode": {
+        "tokens": 3295,
+        "seconds": 56.22452,
+        "tps": 58.604325
+      }
+    },
+    "c": {
+      "seconds_to_agent_completion": 63.879522,
+      "hidden_passes": 25,
+      "sampler_seed": "207196387",
+      "input_tokens": 2457,
+      "read_seconds": 16.341449,
+      "decode": {
+        "tokens": 2370,
+        "seconds": 42.180218,
+        "tps": 56.187477
+      }
+    },
+    "swift": {
+      "seconds_to_agent_completion": 75.829121,
+      "hidden_passes": 25,
+      "sampler_seed": "207196387",
+      "input_tokens": 2687,
+      "read_seconds": 18.54123,
+      "decode": {
+        "tokens": 2731,
+        "seconds": 51.553958,
+        "tps": 52.973625
+      }
+    },
+    "ruby-inventory": {
+      "seconds_to_agent_completion": 90.047215,
+      "hidden_passes": 25,
+      "sampler_seed": "207196387",
+      "input_tokens": 3069,
+      "read_seconds": 20.666042,
+      "decode": {
+        "tokens": 3577,
+        "seconds": 65.376255,
+        "tps": 54.714055
+      }
+    },
+    "perl-free-time": {
+      "seconds_to_agent_completion": 129.954763,
+      "hidden_passes": 25,
+      "sampler_seed": "207196387",
+      "input_tokens": 3062,
+      "read_seconds": 21.249947,
+      "decode": {
+        "tokens": 5962,
+        "seconds": 102.175763,
+        "tps": 58.350433
+      }
+    },
+    "go-timesheet": {
+      "seconds_to_agent_completion": 201.804061,
+      "hidden_passes": 25,
+      "sampler_seed": "207196387",
+      "input_tokens": 3664,
+      "read_seconds": 25.965937,
+      "decode": {
+        "tokens": 8851,
+        "seconds": 165.419242,
+        "tps": 53.506472
+      }
+    },
+    "python-library": {
+      "seconds_to_agent_completion": 80.124337,
+      "hidden_passes": 25,
+      "sampler_seed": "207196387",
+      "input_tokens": 2587,
+      "read_seconds": 18.210702,
+      "decode": {
+        "tokens": 3032,
+        "seconds": 59.828167,
+        "tps": 50.67847
+      }
+    },
+    "cpp-waitlist": {
+      "seconds_to_agent_completion": 129.183006,
+      "hidden_passes": 25,
+      "sampler_seed": "207196387",
+      "input_tokens": 3068,
+      "read_seconds": 21.49377,
+      "decode": {
+        "tokens": 5008,
+        "seconds": 101.050558,
+        "tps": 49.55935
+      }
+    }
+  },
+  "final": {
+    "order": [
+      "python",
+      "javascript",
+      "chat",
+      "c",
+      "swift",
+      "python-library",
+      "chat"
+    ],
+    "checks": {
+      "projects": 29,
+      "projects_passed": 29,
+      "hidden_tests_passed": 725,
+      "hidden_tests_total": 725,
+      "chats": 11,
+      "chat_checks_passed": 55,
+      "chat_checks_total": 55,
+      "ungraded_jobs": [],
+      "hidden_tests_executed": 725
+    },
+    "active_seconds": 1849.570064,
+    "wall_seconds": 1887.897051,
+    "warmup_confirmed_excluded": 128,
+    "confirmed_per_wall_second": 46.831473,
+    "seed": "207196387",
+    "all": {
+      "confirmed_tokens": 88413,
+      "decode_seconds": 1613.6473,
+      "confirmed_tokens_per_second": 54.790784
+    },
+    "second_half": {
+      "confirmed_tokens": 44053,
+      "decode_seconds": 803.825357,
+      "confirmed_tokens_per_second": 54.804193
+    },
+    "last_five": {
+      "confirmed_tokens": 13996,
+      "decode_seconds": 254.972258,
+      "confirmed_tokens_per_second": 54.892246
+    },
+    "project_rates_including_warmup": {
+      "at_least_50_tokens_per_second": 27,
+      "projects": 29
+    }
+  },
+  "alternate": {
+    "order": [
+      "cpp-waitlist",
+      "perl-free-time",
+      "chat",
+      "go-timesheet",
+      "ruby-inventory",
+      "python-library",
+      "c",
+      "javascript",
+      "swift",
+      "python",
+      "chat"
+    ],
+    "checks": {
+      "projects": 19,
+      "projects_passed": 17,
+      "hidden_tests_passed": 425,
+      "hidden_tests_total": 475,
+      "chats": 4,
+      "chat_checks_passed": 16,
+      "chat_checks_total": 20,
+      "ungraded_jobs": [
+        "001",
+        "012"
+      ],
+      "hidden_tests_executed": 425
+    },
+    "active_seconds": 1896.691486,
+    "wall_seconds": 1920.823963,
+    "warmup_confirmed_excluded": 128,
+    "confirmed_per_wall_second": 44.448633,
+    "seed": "6843071693891076375",
+    "all": {
+      "confirmed_tokens": 85378,
+      "decode_seconds": 1682.851538,
+      "confirmed_tokens_per_second": 50.734125
+    },
+    "second_half": {
+      "confirmed_tokens": 42720,
+      "decode_seconds": 847.205626,
+      "confirmed_tokens_per_second": 50.424594
+    },
+    "last_five": {
+      "confirmed_tokens": 13726,
+      "decode_seconds": 261.645079,
+      "confirmed_tokens_per_second": 52.460379
+    },
+    "supplemental_location_checks": [
+      {
+        "id": "001",
+        "task": "perl-free-time",
+        "source": "freetime/free.pl",
+        "source_sha256": "c0087a8e379a03ce1871e32a10f51439166000ec4e8e6d81665cc5dbc3487379",
+        "status": "graded",
+        "passed": 25
+      },
+      {
+        "id": "012",
+        "task": "perl-free-time",
+        "source": "freetime/free.pl",
+        "source_sha256": "c0087a8e379a03ce1871e32a10f51439166000ec4e8e6d81665cc5dbc3487379",
+        "status": "graded",
+        "passed": 25
+      }
+    ],
+    "project_rates_including_warmup": {
+      "at_least_50_tokens_per_second": 11,
+      "projects": 19
+    }
+  },
+  "long_context": [
+    {
+      "input_tokens": 64110,
+      "prefill_s": 529.307725,
+      "decode": {
+        "confirmed_tokens": 72,
+        "decode_seconds": 1.72403,
+        "confirmed_tokens_per_second": 41.762618
+      }
+    },
+    {
+      "input_tokens": 76,
+      "prefill_s": 0.647418,
+      "decode": {
+        "confirmed_tokens": 712,
+        "decode_seconds": 18.124519,
+        "confirmed_tokens_per_second": 39.283802
+      }
+    }
+  ],
+  "cpp_line_endings": {
+    "original_passes": 9,
+    "cases": 25,
+    "failed_with_crlf": 16,
+    "passed_after_input_normalization": 16,
+    "source_sha256": "3a0b5829f564d505fc6231a02555cd7739a62846d2afbf153561deeba2ecd5f3"
+  }
+}

@@ -59,7 +59,7 @@ import Testing
     for path in ["search","hidden/public","private/a.zip?q=s","one/two","b"] {
         #expect(try rules.allows(WebPolicy.page("https://example.com/" + path)))
     }
-    let special = WebRobots(text + "\nUser-agent: LocalCodingAgent\nDisallow: /block\nUser-agent: localcodingagent\nDisallow: /also")
+    let special = WebRobots(text + "\nUser-agent: Airin\nDisallow: /block\nUser-agent: airin\nDisallow: /also")
     #expect(try special.allows(WebPolicy.page("https://example.com/hidden")))
     #expect(try !special.allows(WebPolicy.page("https://example.com/also")))
     #expect(try !special.allows(WebPolicy.page("https://example.com/block")))

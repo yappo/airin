@@ -22,33 +22,33 @@ package struct ConnectorRequest: Sendable {
     func confirm(read: PreparedRead?, access: ToolAccess, stop: StopToken) async throws {
         try stop.checkBeforeAction()
         guard let present = access.present else {
-            throw EngineError("読み取りには確認できる画面または端末が必要です。")
+            throw EngineError("Reading requires an interactive window or terminal.")
         }
         let endpoint = profile.endpoint
         let url = endpoint.kind == .http ? URL(string: endpoint.address) : URL(fileURLWithPath: endpoint.address)
         guard let url, try current() else { throw ConnectorError.changed }
         let details: String
         if let read {
-            let hint = read.operation.readOnlyHint == true ? "" : "\nこの操作には読み取り専用の申告がありません。内容を確認してください。"
+            let hint = read.operation.readOnlyHint == true ? "" : "\nThis tool does not declare itself read-only. Review its behavior."
             details = """
-            接続先　\(endpoint.display)
-            操作　\(read.operation.name)\(hint)
-            送信する引数
+            Destination: \(endpoint.display)
+            Tool: \(read.operation.name)\(hint)
+            Arguments to send
             \(read.display)
 
-            取得結果はこの Mac で回答に使います。依頼していない条件や別のサービスの情報が含まれる場合は拒否し、入力欄で依頼を修正してください。
+            Airin uses the results locally. If you see unexpected filters or data from another service, deny this request and edit your message.
             """
         } else {
             details = """
-            実行内容
+            Launch command
             \(endpoint.display)
 
-            登録したプログラムがこの Mac 上であなたの権限で動作します。作業フォルダや親の環境変数は渡しませんが、ファイルの読み書きや外部への通信を制限する仕組みはありません。信頼できる場合に限り起動してください。
+            This program runs on your Mac with your permissions. It does not inherit the project folder or parent environment. It has unrestricted file and network access. Only start programs you trust.
             """
         }
         let question = AgentInteraction(kind: .permission, workspace: url,
-                                        tool: read == nil ? "MCP · 起動" : "MCP · 読み取り",
-                                        title: read == nil ? "プログラムを起動して操作一覧を取得しますか？" : "この内容を送って読み取りますか？",
+                                        tool: read == nil ? "MCP · Launch" : "MCP · Read",
+                                        title: read == nil ? "Start the program and list its tools?" : "Send this request to read data?",
                                         details: details, destination: profile.label)
         present(question)
         guard try await question.approve(stop: stop) else { throw ConnectorError.denied }
@@ -100,8 +100,8 @@ package struct ConnectorSource: Encodable, Sendable {
 
     package var display: String {
         let stamp = received.formatted(date: .numeric, time: .standard)
-        var lines = ["出典　\(connector) / \(operation)（\(stamp) 取得）"]
-        if partial { lines.append("取得できた範囲のみを示しています。続きがあるか、一部を省略しています。") }
+        var lines = ["Source: \(connector) / \(operation) (retrieved \(stamp))"]
+        if partial { lines.append("Results are partial. More data may be available or some content was omitted.") }
         return (lines + links).joined(separator: "\n")
     }
 }
@@ -114,8 +114,8 @@ extension CodingAgent {
                                event: (AgentEvent) -> Void = { _ in },
                                measure: (ConnectorTiming) -> Void = { _ in },
                                isolation: isolated (any Actor)? = #isolation) async throws -> ChatReply {
-        guard access.present != nil else { throw EngineError("コネクターの利用には対話可能な端末または画面が必要です。") }
-        guard !request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw EngineError("質問を入力してください。") }
+        guard access.present != nil else { throw EngineError("Connectors require an interactive terminal or window.") }
+        guard !request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw EngineError("Enter a question.") }
         try stop.checkBeforeAction()
         conversation = nil
         var timing = ConnectorTiming()
@@ -171,7 +171,7 @@ extension CodingAgent {
                         try await connection.confirm(read: read, access: access, stop: stop)
                     }
                     timing.begin(.reading, measure: measure)
-                    event(AgentEvent(operation: "progress", message: "接続先から読み取り中", success: true))
+                    event(AgentEvent(operation: "progress", message: "Reading from connector", success: true))
                     let evidence = try await session.read(read, for: connection.profile, current: connection.current)
                     timing.resultBytes = evidence.text.utf8.count
                     timing.end(measure: measure)
@@ -190,7 +190,7 @@ extension CodingAgent {
                     return ChatReply(text: text, seed: seed, metrics: metrics, source: source)
                 }
             }
-            throw EngineError("読み取り条件を確定できませんでした。対象や期間を具体的に指定してください。")
+            throw EngineError("Could not determine what to read. Specify a subject or date range.")
         } catch {
             timing.end(measure: measure)
             await session.close()

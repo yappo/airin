@@ -319,7 +319,7 @@ private func tool(_ tokenizer: QwenTokenizer, _ name: String, _ args: [(String, 
         let ids = try s.prompt(request, tokenizer: tokenizer, effort: "off", fixed: tools, context: 8192)
         #expect(ids.starts(with: tools))
         #expect(s.catalogTokens > 0 && s.catalogTokens <= 163)
-        #expect(s.warnings.contains(where: { $0.contains("省略") }))
+        #expect(s.warnings.contains(where: { $0.contains("Skills omitted") }))
         let text = tokenizer.decode(ids)
         #expect(text.contains("GUIDANCE") && !text.contains("manual") && !text.contains("PRIVATE-PROCEDURE"))
         #expect(!text.contains("workspace:check-9"))
@@ -613,7 +613,7 @@ extension GuidanceTests {
             let tokenizer = try QwenTokenizer(directory: model)
             let fixed = try tokenizer.toolInstructions(effort: "off", skills: true)
             _ = try s.prompt("依頼", tokenizer: tokenizer, effort: "off", fixed: fixed, context: 8192)
-            #expect(s.catalogTokens == 0 && s.warnings.contains(where: { $0.contains("省略") }))
+            #expect(s.catalogTokens == 0 && s.warnings.contains(where: { $0.contains("Skills omitted") }))
         }
         try s.select("$audit", skills: [])
         let w = try f.workspace(s)

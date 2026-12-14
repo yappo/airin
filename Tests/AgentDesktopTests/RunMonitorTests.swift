@@ -7,8 +7,8 @@ import QwenEngine
 @Test @MainActor func monitorDistinguishesInvestigationVerificationAndEditing() {
     let run = RunMonitor()
     let settings = ModelSettings(defaults: UserDefaults(suiteName: UUID().uuidString)!)
-    for (mode, kind) in [(ToolMode.readOnly, "調査"), (.verify, "検証"), (.standard, "実装"),
-                         (.confirm, "実装"), (.workspace, "実装")] {
+    for (mode, kind) in [(ToolMode.readOnly, "Inspect"), (.verify, "Verify"), (.standard, "Code"),
+                         (.confirm, "Code"), (.workspace, "Code")] {
         run.begin(Job(kind: .project(FileManager.default.temporaryDirectory, resume: false),
                       settings: settings, request: "test", toolMode: mode, interactive: true))
         #expect(run.kind == kind && !run.isChat)
@@ -84,11 +84,11 @@ import QwenEngine
     var start = AgentEvent(operation: "start", message: "read_file secret.txt", success: true)
     start.callID = "a"
     run.receive(start)
-    #expect(run.recent == [.phase(.prefill), .phase(.reasoning), .tool("読み込み", .running)])
+    #expect(run.recent == [.phase(.prefill), .phase(.reasoning), .tool("Read file", .running)])
     var end = AgentEvent(operation: "read_file", message: "private", success: true)
     end.callID = "a"
     run.receive(end)
-    #expect(run.recent.last == .tool("読み込み", .done))
+    #expect(run.recent.last == .tool("Read file", .done))
     for i in 2...20 {
         snapshot.turn = i
         snapshot.phase = .prefill
@@ -137,12 +137,12 @@ import QwenEngine
     run.receive(start, now: 1)
     run.receive(denial, now: 2)
     run.finish(.failed, now: 3)
-    #expect(run.recent == [.tool("書き込み", .denied)])
+    #expect(run.recent == [.tool("Write file", .denied)])
     #expect(run.tools.entries.first?.outcome == .denied)
     let next = RunMonitor()
     next.receive(start, now: 4)
     next.finish(.stopped, now: 7)
-    #expect(next.recent == [.tool("書き込み", .stopped)])
+    #expect(next.recent == [.tool("Write file", .stopped)])
     #expect(next.tools.current == nil)
     #expect(next.tools.entries.first?.seconds == 3)
 }

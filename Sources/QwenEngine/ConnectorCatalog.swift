@@ -49,7 +49,7 @@ struct ConnectorCatalog {
             offered[ref] = tool
             count += 1
         }
-        guard !result.isEmpty else { throw EngineError("読み取り操作の定義が文脈に収まりません。操作を絞るか文脈長を増やしてください。") }
+        guard !result.isEmpty else { throw EngineError("Tool definitions exceed the context limit. Select fewer tools or increase the context length.") }
         return result
     }
 

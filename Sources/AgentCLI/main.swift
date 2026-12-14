@@ -42,14 +42,14 @@ func main() throws {
         let info = try GuidanceOverview.discover(in: URL(fileURLWithPath: args[1], isDirectory: true), mode: options.guidance.mode)
         if command == "instructions" {
             for source in info.instructions { print(AgentInteraction.display("\(source.id)\t\(source.bytes) bytes")) }
-            if info.instructions.isEmpty { print("適用する指示はありません。") }
+            if info.instructions.isEmpty { print("No instructions apply.") }
         } else {
             for skill in info.skills {
-                let policy = skill.implicit ? "" : "（明示指定のみ）"
-                let dependencies = skill.dependencies.isEmpty ? "" : "\n  依存先 " + skill.dependencies.joined(separator: ", ")
+                let policy = skill.implicit ? "" : " (explicit selection only)"
+                let dependencies = skill.dependencies.isEmpty ? "" : "\n  Dependencies: " + skill.dependencies.joined(separator: ", ")
                 print(AgentInteraction.display("$\(skill.name)\(policy)\t\(skill.id)\t\(skill.source)\n  \(skill.description)" + dependencies))
             }
-            if info.skills.isEmpty { print("利用可能なスキルはありません。") }
+            if info.skills.isEmpty { print("No skills available.") }
         }
         for note in info.warnings {
             FileHandle.standardError.write(Data((AgentInteraction.display(note) + "\n").utf8))

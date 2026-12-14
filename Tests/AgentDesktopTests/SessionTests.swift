@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import QwenEngine
 @testable import AgentDesktop
@@ -119,9 +120,49 @@ private func waitForCompletion(_ session: Session) async throws {
     #expect(!session.canSend)
     try await waitForCompletion(session)
     #expect(session.draft == "最初の依頼\n\n追加指示\n\n編集中")
+    #expect(session.notice == "Stopped. Unprocessed requests were returned to the editor.")
     #expect(session.pending.isEmpty)
     #expect(!session.project.canResume)
     #expect(session.error == nil)
+}
+
+@Test @MainActor func modelSettingsRememberAnAvailableFolderAndGenerationOptions() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let session = Session(defaults: defaults)
+    var settings = session.settings
+    #expect(settings.weightMode == .mapped)
+    #expect(settings.contextLength == 32768)
+    #expect(settings.generation == .verified)
+    #expect(settings.directory == nil)
+    await session.launch(["Airin"], environment: [:])
+    #expect(session.showSettings)
+    let setup = ModelSetup(settings: session.settings)
+    #expect(setup.manifest?.totalBytes == 35_221_034_500)
+    #expect(setup.downloadSize == "35.2 GB")
+    try await preview(ModelSettingsView(session: session).background(.background), "model-settings",
+                      size: .init(width: 520, height: 510))
+    let directory = try testDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let config = directory.appendingPathComponent("config.json")
+    try Data("{}".utf8).write(to: config)
+    settings.directory = directory
+    session.configure(settings)
+    settings.contextLength = 65536
+    settings.weightMode = .selected
+    session.configure(settings)
+    var restored = ModelSettings(defaults: defaults)
+    #expect(restored.directory?.path == directory.path)
+    try FileManager.default.removeItem(at: config)
+    #expect(ModelSettings(defaults: defaults).directory == nil)
+    #expect(restored.weightMode == .selected)
+    #expect(restored.contextLength == 65536)
+    #expect(restored.generation == .standard)
+    try restored.apply(["QWEN_EXPERT_WEIGHTS": "hybrid"])
+    #expect(restored.contextLength == 32768)
+    try restored.apply(["QWEN_EXPERT_WEIGHTS": "mapped"])
+    #expect(restored.generation == .verified)
 }
 
 @Test @MainActor func openSavedWorkspaceAndResumeWithOneInstruction() async throws {
@@ -133,7 +174,7 @@ private func waitForCompletion(_ session: Session) async throws {
     let worker = TestWorker()
     let session = sessionWithModel(worker: worker)
     await session.launch(["App", "--workspace", dir.path], environment: [:])
-    #expect(session.sendTitle == "再開")
+    #expect(session.sendTitle == "Resume")
     #expect(session.canSend)
     session.draft = "もう一つ"
     session.send()
@@ -255,5 +296,45 @@ private func addTestSkill(to root: URL, name: String = "quality", text: String =
     for text in ["$HOME", "\\$check", "`$check", "abc$xyz", "$abc です", "place/skills",
                  "```sh\necho $check", "shell `echo $check", "~~~\n/skills"] {
         #expect(SkillCompletion(text) == nil)
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["AIRIN_TEST_MODEL"] != nil))
+@MainActor func existingHuggingFaceSnapshotWorksAcrossLaunches() async throws {
+    let folder = try #require(ProcessInfo.processInfo.environment["AIRIN_TEST_MODEL"])
+    let original = URL(fileURLWithPath: folder, isDirectory: true)
+    let root = try testDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let snapshot = root.appendingPathComponent("model cache/snapshots/fixture", isDirectory: true)
+    try FileManager.default.createDirectory(at: snapshot, withIntermediateDirectories: true)
+    let links = try FileManager.default.contentsOfDirectory(at: original, includingPropertiesForKeys: nil)
+        .filter { $0.pathExtension == "safetensors" || ["config.json", "tokenizer_config.json",
+            "tiktoken.model", "model.safetensors.index.json"].contains($0.lastPathComponent) }
+    try #require(links.count == 11)
+    for file in links {
+        try FileManager.default.createSymbolicLink(at: snapshot.appendingPathComponent(file.lastPathComponent),
+                                                    withDestinationURL: file)
+    }
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let session = Session(defaults: defaults)
+    let setup = ModelSetup(settings: session.settings)
+    setup.start(in: snapshot, download: false)
+    await setup.task?.value
+    try #require(setup.error == nil && setup.settings.directory == snapshot)
+    session.configure(setup.settings)
+    let reopened = Session(defaults: defaults)
+    await reopened.launch(["Airin"], environment: [:])
+    #expect(!reopened.showSettings)
+    #expect(reopened.settings.directory == snapshot)
+    let override = Session(defaults: defaults)
+    await override.launch(["Airin", "--model", folder], environment: [:])
+    #expect(override.settings.directory == original)
+    #expect(ModelSettings(defaults: defaults).directory == snapshot)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: snapshot.path).count == links.count)
+    for file in links {
+        let link = snapshot.appendingPathComponent(file.lastPathComponent)
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == file.path)
     }
 }

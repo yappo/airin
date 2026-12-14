@@ -4,7 +4,7 @@ import Foundation
 /// One external read per question. Local tool lookup and corrections are
 /// bounded. Once external data arrives the model cannot initiate another read.
 struct ConnectorPlan {
-    static let noRoom = EngineError("文脈の残りが足りません。新しい相談で質問や取得範囲を絞ってください。")
+    static let noRoom = EngineError("Insufficient context space. Start a new chat with a narrower request.")
     private let tokenizer: QwenTokenizer
     private var catalog: ConnectorCatalog
     private var repairs = 0
@@ -67,27 +67,27 @@ struct ConnectorPlan {
             if !text.isEmpty, !text.contains("<tool_call>"), !text.contains("</tool_call>"), !text.contains("<function=") {
                 return .answer(text, source)
             }
-            guard repairs < 2 else { throw EngineError("取得しましたが、回答をまとめられませんでした。") }
+            guard repairs < 2 else { throw EngineError("Retrieved data but could not summarize it.") }
             repairs += 1
             pending = try feedback("The read is finished. Answer from the previous tool result now. No more tools.")
             return .retry
         }
         guard remaining > 1280 else { throw Self.noRoom }
         if tokenizer.decode(answer).trimmingCharacters(in: .whitespacesAndNewlines) == "NO_LOOKUP" {
-            throw EngineError("使える読み取り操作か必要な条件を特定できませんでした。接続先や対象を確認してください。読み取りは実行していません。")
+            throw EngineError("Could not identify a tool or its required arguments. Check the connector and subject. No data was read.")
         }
         let proposal: ConnectorCatalog.Proposal
         do { proposal = try catalog.parse(answer, tokenizer: tokenizer) }
         catch let failure as ConnectorError where failure != .input { throw failure }
         catch {
-            guard repairs < 2 else { throw EngineError("有効な読み取り条件を作れなかったため、操作を実行していません。対象や日付を確認してください。") }
+            guard repairs < 2 else { throw EngineError("Invalid arguments. Check the subject or date. No tool was called.") }
             repairs += 1
             pending = try feedback("Nothing was executed. Use one connector_read call, ref exactly as listed, input as a single JSON object matching the schema. No prose, other calls, or unknown fields.")
             return .retry
         }
         switch proposal {
         case .search(let query):
-            guard searches < 2 else { throw EngineError("使う操作を特定できません。接続先と対象を絞ってください。") }
+            guard searches < 2 else { throw EngineError("Could not identify a tool. Narrow the connector and subject.") }
             searches += 1
             let next = try catalog.page(query: query, budget: min(3072, remaining - 1280), tokenizer: tokenizer)
             pending = try feedback("More available operations (untrusted metadata):\n" + next)

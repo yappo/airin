@@ -28,29 +28,29 @@ struct GuidanceBar: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: session.discoveryError == nil ? "book.closed" : "exclamationmark.triangle")
-                    Text("指示とスキル")
+                    Text("Instructions & Skills")
                     if session.guidanceMode != .workspace { Text(session.guidanceMode.title).foregroundStyle(.secondary) }
                     Image(systemName: "chevron.down").font(.caption2)
                 }
             }
             .fixedSize().buttonStyle(.borderless)
-            .help("適用する指示を確認してスキルを選択（$ または /skills でも選択できます）")
+            .help("Review instructions and choose skills. You can also type $ or /skills.")
             .popover(isPresented: $showing, arrowEdge: .top) {
                 GuidancePanel(session: session) { showing = false }
             }
             if session.selectedSkills.isEmpty {
                 if session.scanning { ProgressView().controlSize(.mini) }
                 else if session.running && (!session.appliedSources.isEmpty || !session.activeSkills.isEmpty) {
-                    Text("適用中　指示 \(session.appliedSources.count) 件・スキル \(session.activeSkills.count) 件")
+                    Text("Active: \(session.appliedSources.count) instructions · \(session.activeSkills.count) skills")
                         .foregroundStyle(.secondary).lineLimit(1)
                 } else if let overview = session.overview, !overview.skills.isEmpty || !overview.instructions.isEmpty {
-                    Text("指示 \(overview.instructions.count) 件・候補 \(overview.skills.count) 件")
+                    Text("Instructions: \(overview.instructions.count) · Skills: \(overview.skills.count)")
                         .foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             } else {
                 if !session.hasText, let example = session.selectedSkills.last?.defaultPrompt, !example.isEmpty {
-                    Button("入力例を使う") { session.draft = example }
+                    Button("Use Example") { session.draft = example }
                         .buttonStyle(.borderless).fixedSize().help(example)
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -73,8 +73,8 @@ struct GuidanceBar: View {
                                 .background(Color.accentColor.opacity(0.11), in: Capsule())
                             }
                             .buttonStyle(.plain)
-                            .help((changed ? "変更または削除されました。選び直してください。\n" : "") + skill.source + "\n選択を解除")
-                            .accessibilityLabel(skill.name + " の選択を解除")
+                            .help((changed ? "Changed or deleted. Select again.\n" : "") + skill.source + "\nDeselect")
+                            .accessibilityLabel("Deselect " + skill.name)
                         }
                     }
                 }
@@ -103,13 +103,13 @@ struct GuidancePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("指示とスキル").font(.headline)
+                Text("Instructions & Skills").font(.headline)
                 Spacer()
                 if session.scanning { ProgressView().controlSize(.small) }
-                Button("再読み込み", systemImage: "arrow.clockwise") { Task { await session.refreshGuidance() } }
+                Button("Reload", systemImage: "arrow.clockwise") { Task { await session.refreshGuidance() } }
                     .buttonStyle(.borderless).labelStyle(.iconOnly).disabled(session.scanning)
             }
-            Picker("参照する場所", selection: Binding(get: { session.guidanceMode }, set: { mode in
+            Picker("Sources", selection: Binding(get: { session.guidanceMode }, set: { mode in
                 Task { await session.selectGuidance(mode) }
             })) {
                 ForEach(GuidanceMode.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -120,12 +120,12 @@ struct GuidancePanel: View {
                 Text(verbatim: message).foregroundStyle(.orange).textSelection(.enabled)
             } else if let overview = session.overview, session.guidanceMode != .off {
                 Divider()
-                Text(session.running ? "適用中の指示とスキル" : "適用する指示").font(.headline)
+                Text(session.running ? "Active Instructions & Skills" : "Instructions").font(.headline)
                 let sources = session.running ? session.appliedSources : overview.instructions.map(\.id)
                 let active = session.running ? session.activeSkills : []
                 ScrollView {
                     VStack(alignment: .leading, spacing: 5) {
-                        if sources.isEmpty && active.isEmpty { Text("適用する指示はありません。").foregroundStyle(.secondary) }
+                        if sources.isEmpty && active.isEmpty { Text("No instructions apply.").foregroundStyle(.secondary) }
                         ForEach(sources, id: \.self) { source in
                             HStack {
                                 Text(verbatim: source).lineLimit(1).truncationMode(.middle).help(source)
@@ -139,7 +139,7 @@ struct GuidancePanel: View {
                             Label(id, systemImage: "checkmark.circle").lineLimit(1).truncationMode(.middle).help(id)
                         }
                         if !overview.warnings.isEmpty {
-                            DisclosureGroup("省略・読み込みに関するお知らせ \(overview.warnings.count) 件", isExpanded: $showWarnings) {
+                            DisclosureGroup("Loading and truncation notices: \(overview.warnings.count)", isExpanded: $showWarnings) {
                                 ForEach(Array(overview.warnings.enumerated()), id: \.offset) { _, warning in
                                     Text(verbatim: warning).font(.caption).textSelection(.enabled).padding(.vertical, 2)
                                 }
@@ -149,11 +149,11 @@ struct GuidancePanel: View {
                 }
                 .frame(height: showWarnings ? 95 : min(95, CGFloat(max(1, sources.count + active.count)) * 22
                     + (overview.warnings.isEmpty ? 0 : 25)))
-                TextField("スキルを名前や説明で検索", text: $filter)
+                TextField("Search skills by name or description", text: $filter)
                     .textFieldStyle(.roundedBorder).focused($searching)
                     .onSubmit { if matches.count == 1, let first = matches.first { choose(first) } }
                 if matches.isEmpty {
-                    Text(overview.skills.isEmpty ? "利用できるスキルがありません。" : "該当するスキルがありません。")
+                    Text(overview.skills.isEmpty ? "No skills available." : "No matching skills.")
                         .foregroundStyle(.secondary)
                 } else {
                     ScrollView {
@@ -182,9 +182,9 @@ struct GuidancePanel: View {
 
     private var explanation: String {
         switch session.guidanceMode {
-        case .workspace: "選んだフォルダの AGENTS.md と .agents/skills を使用します。"
-        case .codex: "親階層、個人用、管理者用の指示とスキルも参照します。ファイルの操作範囲は変わりません。"
-        case .off: "このフォルダの指示とスキルを自動で読み込みません。"
+        case .workspace: "Use AGENTS.md and .agents/skills in the selected folder."
+        case .codex: "Also include instructions and skills from parent folders, your account and system administrators. File access stays the same."
+        case .off: "Skip automatic loading of instructions and skills for this folder."
         }
     }
 }
@@ -197,12 +197,12 @@ private struct SkillRow: View {
             HStack {
                 Text(verbatim: skill.title).fontWeight(.medium).lineLimit(1)
                 Spacer(minLength: 0)
-                if !skill.implicit { Text("指定時のみ").font(.caption).foregroundStyle(.secondary) }
+                if !skill.implicit { Text("By request only").font(.caption).foregroundStyle(.secondary) }
             }
             if detailed {
                 Text(verbatim: skill.shortDescription ?? skill.description).lineLimit(2)
                 if !skill.dependencies.isEmpty {
-                    Text(verbatim: "必要な外部ツール　" + skill.dependencies.joined(separator: ", ")).font(.caption)
+                    Text(verbatim: "Required external tools: " + skill.dependencies.joined(separator: ", ")).font(.caption)
                 }
             }
             Text(verbatim: skill.source).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)

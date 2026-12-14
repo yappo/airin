@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 import Metal
-import CryptoKit
 
 public struct EngineError: LocalizedError, CustomStringConvertible {
     public let description: String
@@ -91,48 +90,6 @@ struct Tensor {
 }
 
 struct Quantization { let bits: Int; let group: Int }
-
-struct ModelManifest: Decodable {
-    struct File: Decodable {
-        let name: String
-        let bytes: Int
-        let sha256: String?
-        let git_blob: String?
-    }
-    let revision: String
-    let files: [File]
-
-    static func bundled() throws -> Self {
-        guard let url = Bundle.module.url(forResource:"model-manifest",withExtension:"json") else {
-            throw EngineError("The application is missing its model manifest")
-        }
-        return try JSONDecoder().decode(Self.self,from:Data(contentsOf:url))
-    }
-
-    /// Packaging verifies every shard's SHA-256. At launch verify the
-    /// inference configuration and vocabulary, then check each shard's size
-    /// without forcing 35 GB of weights into the file cache.
-    func checkForInference(in directory: URL) throws {
-        let metadata: Set<String> = ["config.json", "tokenizer_config.json", "tiktoken.model", "model.safetensors.index.json"]
-        for entry in files where metadata.contains(entry.name) || entry.name.hasSuffix(".safetensors") {
-            let url = directory.appendingPathComponent(entry.name).resolvingSymlinksInPath()
-            let info = try url.resourceValues(forKeys:[.fileSizeKey])
-            guard info.fileSize == entry.bytes else { throw EngineError("Incomplete model file: " + entry.name) }
-            guard metadata.contains(entry.name) else { continue }
-            let data = try Data(contentsOf:url)
-            let matches: Bool
-            if let expected = entry.git_blob {
-                var hash = Insecure.SHA1()
-                hash.update(data:Data("blob \(data.count)\0".utf8))
-                hash.update(data:data)
-                matches = hash.finalize().map { String(format:"%02x",$0) }.joined() == expected
-            } else {
-                matches = SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() == entry.sha256
-            }
-            guard matches else { throw EngineError("The selected model differs from revision \(revision): \(entry.name)") }
-        }
-    }
-}
 
 func roundedBF16(_ x: Float) -> Float {
     let bits = x.bitPattern

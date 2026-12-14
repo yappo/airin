@@ -76,7 +76,7 @@ extension AgentEvent {
     /// separate. A plain-text client should still show both.
     package var reportedText: String {
         guard operation == "complete" else { return message }
-        return message + WebSource.appendix(webSources) + (verificationNote.map { "\n\n【ツールによる検証の記録】\n" + $0 } ?? "")
+        return message + WebSource.appendix(webSources) + (verificationNote.map { "\n\nVerification Log\n" + $0 } ?? "")
     }
 
     package var verificationNote: String? {
@@ -176,9 +176,9 @@ struct VerificationChecks {
         if tool == "build" { builds += 1 } else { runs += 1 }
         guard !result.matches(exit: expectedExit) else { return }
         mismatches += 1
-        let output = result.outputMismatches.isEmpty ? "" : "・出力が不一致"
-        lastMismatch = result.status < 0 ? "\(tool) の中断" :
-            "\(tool) の終了コード \(result.status)（期待値 \(expectedExit)）" + output
+        let output = result.outputMismatches.isEmpty ? "" : " · Output mismatch"
+        lastMismatch = result.status < 0 ? "\(tool) interrupted" :
+            "\(tool) exited with \(result.status) (expected \(expectedExit))" + output
     }
 
     mutating func missingResult() { unavailable += 1 }
@@ -186,16 +186,16 @@ struct VerificationChecks {
 
     var summary: String? {
         guard canReport else { return nil }
-        if builds + runs == 0 { return "ビルドやテストの実行結果は得られませんでした。" }
-        return "build を \(builds) 回、run_program を \(runs) 回実行しました。"
+        if builds + runs == 0 { return "No build or test results available." }
+        return "Builds: \(builds). Program runs: \(runs)."
     }
 
     var warning: String? {
         var messages = [String]()
         if let lastMismatch {
-            messages.append("期待と異なる結果が延べ \(mismatches) 回ありました。最後の不一致は \(lastMismatch)です。")
+            messages.append("Mismatches: \(mismatches). Last mismatch: \(lastMismatch).")
         }
-        if unavailable > 0 { messages.append("実行結果を取得できなかった検証が \(unavailable) 件あります。") }
+        if unavailable > 0 { messages.append("Checks with missing results: \(unavailable).") }
         return messages.isEmpty ? nil : messages.joined(separator: "\n")
     }
 }
@@ -585,7 +585,7 @@ final class CodingWorkspace {
         let truncating = old?.isEmpty == false && new.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let protected = protectedPath(name) || (!ours && (truncating || (tool == "write_file" && partialReads.contains(name))))
         try authorize(protected ? .protectedChange : (ours ? .create : .replace),
-                      tool: tool, title: old == nil ? "ファイルを作成しますか？" : "ファイルを変更しますか？",
+                      tool: tool, title: old == nil ? "Create this file?" : "Edit this file?",
                       details: name + "\n\n" + patch)
         let artifact = try recordPatch(patch)
         try stop.checkBeforeAction()
@@ -620,7 +620,7 @@ final class CodingWorkspace {
             try guidance?.resolver.checkProjectPath(destination)
             guard try !sources.exists(destination) else { throw EngineError("Destination already exists") }
             let description = "rename from " + name + "\nrename to " + destination + "\n"
-            try authorize(.move, tool: "move_file", title: "ファイルを移動しますか？",
+            try authorize(.move, tool: "move_file", title: "Move this file?",
                           details: name + "\n→ " + destination + "\n\n" + text)
             guard try !sources.exists(destination) else { throw EngineError("Destination changed during approval") }
             let patch = try recordPatch(description)
@@ -635,8 +635,8 @@ final class CodingWorkspace {
         }
         let backup = UUID().uuidString + ".deleted"
         let description = Self.diff(name: name, old: text, new: nil)
-        try authorize(.delete, tool: "delete_file", title: "ファイルを削除しますか？",
-                      details: name + "\n復元用の原本を .qwen-agent/" + backup + " に移します。\n\n" + description)
+        try authorize(.delete, tool: "delete_file", title: "Delete this file?",
+                      details: name + "\nAirin will move the original to .qwen-agent/" + backup + " for recovery.\n\n" + description)
         let patch = try recordPatch(description)
         try stop.checkBeforeAction()
         try sources.move(name, to: journal, as: backup, expected: Data(text.utf8))
@@ -775,19 +775,21 @@ final class CodingWorkspace {
         lookup.standardInput = FileHandle.nullDevice
         lookup.standardOutput = FileHandle.nullDevice
         lookup.standardError = FileHandle.nullDevice
-        // Cache support varies by Xcode. A miss must not prevent the real build
-        // or replace its stdout, stderr or exit status.
+        // Even if the lookup fails or times out, keep the shim's cache in
+        // this build's directory. Its default per-user cache isn't writable
+        // inside the project sandbox.
         let finished = DispatchSemaphore(value: 0)
         lookup.terminationHandler = { _ in finished.signal() }
-        do { try lookup.run() } catch { return nil }
-        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-        while finished.wait(timeout: .now() + .milliseconds(25)) == .timedOut {
+        do { try lookup.run() } catch { return cache }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while finished.wait(timeout: .now() + .milliseconds(25)) == .timedOut && lookup.isRunning {
             if stop.isCancelled || stop.hasInstructions || ContinuousClock.now >= deadline {
                 if lookup.isRunning { kill(lookup.processIdentifier, SIGKILL) }
-                return nil
+                lookup.waitUntilExit()
+                break
             }
         }
-        return lookup.terminationStatus == 0 ? cache : nil
+        return cache
     }
 
     private func resetBuild() {
@@ -891,8 +893,8 @@ final class CodingWorkspace {
         if let image = projectImage, try WorkspaceFiles(image).exists(path) {
             throw EngineError("Test data cannot replace a build input")
         }
-        try authorize(.fixture, tool: "create_fixture", title: "実行用コピーにテストデータを作りますか？",
-                      details: fixture.description + "\n\n作業ファイルは変更しません。テストデータは再ビルドで破棄します。操作内容は履歴に残ります。")
+        try authorize(.fixture, tool: "create_fixture", title: "Create test data in the build copy?",
+                      details: fixture.description + "\n\nProject files stay unchanged. Rebuilding discards test data. The action remains in the history.")
         if permission == "approved-once" {
             guard try verified(), try !sources.exists(path), try !copy.exists(path) else {
                 throw EngineError("The build or test path changed during approval")
@@ -1033,10 +1035,10 @@ final class CodingWorkspace {
     func repository(path: String?, staged: String?) throws -> String {
         let query = try RepositoryQuery(root: root, path: path, staged: staged)
         let tool = path == nil ? "git_status" : "git_diff"
-        let scope = path.map { (query.staged ? "ステージ済みの差分" : "未ステージの差分") + "\n" + $0 }
-            ?? "変更されたファイルの一覧"
-        try authorize(.repository, tool: tool, title: "Git の記録を参照しますか？",
-                      details: scope + "\n\n作業ファイルのコピーと、ローカルの履歴・インデックスを読み取ります。\n\n" +
+        let scope = path.map { (query.staged ? "Staged diff" : "Unstaged diff") + "\n" + $0 }
+            ?? "Changed files"
+        try authorize(.repository, tool: tool, title: "Read Git data?",
+                      details: scope + "\n\nAirin will read a copy of the files, local history and the Git index.\n\n" +
                         String(decoding: JSONEncoder().encode(["git"] + query.arguments), as: UTF8.self))
         let inputs: [String: Data]
         if let path {
@@ -1065,10 +1067,10 @@ final class CodingWorkspace {
               argv.reduce(0, { $0 + $1.utf8.count }) <= 128 << 10, input.utf8.count <= 1 << 20 else {
             throw EngineError("Invalid or oversized command, arguments or stdin")
         }
-        let description = effect == .execute ? "隔離したコピーで実行しますか？" : "作業フォルダを変更しますか？"
+        let description = effect == .execute ? "Run in an isolated copy?" : "Change the project folder?"
         try authorize(effect, tool: tool, title: description,
                       details: origin + String(decoding: JSONEncoder().encode(argv), as: UTF8.self) +
-                      (input.isEmpty ? "" : "\n\n標準入力（\(input.utf8.count) バイト）\n" + input))
+                      (input.isEmpty ? "" : "\n\nStandard input (\(input.utf8.count) bytes)\n" + input))
     }
 
     func runSkill(_ script: SkillScript, from selected: GuidanceSession.Active,

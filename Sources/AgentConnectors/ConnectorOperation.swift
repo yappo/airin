@@ -31,14 +31,14 @@ package struct ConnectorOperation: Sendable, Identifiable {
         fingerprint = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         schema = String(decoding: try json(tool.inputSchema), as: UTF8.self)
         if !Self.validName(name) || !tool.isVisibleToModel {
-            unavailableReason = "モデルから利用できません"
+            unavailableReason = "Unavailable to the model"
         } else if tool.annotations.readOnlyHint == false || tool.annotations.destructiveHint == true {
-            unavailableReason = "更新・削除を伴う操作には対応していません"
+            unavailableReason = "Tools that modify or delete data are unsupported"
         } else if tool.execution?.taskSupport == .required {
-            unavailableReason = "バックグラウンド実行が必要です"
+            unavailableReason = "Requires background execution"
         } else if schema.utf8.count > 32 << 10 || tool.inputSchema.objectValue?["type"] != "object"
                     || !Self.supported(tool.inputSchema) || !Self.supported(tool.outputSchema) {
-            unavailableReason = "未対応のデータ形式です"
+            unavailableReason = "Unsupported data format"
         } else {
             unavailableReason = nil
         }
@@ -176,8 +176,8 @@ package struct ConnectorOperation: Sendable, Identifiable {
     }
 
     func evidence(_ result: CallTool.Result) throws -> ConnectorEvidence {
-        guard !result.isError else { throw ConnectorError("接続先で読み取りに失敗しました。条件やアクセス権を確認してください。") }
-        guard result.inputRequirement == nil else { throw ConnectorError("接続先で追加の確認が必要です。") }
+        guard !result.isError else { throw ConnectorError("Could not read from the server. Check filters and permissions.") }
+        guard result.inputRequirement == nil else { throw ConnectorError("The server requires additional confirmation.") }
         var text: String
         var partial = false
         if let value = result.structuredContent {
@@ -217,7 +217,7 @@ package struct ConnectorOperation: Sendable, Identifiable {
             }.joined(separator: "\n")
         }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ConnectorError("接続先から回答の根拠にできるテキストが返りませんでした。")
+            throw ConnectorError("The server returned no text to support an answer.")
         }
         if text.utf8.count > 64 << 10 {
             text = String(decoding: text.utf8.prefix(64 << 10), as: UTF8.self)

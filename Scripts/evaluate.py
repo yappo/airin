@@ -313,7 +313,7 @@ def main():
     parser.add_argument("--timeout",type=int,default=3600)
     parser.add_argument("--output",type=Path,default=Path(".runs/evaluation"))
     parser.add_argument("--cli",type=Path,default=Path(".build/release/qwen-agent"))
-    parser.add_argument("--desktop",type=Path,help="Launch this model-bundled macOS app for every trial.")
+    parser.add_argument("--desktop",type=Path,help="Launch Airin with the selected model for every trial.")
     monitor = parser.add_mutually_exclusive_group()
     monitor.add_argument("--m4-gpu-monitor", type=Path, metavar="BINARY",
                          help="Use this counter reader. On Apple M4 the evaluator builds one by default.")
@@ -332,10 +332,9 @@ def main():
     if args.desktop and args.effort != "high": parser.error("the desktop app uses high effort")
     if args.desktop:
         app = args.desktop.resolve()
-        desktop_binary = app / "Contents/MacOS/LocalCodingAgent"
-        bundled_model = app / "Contents/Resources/Qwen4-35B-A3B-oQ4e-mtp"
-        if not desktop_binary.is_file() or not (bundled_model/"config.json").is_file():
-            parser.error("a built app with the bundled Qwen4 model is required")
+        desktop_binary = app / "Contents/MacOS/Airin"
+        if not desktop_binary.is_file() or not (args.model / "config.json").is_file():
+            parser.error("provide Airin.app and a local Qwen4 model directory")
     root = args.output / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
     root.mkdir(parents=True)
     if args.m4_gpu_monitor is None and not args.no_m4_gpu_monitor:
@@ -383,7 +382,7 @@ def main():
             if hashlib.sha256(binary.read_bytes()).hexdigest() != executable_sha:
                 raise ValueError("agent executable changed during the trial series")
             if args.desktop:
-                command = [desktop_binary,"--workspace",ws.resolve(),"--request",request,"--quit-after-run"]
+                command = [desktop_binary,"--model",args.model.resolve(),"--workspace",ws.resolve(),"--request",request,"--quit-after-run"]
             else:
                 command = [args.cli.resolve(),"implement",args.model.resolve(),ws.resolve(),request,args.effort]
             # This fixture is created by the evaluator and explicitly permits repairing it.

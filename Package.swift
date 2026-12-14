@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "NewCodingAgent",
-    platforms: [.macOS(.v15)],
+    name: "Airin",
+    platforms: [.macOS("27.0")],
     products: [
         .library(name: "QwenEngine", targets: ["QwenEngine"]),
         .executable(name: "qwen-agent", targets: ["AgentCLI"]),
-        .executable(name: "LocalCodingAgent", targets: ["AgentDesktop"]),
+        .executable(name: "Airin", targets: ["AgentDesktop"]),
         .executable(name: "qwen-resident", targets: ["ResidentBenchmark"]),
     ],
     dependencies: [

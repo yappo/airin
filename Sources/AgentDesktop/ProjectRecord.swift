@@ -46,12 +46,12 @@ struct Activity: Identifiable, Sendable {
             let status: String?
             var text: String {
                 let state = switch status {
-                case "completed": "完了"
-                case "in_progress": "作業中"
-                case "pending": "未着手"
+                case "completed": "Done"
+                case "in_progress": "In progress"
+                case "pending": "Pending"
                 case let value: value ?? ""
                 }
-                return state.isEmpty ? step : "\(step)（\(state)）"
+                return state.isEmpty ? step : "\(step) (\(state))"
             }
         }
         let bytes = Data(original.utf8)
@@ -68,40 +68,40 @@ struct Activity: Identifiable, Sendable {
 
     var title: String {
         switch operation {
-        case "connector_list": "接続先の確認"
-        case "connector_read": "外部の読み取り"
-        case "web_search": "Web 検索"
-        case "web_fetch": "ページの取得"
-        case "web_read": "本文の確認"
-        case "guidance": "作業指示"
-        case "guidance_notice": "指示とスキルの確認"
-        case "guidance_retry": "対象フォルダの指示を再確認"
-        case "load_skill": "スキルの選択"
-        case "read_skill_resource": "スキルの資料"
-        case "copy_skill_asset": "素材のコピー"
-        case "run_skill_script": "スキルのスクリプト"
-        case "list_files": "ファイル一覧"
-        case "read_file": "読み込み"
-        case "create_fixture": "実行用のテストデータ作成"
-        case "read_run_file": "実行用コピーの読み込み"
-        case "search_files": "検索"
-        case "write_file": "書き込み"
-        case "edit_file": "編集"
-        case "delete_file": "削除"
-        case "move_file": "移動"
-        case "show_changes": "変更の確認"
-        case "git_status": "Git の状態"
-        case "git_diff": "Git の差分"
-        case "read_log": "ログの確認"
-        case "ask_user": "質問"
-        case "update_plan": "作業計画"
-        case "denied": "許可されず停止"
-        case "build": "ビルド"
-        case "run_program": "実行"
-        case "run_command": "コマンド"
-        case "context": "文脈の上限に到達"
-        case "verification": "検証を継続"
-        case "tool_error": "操作に失敗"
+        case "connector_list": "Check connector"
+        case "connector_read": "Read from connector"
+        case "web_search": "Web search"
+        case "web_fetch": "Fetch page"
+        case "web_read": "Read page"
+        case "guidance": "Instructions"
+        case "guidance_notice": "Review instructions and skills"
+        case "guidance_retry": "Check folder instructions"
+        case "load_skill": "Select skill"
+        case "read_skill_resource": "Skill resources"
+        case "copy_skill_asset": "Copy asset"
+        case "run_skill_script": "Skill script"
+        case "list_files": "List files"
+        case "read_file": "Read file"
+        case "create_fixture": "Create test data"
+        case "read_run_file": "Read from build copy"
+        case "search_files": "Search"
+        case "write_file": "Write file"
+        case "edit_file": "Edit file"
+        case "delete_file": "Delete"
+        case "move_file": "Move file"
+        case "show_changes": "Review changes"
+        case "git_status": "Git status"
+        case "git_diff": "Git diff"
+        case "read_log": "Read log"
+        case "ask_user": "Question"
+        case "update_plan": "Plan"
+        case "denied": "Permission denied"
+        case "build": "Build"
+        case "run_program": "Run"
+        case "run_command": "Command"
+        case "context": "Context limit reached"
+        case "verification": "Continue verification"
+        case "tool_error": "Action failed"
         default: operation
         }
     }
@@ -125,45 +125,45 @@ struct Activity: Identifiable, Sendable {
                 var input = args["stdin"] ?? ""
                 if args["line_ending"]?.hasPrefix("final_") == true && input.utf8.last != 10 { input.append("\n") }
                 let example = String(input.prefix(60).map { $0.isNewline ? "↵" : $0 })
-                command += input.isEmpty ? " · 入力なし" : " · " + example + (input.count > 60 ? "…" : "")
+                command += input.isEmpty ? " · No input" : " · " + example + (input.count > 60 ? "…" : "")
             }
             if !command.isEmpty { return command }
             if operation == "build" { return "Swift" }
         }
         if operation == "list_files", let result, result.success {
-            return "\(result.message.split(separator: "\n").count) 件"
+            return "\(result.message.split(separator: "\n").count) entries"
         }
         return ""
     }
 
     var authorization: String? {
         switch result?.permission {
-        case "approved-once": "今回だけ許可"
-        case "automatic": "自動で許可"
-        case "unavailable": "確認できず停止"
-        case "denied": "拒否"
-        case "cancelled": "確認を取り消し"
+        case "approved-once": "Allowed once"
+        case "automatic": "Allowed automatically"
+        case "unavailable": "Approval unavailable"
+        case "denied": "Denied"
+        case "cancelled": "Approval canceled"
         default: nil
         }
     }
 
     var outcome: String {
-        if interrupted { return "中断" }
-        guard let result else { return "処理中" }
-        if result.operation == "skipped" { return "取り消し" }
-        if result.operation == "denied" { return authorization ?? "拒否" }
+        if interrupted { return "Interrupted" }
+        guard let result else { return "Running" }
+        if result.operation == "skipped" { return "Canceled" }
+        if result.operation == "denied" { return authorization ?? "Denied" }
         if isCheck, let exit = result.message.split(separator: "\n").first(where: { $0.hasPrefix("exit ") }) {
-            if result.comparison != nil { return String(exit) + " ・ 改行形式で出力に差" }
+            if result.comparison != nil { return String(exit) + " · Line endings affect output" }
             if exit.hasSuffix(" (output mismatch)") {
-                return String(exit.dropLast(" (output mismatch)".count)) + " ・ 出力が不一致"
+                return String(exit.dropLast(" (output mismatch)".count)) + " · Output mismatch"
             }
             if result.success, let args = start?.arguments,
                args["expected_stdout"] != nil || args["expected_stderr"] != nil {
-                return String(exit) + " ・ 出力が一致"
+                return String(exit) + " · Output matched"
             }
             return String(exit)
         }
-        return result.success ? "完了" : "未完了"
+        return result.success ? "Done" : "Incomplete"
     }
 }
 
@@ -186,7 +186,7 @@ struct ProjectRecord: Sendable {
         var groups = [FileChange]()
         var indices = [String: Int]()
         for item in changes.reversed() {
-            let path = item.path ?? item.patch ?? "変更差分"
+            let path = item.path ?? item.patch ?? "Diff"
             if let i = indices[path] {
                 groups[i].earlier.append(item)
             } else {
@@ -216,12 +216,12 @@ struct ProjectRecord: Sendable {
     static func load(_ directory: URL) throws -> ProjectRecord {
         let files = SessionFiles(directory: directory)
         guard (try? directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
-            throw EngineError("作業フォルダが見つかりません。別のフォルダを選んでください。")
+            throw EngineError("Project folder missing. Choose another folder.")
         }
         guard files.exists else { return ProjectRecord() }
         guard let request = try? files.read("request.txt", limit: 1 << 20),
               !request.truncated, !request.text.isEmpty else {
-            throw EngineError("保存された依頼を読み込めません。.qwen-agent の内容を確認するか、別のフォルダを選んでください。")
+            throw EngineError("Could not load the saved request. Check .qwen-agent or choose another folder.")
         }
         var record = ProjectRecord(request: request.text)
         if files.contains("events.jsonl") {
@@ -235,7 +235,7 @@ struct ProjectRecord: Sendable {
                 }
                 record.append(event)
             }
-            if incomplete { record.notice = "履歴の一部を省略しました。元の記録は作業フォルダに残っています。" }
+            if incomplete { record.notice = "Showing part of the history. The full record is in the project folder." }
         }
         // Older versions wrote follow-ups sent on resume only to instructions.txt.
         // Do not invent timestamps or a position in the journal for those messages.
@@ -247,7 +247,7 @@ struct ProjectRecord: Sendable {
             }.joined(separator: "\n")
             let text = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if text != journaled.trimmingCharacters(in: .whitespacesAndNewlines) {
-                record.savedInstructions = text + (saved.truncated ? "\n…（先頭1 MiBのみ表示）" : "")
+                record.savedInstructions = text + (saved.truncated ? "\n… (first 1 MiB only)" : "")
             }
         }
         record.finish()
@@ -271,7 +271,7 @@ struct SessionFiles: Sendable {
     }
 
     func source(_ name: String) throws -> URL {
-        let failure = EngineError("作業フォルダ内に元のファイルが見つかりません。")
+        let failure = EngineError("Original file missing from the project folder.")
         var file = directory
         guard (try? WorkspacePaths.validate(name)) != nil else { throw failure }
         for part in WorkspacePaths.components(name) {
@@ -284,7 +284,7 @@ struct SessionFiles: Sendable {
     }
 
     func url(_ name: String, folder: Bool = false) throws -> URL {
-        let error = EngineError("記録が見つからないか、ファイルの種類が正しくありません。")
+        let error = EngineError("Record missing or invalid file type.")
         guard WorkspacePaths.valid(name),
               (try? state.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { throw error }
         let file = state.appendingPathComponent(name)
@@ -295,16 +295,16 @@ struct SessionFiles: Sendable {
 
     func read(_ name: String, limit: Int, tail: Bool = false) throws -> (text: String, truncated: Bool) {
         _ = try url(name)
-        guard let root = realpath(directory.path, nil) else { throw EngineError("作業フォルダが見つかりません。") }
+        guard let root = realpath(directory.path, nil) else { throw EngineError("Project folder missing.") }
         defer { free(root) }
         let path = String(cString: root) + "/.qwen-agent/" + name
         let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY)
-        guard descriptor >= 0 else { throw EngineError("実行記録を開けませんでした。") }
+        guard descriptor >= 0 else { throw EngineError("Could not open the run log.") }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         defer { try? handle.close() }
         var info = stat()
         guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
-            throw EngineError("通常の記録ファイルだけを開けます。")
+            throw EngineError("Only regular log files can be opened.")
         }
         let size = try handle.seekToEnd()
         let truncated = size > limit

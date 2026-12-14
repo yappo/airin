@@ -48,7 +48,7 @@ func mcpConformanceFixture() async throws {
     switch env["MCP_CONFORMANCE_SCENARIO"] {
     case "initialize":
         // This scenario is pinned to 2025-11-25 and advertises no tools.
-        let client = Client(name: "LocalCodingAgent", version: "0.1", configuration: .handshake)
+        let client = Client(name: "Airin", version: "0.1", configuration: .handshake)
         let result = try await client.connect(transport: ConnectorHTTP(url: url, bearer: nil))
         await client.disconnect()
         #expect(result.protocolVersion == "2025-11-25")

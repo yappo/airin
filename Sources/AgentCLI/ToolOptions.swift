@@ -19,11 +19,11 @@ struct ChatOptions {
             guard WebAccess.flags.contains(key), flags[key] == nil,
                   let value = pair.count == 2 ? String(pair[1]) : remaining.popFirst(),
                   !value.isEmpty, !ToolMode.isOptionToken(value) else {
-                throw EngineError("相談のオプションまたは値が不正です。依頼文が -- で始まる場合は直前に -- を置いてください。")
+                throw EngineError("Invalid chat option or value. Insert -- before a prompt that starts with --.")
             }
             flags[key] = value
         }
-        guard !remaining.isEmpty else { throw EngineError("相談する内容を入力してください。") }
+        guard !remaining.isEmpty else { throw EngineError("Enter a message.") }
         self.prompts = Array(remaining)
         self.json = json
         self.web = try WebAccess.parse(flags, interactive: interactive)
@@ -38,7 +38,7 @@ struct ToolOptions {
 
     init(_ arguments: [String], command: String, request: String = "") throws {
         guard !ToolMode.isOptionToken(request) else {
-            throw EngineError("オプションの前に依頼文を指定してください。追加指示なしで再開する場合は空文字列を指定します。")
+            throw EngineError("Provide a request before the options. Pass an empty string to resume without further instructions.")
         }
         var remaining = arguments[...]
         if !["instructions","skills"].contains(command), let first = remaining.first, ["high", "off", "low", "xhigh"].contains(first) {
@@ -55,33 +55,33 @@ struct ToolOptions {
             let key = String(fields[0])
             let value = fields.count == 2 ? String(fields[1]) : remaining.popFirst()
             guard let value, !value.isEmpty, !ToolMode.isOptionToken(value) else {
-                throw EngineError("オプション \(option) の値を指定してください。")
+                throw EngineError("Provide a value for \(option).")
             }
             switch key {
             case "--permissions" where permission == nil && !listing:
                 guard let selected = ToolMode(rawValue: value) else {
-                    throw EngineError("--permissions には standard、confirm、workspace、read-only、verify のいずれかを指定してください。")
+                    throw EngineError("Use standard, confirm, workspace, read-only or verify for --permissions.")
                 }
                 permission = selected
             case "--guidance" where profile == nil:
                 guard let selected = GuidanceMode(rawValue: value) else {
-                    throw EngineError("--guidance には workspace、codex、off のいずれかを指定してください。")
+                    throw EngineError("Use workspace, codex or off for --guidance.")
                 }
                 profile = selected
             case "--skill" where !listing:
                 skills.append(value)
             case _ where !listing && WebAccess.flags.contains(key) && webOptions[key] == nil:
                 webOptions[key] = value
-            default: throw EngineError("不明または重複したオプションです。\(option)")
+            default: throw EngineError("Unknown or duplicate option: \(option)")
             }
         }
-        guard profile != .off || skills.isEmpty else { throw EngineError("--guidance off と --skill は同時に指定できません。") }
+        guard profile != .off || skills.isEmpty else { throw EngineError("Cannot combine --guidance off with --skill.") }
         guidance = GuidanceOptions(mode: profile ?? .workspace, skills: skills)
         web = try WebAccess.parse(webOptions, interactive: !listing && Self.interactive)
         mode = permission ?? (command == "inspect" ? .readOnly : command == "verify" ? .verify : .standard)
-        if command == "inspect" && mode != .readOnly { throw EngineError("inspect は読み取り専用です。") }
-        if command == "verify" && mode != .verify { throw EngineError("verify は検証専用です。") }
-        if command == "resume" && mode.isTemporary { throw EngineError("保存済みの依頼を変えずに調査や検証をするには inspect または verify を使ってください。") }
+        if command == "inspect" && mode != .readOnly { throw EngineError("inspect requires read-only mode.") }
+        if command == "verify" && mode != .verify { throw EngineError("verify requires verify mode.") }
+        if command == "resume" && mode.isTemporary { throw EngineError("Use inspect or verify to leave the saved request unchanged.") }
     }
 
     static var interactive: Bool {
@@ -100,12 +100,12 @@ struct ToolOptions {
         return ToolAccess(mode: mode) { prompt in
             let asking = prompt.kind == .question
             var instruction = asking
-                ? "回答を入力してください。空のまま Return でスキップします。秘密情報は入力しないでください。"
-                : "今回だけ許可する場合は yes と入力してください。それ以外は拒否して停止します。"
+                ? "Enter your answer or press Return to skip. Do not include secrets."
+                : "Type yes to allow this operation once. Any other response stops the task."
             if let query = prompt.webQuery {
-                instruction = "検索語　\(query)\n" + instruction + "\n検索語を修正して送る場合は edit の後に空白と検索語を入力してください。"
+                instruction = "Search query: \(query)\n" + instruction + "\nTo change the query, type edit followed by a space and the new query."
                 if prompt.allowBackupChoice {
-                    instruction += "\n上限や一時障害時に限り Parallel にも送ってよい場合は yes+parallel と入力してください。\n予備の目的文　" + WebAccess.backupPurpose(query)
+                    instruction += "\nType yes+parallel to allow Parallel as a fallback for rate limits or temporary failures.\nFallback objective: " + WebAccess.backupPurpose(query)
                 }
             }
             let heading = "\n\(prompt.title) [\(prompt.tool)]\n\(prompt.displayWorkspace)\n\n"

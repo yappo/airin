@@ -22,7 +22,7 @@ enum SearchProvider: String, CaseIterable {
 
     var tool: String { self == .exa ? "web_search_advanced_exa" : "web_search" }
 
-    static func objective(_ query: String) -> String { "「\(query)」について、発行元の公開資料を探す。" }
+    static func objective(_ query: String) -> String { "Find public sources from the publisher about “\(query)”." }
 
     private typealias Object = [String: Any]
 
@@ -44,7 +44,7 @@ enum SearchProvider: String, CaseIterable {
         }
 
         let ready = try post("initialize", ["protocolVersion": "2025-11-25", "capabilities": Object(),
-            "clientInfo": ["name": "LocalCodingAgent", "version": "1.0"]], id: 1)
+            "clientInfo": ["name": "Airin", "version": "1.0"]], id: 1)
         guard ready["protocolVersion"] as? String == "2025-11-25",
               (ready["capabilities"] as? Object)?["tools"] is Object else { throw WebFailure.protocolMismatch }
         _ = try post("notifications/initialized", [:], id: nil)

@@ -7,10 +7,10 @@ struct ReviewSelection: Identifiable {
     var id: UUID { activity.id }
 
     enum Page: String, Hashable {
-        case patch = "変更差分"
-        case result = "結果"
-        case stdout = "標準出力"
-        case stderr = "標準エラー"
+        case patch = "Diff"
+        case result = "Result"
+        case stdout = "Standard output"
+        case stderr = "Standard error"
     }
 
     var pages: [Page] {
@@ -39,20 +39,20 @@ struct ReviewPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("変更と実行").font(.headline).padding(16)
+            Text("Changes & Runs").font(.headline).padding(16)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     let files = project.files
-                    Text("変更したファイル  \(files.count)").font(.callout.bold()).foregroundStyle(.secondary)
+                    Text("Changed Files  \(files.count)").font(.callout.bold()).foregroundStyle(.secondary)
                     if files.isEmpty {
-                        Text("書き込みが終わると差分が表示されます。").foregroundStyle(.secondary)
+                        Text("Changes appear after Airin writes a file.").foregroundStyle(.secondary)
                     }
                     ForEach(files) { file in
                         VStack(alignment: .leading, spacing: 5) {
                             entry(file.latest, title: file.id, icon: "doc.text")
                             if !file.earlier.isEmpty {
-                                DisclosureGroup("以前の差分  \(file.earlier.count)") {
+                                DisclosureGroup("Earlier Changes  \(file.earlier.count)") {
                                     ForEach(file.earlier) { edit in
                                         entry(edit, title: file.id, icon: "clock")
                                             .padding(.top, 6)
@@ -62,9 +62,9 @@ struct ReviewPanel: View {
                         }
                     }
                     Divider().padding(.vertical, 4)
-                    Text("ビルドと実行  \(project.checks.count)").font(.callout.bold()).foregroundStyle(.secondary)
+                    Text("Builds & Runs  \(project.checks.count)").font(.callout.bold()).foregroundStyle(.secondary)
                     if project.checks.isEmpty {
-                        Text("まだ実行していません。").foregroundStyle(.secondary)
+                        Text("No runs yet.").foregroundStyle(.secondary)
                     }
                     ForEach(project.checks.reversed()) { item in
                         entry(item, title: item.title + "  " + item.detail, icon: nil)
@@ -75,17 +75,17 @@ struct ReviewPanel: View {
             Divider()
             VStack(alignment: .leading, spacing: 10) {
                 if let product = project.checks.last(where: { $0.product != nil })?.product {
-                    Button(product == "program" ? "実行ファイルを表示" : "ビルド先を表示", systemImage: "shippingbox") {
+                    Button(product == "program" ? "Show Executable" : "Show Build Folder", systemImage: "shippingbox") {
                         do {
                             let url = try SessionFiles(directory: directory).url(product, folder: product != "program")
                             NSWorkspace.shared.activateFileViewerSelecting([url])
                         } catch { self.error = error.localizedDescription }
                     }
                 }
-                Button("実行記録を開く", systemImage: "folder") {
+                Button("Open Run Log", systemImage: "folder") {
                     let state = SessionFiles(directory: directory).state
                     if (try? state.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != false ||
-                        !NSWorkspace.shared.open(state) { error = "実行記録を開けませんでした。" }
+                        !NSWorkspace.shared.open(state) { error = "Could not open the run log." }
                 }.disabled(!project.canResume)
                 if let error { Text(error).foregroundStyle(.red) }
             }.padding(16).buttonStyle(.link)
@@ -140,45 +140,45 @@ struct ReviewView: View {
                     .font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 if let backup = selection.activity.result?.backup, page == .patch, selection.activity.operation == "delete_file" {
-                    Button("退避した原本を表示") {
+                    Button("Show Backup") {
                         do {
                             let file = try SessionFiles(directory: selection.directory).url(backup)
                             NSWorkspace.shared.activateFileViewerSelecting([file])
                             sourceError = nil
                         } catch { sourceError = error.localizedDescription }
-                    }.help("削除前のファイルをFinderで表示")
+                    }.help("Reveal the original file in Finder")
                 } else if let path = selection.activity.path, page == .patch {
-                    Button("ソースを表示") {
+                    Button("Show Source") {
                         do {
                             let file = try SessionFiles(directory: selection.directory).source(path)
                             NSWorkspace.shared.activateFileViewerSelecting([file])
                             sourceError = nil
                         } catch { sourceError = error.localizedDescription }
-                    }.help("作業フォルダ内のファイルをFinderで表示")
+                    }.help("Reveal the project file in Finder")
                 }
                 if let name = selection.name(for: page), error == nil {
-                    Button(page == .patch ? "差分を表示" : "Finder で表示") {
+                    Button(page == .patch ? "Show Diff" : "Show in Finder") {
                         do {
                             let url = try SessionFiles(directory: selection.directory).url(name)
                             NSWorkspace.shared.activateFileViewerSelecting([url])
                         } catch { self.error = error.localizedDescription }
-                    }.help("実行記録のファイルをFinderで表示")
+                    }.help("Reveal the run log in Finder")
                 }
-                Toggle("行を折り返す", systemImage: "text.append", isOn: $wrap)
-                    .toggleStyle(.button).labelStyle(.iconOnly).help("長い行を折り返す")
+                Toggle("Wrap Lines", systemImage: "text.append", isOn: $wrap)
+                    .toggleStyle(.button).labelStyle(.iconOnly).help("Wrap long lines")
                 CopyButton(text: content).disabled(content.isEmpty)
-                Button("閉じる") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             if let sourceError { Text(sourceError).foregroundStyle(.red) }
             if selection.pages.count > 1 {
-                Picker("表示内容", selection: $page) {
+                Picker("Contents", selection: $page) {
                     ForEach(selection.pages, id: \.self) { page in Text(page.rawValue).tag(page) }
                 }.labelsHidden().pickerStyle(.segmented)
             } else { Text(page.rawValue).foregroundStyle(.secondary) }
             Divider()
             ScrollView(wrap ? .vertical : [.horizontal, .vertical]) {
                 if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-                else if content.isEmpty { Text("（出力なし）").foregroundStyle(.secondary) }
+                else if content.isEmpty { Text("(No output)").foregroundStyle(.secondary) }
                 else {
                     Group {
                         if page == .patch { Text(patch(content)) }
@@ -190,7 +190,7 @@ struct ReviewView: View {
             }
             .defaultScrollAnchor(.topLeading)
             .id(page).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            if truncated { Text("先頭64 KiBを表示しています。全文はFinderから開けます。").foregroundStyle(.secondary) }
+            if truncated { Text("Showing the first 64 KiB. Open the file in Finder to see the rest.").foregroundStyle(.secondary) }
         }.padding(20).frame(minWidth: 620, idealWidth: 800, minHeight: 420, idealHeight: 540)
             .task(id: page) { await load() }
     }

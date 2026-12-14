@@ -28,7 +28,7 @@ package actor ConnectorSession {
             .requestTimeout(.seconds(30)), .multiRoundTrip(.disabled),
         ]
         options.isStrict = true
-        client = Client(name: "LocalCodingAgent", version: "0.1", configuration: options)
+        client = Client(name: "Airin", version: "0.1", configuration: options)
     }
 
     package static func inspect(_ endpoint: ConnectorEndpoint, token: String? = nil,
@@ -72,7 +72,7 @@ package actor ConnectorSession {
         let info = try await client.connect(transport: transport)
         try check()
         guard info.capabilities.tools != nil else {
-            throw ConnectorError("この接続先は MCP のツールを提供していません。")
+            throw ConnectorError("This server offers no MCP tools.")
         }
         open = true
     }
@@ -171,9 +171,9 @@ package actor ConnectorSession {
         catch MCPError.transportError(let status as HTTPStatusError) {
             switch status.statusCode {
             case 401, 403: throw ConnectorError.auth
-            case 300...399: throw ConnectorError("別の URL への転送を停止しました。正しい接続先を指定してください。")
-            case 429: throw ConnectorError("接続先の利用上限に達しました。時間をおいて再試行してください。")
-            default: throw ConnectorError("接続先が HTTP \(status.statusCode) を返しました。")
+            case 300...399: throw ConnectorError("Redirect blocked. Enter the correct URL directly.")
+            case 429: throw ConnectorError("Server rate limit reached. Try again later.")
+            default: throw ConnectorError("The server returned HTTP \(status.statusCode).")
             }
         } catch {
             try check()
@@ -210,7 +210,7 @@ private struct LocalServer: Sendable {
         do { try program.run() }
         catch {
             try? manager.removeItem(at: directory)
-            throw ConnectorError("登録したプログラムを起動できませんでした。絶対パスと実行権限を確認してください。")
+            throw ConnectorError("Could not start the program. Check its absolute path and execute permissions.")
         }
         self.process = program
         self.input = input

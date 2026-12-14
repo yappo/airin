@@ -34,7 +34,7 @@ extension CodingAgent {
                         prompt: pending, restored: restored, thinking: effort != "off",
                         metrics: metrics, now: ProcessInfo.processInfo.systemUptime)
         defer { recorder?.send(metrics, now: ProcessInfo.processInfo.systemUptime) }
-        event(AgentEvent(operation:"progress",message:"入力を処理中 \(restored) / \(pending.count) トークン",success:true))
+        event(AgentEvent(operation:"progress",message:"Reading \(restored) / \(pending.count) tokens",success:true))
         var logits = [Float]()
         for offset in stride(from: restored, to: pending.count, by: decoder.prefillWidth) {
             let end = min(offset + decoder.prefillWidth, pending.count)
@@ -56,7 +56,7 @@ extension CodingAgent {
             if end.isMultiple(of:64), metrics.prefillSeconds > 0 {
                 metrics.sample(decoder)
                 let speed = String(format:"%.1f",Double(metrics.inputTokens)/metrics.prefillSeconds)
-                event(AgentEvent(operation:"progress",message:"入力を処理中 \(end) / \(pending.count) トークン（\(speed) tok/s）",success:true))
+                event(AgentEvent(operation:"progress",message:"Reading \(end) / \(pending.count) tokens (\(speed) tok/s)",success:true))
             }
         }
         let firstMeasurement = metrics.decodeMeasurements?.count
@@ -118,7 +118,7 @@ extension CodingAgent {
             metrics.longestReplyTokens = max(metrics.longestReplyTokens,answer.count)
             if answer.count.isMultiple(of:128), metrics.decodeSeconds > 0 {
                 let speed = String(format:"%.1f",Double(metrics.generatedTokens)/metrics.decodeSeconds)
-                event(AgentEvent(operation:"progress",message:"応答を生成中 \(answer.count) トークン（\(speed) tok/s）",success:true))
+                event(AgentEvent(operation:"progress",message:"Generating \(answer.count) tokens (\(speed) tok/s)",success:true))
             }
         }
         if let partial, streamed < answer.count {

@@ -24,21 +24,21 @@ public enum ToolMode: String, Sendable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .standard: "標準"
-        case .confirm: "毎回確認"
-        case .workspace: "自動編集"
-        case .readOnly: "読み取り専用"
-        case .verify: "検証のみ"
+        case .standard: "Standard"
+        case .confirm: "Always Ask"
+        case .workspace: "Auto Edit"
+        case .readOnly: "Read Only"
+        case .verify: "Verify Only"
         }
     }
 
     public var explanation: String {
         switch self {
-        case .standard: "既存ファイルの変更や設定の変更は確認します。新規作成と隔離したコピーでの実行は自動です。"
-        case .confirm: "ファイルの変更と、ビルドやコマンドの実行を毎回確認します。"
-        case .workspace: "この依頼では既存ファイルも自動で編集します。移動、削除、設定の変更などは確認します。"
-        case .readOnly: "ファイルの調査だけを行います。保存とプロジェクトの実行は行いません。Git の参照は確認します。"
-        case .verify: "隔離したコピーでビルドやテストを実行します。作業フォルダを変更せず、検証結果は保存しません。Git の参照は確認します。"
+        case .standard: "Airin asks before editing existing files or settings. It can create files and run code in an isolated copy automatically."
+        case .confirm: "Ask before every file change, build or command."
+        case .workspace: "Allow automatic edits to existing files for this request. Airin still asks before moves, deletions and settings changes."
+        case .readOnly: "Inspect files without saving results or running the project. Git access requires approval."
+        case .verify: "Build and test in an isolated copy. Project files stay unchanged and results are not saved. Git access requires approval."
         }
     }
 }
@@ -188,7 +188,7 @@ extension CodingWorkspace {
         try stop.checkBeforeAction()
         guard effect.allowed(in: access.mode) else {
             permission = access.mode.rawValue
-            throw PermissionDenied("「\(access.mode.title)」では、この操作は実行できません。")
+            throw PermissionDenied("This action is unavailable in \(access.mode.title) mode.")
         }
         guard effect.needsApproval(in: access.mode) else {
             permission = "automatic"
@@ -196,7 +196,7 @@ extension CodingWorkspace {
         }
         guard let present = access.present else {
             permission = "unavailable"
-            throw PermissionDenied("確認が必要な操作を実行せずに停止しました。対話可能な画面または端末で再開してください。")
+            throw PermissionDenied("This action requires approval. Resume in an interactive window or terminal.")
         }
         let prompt = AgentInteraction(kind: .permission, workspace: root, tool: tool,
                                       title: title, details: try details())
@@ -204,7 +204,7 @@ extension CodingWorkspace {
         present(prompt)
         guard try prompt.wait(stop: stop) == .allowOnce else {
             permission = "denied"
-            throw PermissionDenied("操作が許可されなかったため停止しました。実行内容を変更するには指示を追加して再開してください。")
+            throw PermissionDenied("Permission denied. Add instructions and resume to change how Airin proceeds.")
         }
         permission = "approved-once"
         try stop.checkBeforeAction()
@@ -218,7 +218,7 @@ extension CodingWorkspace {
         }
         try stop.checkBeforeAction()
         let prompt = AgentInteraction(kind: .question, workspace: root, tool: "ask_user",
-                                      title: "依頼内容についての質問", details: question)
+                                      title: "Question about your request", details: question)
         present(prompt)
         guard case let .answer(text) = try prompt.wait(stop: stop) else {
             throw EngineError("The user skipped this question. No permission was granted.")

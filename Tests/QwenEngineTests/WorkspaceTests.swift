@@ -16,7 +16,7 @@ func withWorkspace(access: ToolAccess = ToolAccess(), _ body: (CodingWorkspace) 
         try Data("hello\n".utf8).write(to:data)
         try FileManager.default.createSymbolicLink(at:config,withDestinationURL:data)
         let file = ModelManifest.File(name:"config.json",bytes:6,sha256:nil,git_blob:"ce013625030ba8dba906f756967f9e9ca394464a")
-        let manifest = ModelManifest(revision:"test",files:[file])
+        let manifest = ModelManifest(model:"test/model",revision:"test",files:[file])
         try manifest.checkForInference(in:workspace.root)
         try Data("world\n".utf8).write(to:data)
         #expect(throws:EngineError.self) { try manifest.checkForInference(in:workspace.root) }

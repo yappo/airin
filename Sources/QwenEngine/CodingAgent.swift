@@ -164,7 +164,7 @@ public final class CodingAgent {
             let base = try guidance.prompt(input, tokenizer: tokenizer, effort: effort, fixed: fixed, context: decoder.contextLength)
             let prepared = try tokenizer.addWebNote(web?.promptNote, to: base, effort: effort, beforeRequest: true)
             guard prepared.count + 128 < decoder.contextLength else {
-                throw EngineError("依頼と履歴が文脈長を超えています。依頼を短くしてください。")
+                throw EngineError("Request and history exceed the context limit. Shorten your request.")
             }
             return prepared
         }
@@ -250,7 +250,7 @@ public final class CodingAgent {
                 try publishGuidance()
                 decoder.reset()
                 verified?.reset()
-                event(AgentEvent(operation:"progress",message:"依頼、作業ファイルの一覧、直近の実行結果を読み直しています",success:true))
+                event(AgentEvent(operation:"progress",message:"Reading the request, file list and recent results again",success:true))
             }
             guard pending.count + 128 < decoder.remainingTokens else { throw EngineError("The request and retained work history exceed the context window") }
             guard let (answer, ended) = try generateTurn(

@@ -8,14 +8,11 @@ struct ModelSettings: Equatable, Sendable {
     var prefersVerified: Bool
     var generation: AgentGeneration { weightMode == .mapped && prefersVerified ? .verified : .standard }
 
-    static var bundled: URL? {
-        guard let url = Bundle.main.resourceURL?.appendingPathComponent("Qwen4-35B-A3B-oQ4e-mtp"),
-              FileManager.default.fileExists(atPath: url.appendingPathComponent("config.json").path) else { return nil }
-        return url
-    }
-
     init(defaults: UserDefaults) {
-        directory = Self.bundled
+        if let path = defaults.string(forKey: "modelDirectory"), path.hasPrefix("/"),
+           FileManager.default.fileExists(atPath: (path as NSString).appendingPathComponent("config.json")) {
+            directory = URL(fileURLWithPath: path, isDirectory: true)
+        }
         weightMode = defaults.string(forKey: "expertWeightMode").flatMap(ExpertWeightMode.init) ?? .mapped
         prefersVerified = defaults.object(forKey: "verifiedGeneration") as? Bool ?? true
         contextLength = defaults.integer(forKey: "contextTokens")
@@ -31,14 +28,14 @@ struct ModelSettings: Equatable, Sendable {
     mutating func apply(_ environment: [String: String]) throws {
         if let override = environment["QWEN_EXPERT_WEIGHTS"] {
             guard let mode = ExpertWeightMode(rawValue: override) else {
-                throw EngineError("QWEN_EXPERT_WEIGHTS には mapped、hybrid、selected のいずれかを指定してください。")
+                throw EngineError("Set QWEN_EXPERT_WEIGHTS to mapped, hybrid or selected.")
             }
             weightMode = mode
             checkLength()
         }
         if let override = environment["QWEN_AGENT_DECODING"] {
             guard let value = AgentGeneration(rawValue: override), value != .verified || weightMode == .mapped else {
-                throw EngineError("生成方式には standard または verified を指定してください。verified は全層GPUで使用できます。")
+                throw EngineError("Choose standard or verified generation. Verified generation requires all layers on the GPU.")
             }
             prefersVerified = value == .verified
         }
@@ -48,6 +45,7 @@ struct ModelSettings: Equatable, Sendable {
     }
 
     func save(to defaults: UserDefaults) {
+        defaults.set(directory?.path, forKey: "modelDirectory")
         defaults.set(weightMode.rawValue, forKey: "expertWeightMode")
         defaults.set(prefersVerified, forKey: "verifiedGeneration")
         defaults.set(contextLength, forKey: "contextTokens")
@@ -91,11 +89,11 @@ actor ModelWorker: Worker {
 
     func run(_ job: Job, stop: StopToken, updates: AsyncStream<Update>.Continuation) async throws {
         if stop.isCancelled { throw CancellationError() }
-        guard !processing else { throw EngineError("モデルはほかの依頼で使用中です。") }
+        guard !processing else { throw EngineError("The model is busy with another request.") }
         processing = true
         defer { processing = false }
         let selected = job.settings
-        guard let directory = selected.directory else { throw EngineError("モデルを選んでください。") }
+        guard let directory = selected.directory else { throw EngineError("Choose a model.") }
         if settings?.directory != directory || settings?.contextLength != selected.contextLength ||
             settings?.weightMode != selected.weightMode || engine == nil {
             activeChat = nil
@@ -105,11 +103,11 @@ actor ModelWorker: Worker {
         }
         if settings?.generation != selected.generation { activeChat = nil }
         settings = selected
-        guard let engine else { throw EngineError("モデルの初期化に失敗しました。") }
+        guard let engine else { throw EngineError("Could not initialize the model.") }
         if stop.isCancelled { throw CancellationError() }
         let process = ProcessInfo.processInfo
         let activity = process.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
-                                             reason: "ローカルモデルで依頼を処理中")
+                                             reason: "Processing locally")
         defer { process.endActivity(activity) }
         let previous = activeChat
         activeChat = nil

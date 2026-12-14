@@ -16,14 +16,14 @@ private actor InteractionWorker: Worker {
         }
         if !job.toolMode.isTemporary {
             let confirm = AgentInteraction(kind: .permission, workspace: directory, tool: "write_file",
-                                           title: "ファイルを変更しますか？", details: "test.py\n-old\n+new")
+                                           title: "Edit this file?", details: "test.py\n-old\n+new")
             updates.yield(.interaction(confirm))
             let response = try confirm.wait(stop: stop)
             replies.append(response)
             if response != .allowOnce { return }
 
             let question = AgentInteraction(kind: .question, workspace: directory, tool: "ask_user",
-                                            title: "依頼内容についての質問", details: "結果に使う単位を教えてください。")
+                                            title: "Question about your request", details: "結果に使う単位を教えてください。")
             updates.yield(.interaction(question))
             replies.append(try question.wait(stop: stop))
         }
@@ -123,7 +123,7 @@ private actor InteractionWorker: Worker {
     #expect(!session.canSend)
     #expect(session.verifying && session.temporary && !session.inspecting)
     #expect(session.project.request.isEmpty)
-    #expect(session.sendTitle == "検証を開始")
+    #expect(session.sendTitle == "Verify")
     session.draft = "テストを実行してください"
     session.send()
     try await waitUntil { !session.busy }
@@ -135,7 +135,7 @@ private actor InteractionWorker: Worker {
     session.selectMode(.standard)
     #expect(session.project.request == "以前の依頼")
     #expect(!session.project.completed)
-    #expect(session.sendTitle == "再開")
+    #expect(session.sendTitle == "Resume")
 }
 
 @Test @MainActor func invalidLaunchPermissionsNeverFallBackToWritableAccess() async throws {
@@ -163,8 +163,8 @@ private actor InteractionWorker: Worker {
     start.arguments = ["expected_stdout":"1\n"]
     let failure = AgentEvent(operation: "run_program", message: "exit 0 (output mismatch)\n2\n", success: false)
     let passed = AgentEvent(operation: "run_program", message: "exit 0\n1\n", success: true)
-    #expect(Activity(start: start, result: failure).outcome == "exit 0 ・ 出力が不一致")
-    #expect(Activity(start: start, result: passed).outcome == "exit 0 ・ 出力が一致")
+    #expect(Activity(start: start, result: failure).outcome == "exit 0 · Output mismatch")
+    #expect(Activity(start: start, result: passed).outcome == "exit 0 · Output matched")
     #expect(Activity(result: passed).outcome == "exit 0")
 }
 
@@ -176,7 +176,7 @@ private actor InteractionWorker: Worker {
     [{"step":"調べる","status":"completed","plan":["調べる","検証する"]},
      {"step":"検証する","status":"in_progress","plan":["調べる","検証する"]}]
     """
-    #expect(activity(original).plan == "1. 調べる（完了）\n2. 検証する（作業中）")
+    #expect(activity(original).plan == "1. 調べる (Done)\n2. 検証する (In progress)")
     #expect(activity(original).result?.message == original)
     #expect(activity(#"["調べる","検証する"]"#).plan == "1. 調べる\n2. 検証する")
     #expect(activity("入力を確認してから実行します。").plan == "入力を確認してから実行します。")
@@ -193,9 +193,9 @@ private actor InteractionWorker: Worker {
     """
     var record = ProjectRecord()
     for line in json.split(separator: "\n") { record.append(try JSONDecoder().decode(AgentEvent.self, from: Data(line.utf8))) }
-    #expect(record.activities.map(\.title) == ["移動", "削除", "削除"])
+    #expect(record.activities.map(\.title) == ["Move file", "Delete", "Delete"])
     #expect(record.activities[0].detail == "before → after")
-    #expect(record.activities[1].outcome == "拒否")
+    #expect(record.activities[1].outcome == "Denied")
     #expect(record.files.count == 1)
     #expect(record.changes.count == 2)
     #expect(record.files.first?.latest.result?.backup == "file.deleted")
@@ -227,18 +227,18 @@ private actor InteractionWorker: Worker {
         try preview(controller.rootView, name: mode.rawValue)
         #expect(measured.width <= size.width && measured.height <= size.height, "\(mode) \(measured)")
     }
-    let warning = VerificationNotice(text: "改行形式だけが異なる入力で、出力に差がありました。期待値と照合できていない出力が1件あります。" +
-        "\n" + #"標準出力（末尾改行なし → CRLF）　"3\n" → "5\n""#)
+    let warning = VerificationNotice(text: "Output varied when only line endings changed. Outputs without verified expectations: 1." +
+        "\n" + #"Standard output (No trailing newline → CRLF) "3\n" → "5\n""#)
     try preview(warning.padding(16), name: "verification")
-    let evidence = VerificationNotice(text: "このコピーでプログラムを 7 回実行しました。出力を指定した 7 回のうち、指定した出力と終了コードが一致したのは 4 回です。" +
-        "\n標準入力の内訳　LF 3 回、CRLF 0 回、CR 0 回、末尾改行なし 3 回、入力なし 1 回",
-        warning: false, runDetails: [#"1. ["./main"]"# + "\n" + #"標準入力　"日本語\n""#])
+    let evidence = VerificationNotice(text: "Program runs on this copy: 7. Output and exit code matched in 4 of 7 runs with expected output." +
+        "\nStandard input: LF: 3, CRLF: 0, CR: 0, No trailing newline: 3, No input: 1",
+        warning: false, runDetails: [#"1. ["./main"]"# + "\n" + #"Standard input: "日本語\n""#])
     try preview(evidence.padding(16), name: "run-record")
     for asking in [true, false] {
         let prompt = AgentInteraction(kind: asking ? .question : .permission,
                                       workspace: URL(fileURLWithPath: "/Users/developer/Projects/時計"),
                                       tool: asking ? "ask_user" : "edit_file",
-                                      title: asking ? "依頼内容についての質問" : "ファイルを変更しますか？",
+                                      title: asking ? "Question about your request" : "Edit this file?",
                                       details: asking ? "タイマーの残り時間は、秒と分のどちらで表示しますか？" :
                                         "Sources/Timer.swift\n\n--- a/Sources/Timer.swift\n+++ b/Sources/Timer.swift\n@@ -8,1 +8,1 @@\n-print(time)\n+print(time / 60)")
         let content = InteractionView(request: prompt, respond: { _ in }, stop: {})

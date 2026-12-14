@@ -13,13 +13,14 @@ struct WorkspaceView: View {
                 InteractionView(request: request, respond: { session.respond(to: request, with: $0) }, stop: session.stop)
                     .id(request.id)
             } else if session.loading {
-                ProgressView("作業記録を読み込み中…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView("Loading project…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 if session.empty {
                     Spacer(minLength: 10)
                     VStack(spacing: 14) {
-                        AgentMark(chatting: session.chat != nil).frame(width: 54, height: 54)
+                        AgentMark(chatting: session.chat != nil).frame(width: 76, height: 76)
                         Text(heading)
+                            .multilineTextAlignment(.center)
                             .font(.system(size: 27, weight: .semibold))
                         Text(introduction)
                             .font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -36,7 +37,7 @@ struct WorkspaceView: View {
                         banner(notice, error: false) { session.notice = nil }
                     }
                     if session.settings.directory == nil {
-                        Button("ローカルモデルを選ぶ…", systemImage: "cpu") { session.showSettings = true }
+                        Button("Set Up Model…", systemImage: "cpu") { session.showSettings = true }
                     }
                     Composer(session: session, focused: $focused).id(session.page)
                     if session.empty && session.chat?.connector == nil {
@@ -59,7 +60,7 @@ struct WorkspaceView: View {
         .dropDestination(for: URL.self) { urls, _ in
             guard session.chat == nil, !session.busy, urls.count == 1, let url = urls.first, url.isFileURL else { return false }
             guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
-                session.error = "実装するフォルダをドロップしてください。"
+                session.error = "Drop a project folder here."
                 return false
             }
             Task { await session.openWorkspace(url, carryDraft: session.workspace == nil) }
@@ -69,21 +70,21 @@ struct WorkspaceView: View {
     }
 
     private var heading: String {
-        if session.chat != nil { return "何を相談しますか？" }
-        if session.inspecting { return "何を調べますか？" }
-        if session.verifying { return "何を検証しますか？" }
-        return "何を作りますか？"
+        if session.chat != nil { return "What would you like to discuss?" }
+        if session.inspecting { return "What would you like to explore?" }
+        if session.verifying { return "What would you like to check?" }
+        return "What would you like to build?"
     }
 
     private var introduction: String {
         if let connector = session.chat?.connector {
-            return "「" + connector.label + "」で調べたいことを入力してください。読み取る前に送信内容を確認できます。"
+            return "Ask about " + connector.label + ". Review the request before Airin reads any data."
         }
         if session.chat != nil {
-            return session.webEnabled ? "このMacで回答します。Web を使うときは送信前に確認します。" : "このMacで回答します。作業フォルダの読み書きは行いません。"
+            return session.webEnabled ? "Airin answers on your Mac and asks before using the web." : "Airin answers on your Mac without accessing project files."
         }
-        if session.workspace == nil { return "作業フォルダを選ぶか、ここにドロップしてください。" }
-        if session.inspecting { return "ファイルを読み、根拠となる箇所を示します。調査結果は保存されません。" }
+        if session.workspace == nil { return "Choose a project folder or drop one here." }
+        if session.inspecting { return "Airin will cite the files it reads. Findings are not saved." }
         return session.toolMode.explanation
     }
 
@@ -96,33 +97,40 @@ struct WorkspaceView: View {
                 ScrollView { Text(verbatim: message).textSelection(.enabled) }
             }.frame(maxHeight: 70, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button("閉じる", systemImage: "xmark", action: close).labelStyle(.iconOnly).buttonStyle(.plain)
+            Button("Close", systemImage: "xmark", action: close).labelStyle(.iconOnly).buttonStyle(.plain)
         }
         .padding(10)
         .background((error ? Color.orange : .secondary).opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private var suggestions: some View {
-        HStack(spacing: 10) {
-            if session.chat != nil {
-                suggestion("予定を整理", icon: "calendar", text: "次の予定を時系列に整理し、重複や空き時間を教えてください。\n\n")
-                suggestion("メモを要約", icon: "doc.text", text: "次のメモを、決定事項と次にやることに分けて要約してください。\n\n")
-                suggestion("返信の下書き", icon: "envelope", text: "次のメールに対する、簡潔で丁寧な返信の下書きを作ってください。\n\n")
-            } else if session.inspecting {
-                suggestion("構成を調べる", icon: "folder", text: "このプロジェクトの構成と、処理の起点になるファイルを教えてください。")
-                suggestion("テストを探す", icon: "magnifyingglass", text: "テストがどこにあり、どのようなケースを確認しているか調べてください。")
-            } else if session.verifying {
-                suggestion("テストを実行", icon: "checkmark.rectangle", text: "既存のテストを実行して、結果と、失敗した場合はその原因を教えてください。")
-                suggestion("ビルドを確認", icon: "hammer", text: "ビルドを実行し、警告やエラーがあれば該当箇所と一緒に教えてください。")
-            } else {
-                suggestion("CLIを作る", icon: "terminal", text: "標準入力から文章を読み、行数と文字数を表示するCLIを作ってください。空の入力と日本語でも動作を確認してください。")
-                suggestion("CSVを集計", icon: "tablecells", text: "日付、カテゴリ、金額の列があるCSVを読み、カテゴリ別の合計を出すツールを作ってください。サンプルデータで検証してください。")
-                suggestion("テストを書く", icon: "checkmark.rectangle", text: "このフォルダのコードを調べ、正常な入力と境界値を検証するテストを追加して、実行してください。")
-            }
+        ViewThatFits(in: .horizontal) {
+            suggestionButtons.fixedSize()
+            suggestionButtons.labelStyle(.titleOnly).controlSize(.small)
         }
-        .buttonStyle(.bordered).controlSize(.regular)
+        .buttonStyle(.bordered)
         .frame(height: 32)
         .opacity(session.hasText ? 0 : 1).disabled(session.hasText).accessibilityHidden(session.hasText)
+    }
+
+    private var suggestionButtons: some View {
+        HStack(spacing: 10) {
+            if session.chat != nil {
+                suggestion("Plan my day", icon: "calendar", text: "Put these events in order and point out overlaps and free time.\n\n")
+                suggestion("Summarize notes", icon: "doc.text", text: "Summarize these notes under Decisions and Next steps.\n\n")
+                suggestion("Draft a reply", icon: "envelope", text: "Write a brief, polite reply to this email.\n\n")
+            } else if session.inspecting {
+                suggestion("Explore project", icon: "folder", text: "Explain how this project is organized and show me the entry point.")
+                suggestion("Find tests", icon: "magnifyingglass", text: "Where are the tests and what cases do they cover?")
+            } else if session.verifying {
+                suggestion("Run tests", icon: "checkmark.rectangle", text: "Run the existing tests. Summarize the results and explain any failures.")
+                suggestion("Check build", icon: "hammer", text: "Build the project and point me to the source of any warnings or errors.")
+            } else {
+                suggestion("Build a CLI", icon: "terminal", text: "Build a command-line tool that counts lines and characters from standard input. Test empty input and Japanese text.")
+                suggestion("Analyze CSV", icon: "tablecells", text: "Read a CSV with date, category and amount columns. Total the amounts by category and check the results with sample data.")
+                suggestion("Write tests", icon: "checkmark.rectangle", text: "Review the code in this folder. Add and run tests for typical inputs and edge cases.")
+            }
+        }
     }
 
     private func suggestion(_ title: String, icon: String, text: String) -> some View {
@@ -137,16 +145,12 @@ struct AgentMark: View {
     let chatting: Bool
 
     var body: some View {
-        GeometryReader { size in
-            ZStack {
-                RoundedRectangle(cornerRadius: size.size.width * 0.28, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(red: 0.21, green: 0.62, blue: 0.98),
-                                                   Color(red: 0.23, green: 0.29, blue: 0.85)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .shadow(color: .indigo.opacity(0.13), radius: 6, y: 3)
-                Image(systemName: chatting ? "ellipsis.bubble" : "chevron.left.forwardslash.chevron.right")
-                    .font(.system(size: size.size.width * 0.49, weight: .semibold))
-                    .foregroundStyle(.white)
+        Group {
+            if let icon = Bundle.main.image(forResource: "Airin") {
+                Image(nsImage: icon).resizable()
+            } else {
+                Image(systemName: chatting ? "bubble.left.fill" : "chevron.left.forwardslash.chevron.right")
+                    .resizable().scaledToFit().foregroundStyle(.tint)
             }
         }.accessibilityHidden(true)
     }
@@ -157,13 +161,13 @@ private struct Composer: View {
     var focused: FocusState<Bool>.Binding
 
     private var placeholder: String {
-        if session.chat != nil { return session.empty ? "相談したいことを入力…" : "続けて質問する…" }
-        if session.running { return "作業中に追加の指示を送れます…" }
-        if session.inspecting { return "ファイルについて調べたいことを入力…" }
-        if session.verifying { return "実行したいテストや確認したい動作を入力…" }
-        if session.project.completed { return "次に変更したいことを入力…" }
-        if session.project.canResume { return "追加の指示を入力するか、そのまま再開…" }
-        return "作りたいものや、確認してほしい動作を入力…"
+        if session.chat != nil { return session.empty ? "Ask a question…" : "Ask a follow-up…" }
+        if session.running { return "Add instructions while Airin works…" }
+        if session.inspecting { return "Ask about the files in this folder…" }
+        if session.verifying { return "Describe the tests or behavior to check…" }
+        if session.project.completed { return "What should change next?" }
+        if session.project.canResume { return "Add instructions or resume as is…" }
+        return "Describe what to build and how to test it…"
     }
 
     var body: some View {
@@ -171,22 +175,22 @@ private struct Composer: View {
             if let start = session.started {
                 HStack {
                     ProgressView().controlSize(.small)
-                    Text(session.stopping ? "停止中…" : session.progress)
+                    Text(session.stopping ? "Stopping…" : session.progress)
                         .lineLimit(2).help(session.progress)
                     Spacer()
                     Text(start, style: .timer).fixedSize()
                 }.font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                 if !session.pending.isEmpty {
-                    Text("指示の反映待ち　\(session.pending.count)件").font(.callout)
+                    Text("Queued instructions: \(session.pending.count)").font(.callout)
                 }
                 Divider()
             }
             if session.chat == nil, session.workspace != nil {
                 GuidanceBar(session: session)
             } else if session.chat?.connector?.endpoint.bearer == true && !session.running {
-                SecureField("Bearer トークン（保存しません）", text: $session.connectorToken)
+                SecureField("Bearer token (not saved)", text: $session.connectorToken)
                     .textFieldStyle(.roundedBorder)
-                    .help("接続先や相談を切り替えると消去します。")
+                    .help("Cleared when you switch chats or connectors.")
             }
             Text(verbatim: session.draft + " ")
                 .lineLimit(3...7)
@@ -209,8 +213,8 @@ private struct Composer: View {
                             await Task.yield()
                             if !Task.isCancelled { focused.wrappedValue = true }
                         }
-                        .accessibilityLabel(session.chat != nil ? "相談する内容" : session.running ? "追加の指示" : "依頼する内容")
-                        .accessibilityHint("Returnで改行、CommandとReturnで送信")
+                        .accessibilityLabel(session.chat != nil ? "Message" : session.running ? "Additional instructions" : "Request")
+                        .accessibilityHint("Return for a new line, Command-Return to send")
                 }
                 .font(.system(size: 15))
             HStack(spacing: 8) {
@@ -224,7 +228,7 @@ private struct Composer: View {
                                 Image(systemName: "folder")
                             }
                         }
-                        .accessibilityLabel("作業フォルダ　\(workspace.lastPathComponent)")
+                        .accessibilityLabel("Project folder: \(workspace.lastPathComponent)")
                         .disabled(session.busy).buttonStyle(.borderless).help(workspace.path)
                         Menu {
                             ForEach(ToolMode.allCases, id: \.self) { mode in
@@ -241,10 +245,10 @@ private struct Composer: View {
                         }
                         .menuStyle(.borderlessButton).fixedSize()
                         .controlSize(.regular).disabled(session.busy)
-                        .accessibilityLabel("ツール権限　\(session.toolMode.title)").help(session.toolMode.explanation)
+                        .accessibilityLabel("Permissions: \(session.toolMode.title)").help(session.toolMode.explanation)
                     } else {
-                        Button("フォルダを選ぶ…", systemImage: "folder", action: session.chooseWorkspace)
-                            .buttonStyle(.borderedProminent).help("作業フォルダを選ぶ（⌘O）")
+                        Button("Choose Folder…", systemImage: "folder", action: session.chooseWorkspace)
+                            .buttonStyle(.borderedProminent).help("Choose a project folder (⌘O)")
                     }
                 } else {
                     ConnectorMenu(session: session)
@@ -254,9 +258,9 @@ private struct Composer: View {
                 }
                 Spacer(minLength: 2)
                 if session.running {
-                    Button("停止", systemImage: "stop.fill", action: session.stop)
+                    Button("Stop", systemImage: "stop.fill", action: session.stop)
                         .keyboardShortcut(".", modifiers: .command)
-                        .disabled(session.stopping).help("作業を停止（⌘.）")
+                        .disabled(session.stopping).help("Stop task (⌘.)")
                 }
                 if session.chat == nil ? session.workspace != nil : !session.running {
                     if !session.running && session.workspace == nil {
@@ -271,7 +275,7 @@ private struct Composer: View {
                     .keyboardShortcut(.return, modifiers: .command)
                     .buttonStyle(.borderedProminent)
                     .disabled(!session.canSend)
-                    .help(session.sendTitle + "（⌘Return）")
+                    .help(session.sendTitle + " (⌘Return)")
                 }
             }
             .controlSize(.large).padding(.leading, 5)

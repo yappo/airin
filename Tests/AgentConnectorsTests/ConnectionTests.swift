@@ -101,7 +101,7 @@ private func exercise(_ endpoint: ConnectorEndpoint, token: String? = nil) async
         Issue.record("Unexpected tool success")
     } catch {
         #expect(!error.localizedDescription.contains("FORBIDDEN-DIAGNOSTIC"))
-        #expect(error.localizedDescription.contains("読み取り"))
+        #expect(error.localizedDescription.contains("Could not read"))
     }
 }
 

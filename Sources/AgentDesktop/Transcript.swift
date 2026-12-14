@@ -35,7 +35,7 @@ struct Transcript: View {
                     } else if let directory = session.workspace {
                         Question(text: session.project.request)
                         if !session.project.savedInstructions.isEmpty {
-                            DisclosureGroup("保存済みの追加指示") {
+                            DisclosureGroup("Saved Instructions") {
                                 Text(verbatim: session.project.savedInstructions).textSelection(.enabled)
                             }
                         }
@@ -66,7 +66,7 @@ struct Transcript: View {
             }
             .overlay(alignment: .bottom) {
                 if !follow {
-                    Button("最新へ", systemImage: "arrow.down") {
+                    Button("Jump to Latest", systemImage: "arrow.down") {
                         follow = true
                         proxy.scrollTo("latest", anchor: .bottom)
                     }
@@ -108,7 +108,7 @@ private struct ProjectTimeline: View {
         VStack(alignment: .leading, spacing: 5) {
             ForEach(sections) { section in
                 if section.tools.count > 4 && (project.completed || section.message?.operation == "complete") {
-                    DisclosureGroup("操作履歴  \(section.tools.count)件") {
+                    DisclosureGroup("Tool Calls  \(section.tools.count)") {
                         rows(section.tools)
                     }.padding(.vertical, 5)
                 } else {
@@ -118,7 +118,7 @@ private struct ProjectTimeline: View {
                     if message.operation == "instruction" {
                         Question(text: message.message).padding(.vertical, 12)
                     } else {
-                        Response(text: message.message.isEmpty ? "確認が完了しました。" : message.message,
+                        Response(text: message.message.isEmpty ? "Review complete." : message.message,
                                  chat: false, mode: mode, evidence: message)
                             .padding(.vertical, 14)
                     }
@@ -165,10 +165,10 @@ private struct ToolRow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(expanded ? "詳細を閉じる" : "操作内容と結果を表示")
-                .accessibilityValue(expanded ? "展開中" : "折りたたみ")
+                .help(expanded ? "Hide Details" : "Show action and result")
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 if let directory, activity.patch != nil || activity.result?.logs?.isEmpty == false || activity.product != nil {
-                    Button(activity.patch != nil ? "差分" : "出力") {
+                    Button(activity.patch != nil ? "Diff" : "Output") {
                         selection = ReviewSelection(directory: directory, activity: activity)
                     }.buttonStyle(.link).font(.callout).fixedSize()
                 }
@@ -185,13 +185,13 @@ private struct ToolRow: View {
                         Text(verbatim: intent.message).foregroundStyle(.secondary)
                     }
                     if let result = activity.result {
-                        Text(verbatim: result.message.isEmpty ? "（出力なし）" : showFullResult ? result.message : String(result.message.prefix(8000)))
+                        Text(verbatim: result.message.isEmpty ? "(No output)" : showFullResult ? result.message : String(result.message.prefix(8000)))
                         if let comparison = result.comparison { Text(verbatim: comparison) }
                         if result.message.count > 8000 {
                             if let directory {
-                                Button("全文を表示") { selection = ReviewSelection(directory: directory, activity: activity) }
+                                Button("Show More") { selection = ReviewSelection(directory: directory, activity: activity) }
                             } else {
-                                Button(showFullResult ? "折りたたむ" : "全文を表示") { showFullResult.toggle() }
+                                Button(showFullResult ? "Show Less" : "Show More") { showFullResult.toggle() }
                             }
                         }
                     } else { Text(activity.outcome) }
@@ -247,12 +247,12 @@ private struct Question: View {
                         }
                     }
                 if expanded || truncated {
-                    Button(expanded ? "折りたたむ" : "依頼内容をすべて表示") { expanded.toggle() }.buttonStyle(.link)
+                    Button(expanded ? "Show Less" : "Show full request") { expanded.toggle() }.buttonStyle(.link)
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .background(Color.accentColor.opacity(0.095), in: RoundedRectangle(cornerRadius: 16))
-            .contextMenu { Button("依頼をコピー") { copyText(text) } }
+            .contextMenu { Button("Copy Request") { copyText(text) } }
         }
     }
 }
@@ -265,12 +265,12 @@ struct VerificationNotice: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("ツールによる検証の記録", systemImage: warning ? "exclamationmark.triangle" : "info.circle")
+            Label("Verification Log", systemImage: warning ? "exclamationmark.triangle" : "info.circle")
                 .font(.callout.weight(.semibold))
             Text(verbatim: text).font(.callout).lineSpacing(3).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             if let runDetails, !runDetails.isEmpty {
-                DisclosureGroup("コマンドと入出力（直近\(runDetails.count)件）", isExpanded: $expanded) {
+                DisclosureGroup("Commands and I/O (last \(runDetails.count))", isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(runDetails.indices, id: \.self) { index in
                             Divider()
@@ -305,8 +305,8 @@ private struct Response: View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {
                 AgentMark(chatting: chat).frame(width: 24, height: 24)
-                Text(chat ? "Qwen4" : mode == .readOnly ? "調査結果" : mode == .verify ? "検証結果" : "実装結果").font(.headline)
-                if interrupted { Text("回答を中断").foregroundStyle(.secondary) }
+                Text(chat ? "Airin" : mode == .readOnly ? "Findings" : mode == .verify ? "Verification Results" : "Project Results").font(.headline)
+                if interrupted { Text("Answer interrupted").foregroundStyle(.secondary) }
                 if let speed {
                     Text(String(format: "%.1f tok/s", speed)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
@@ -357,8 +357,8 @@ struct CopyButton: View {
             Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 20, height: 20)
         }
         .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
-        .help(copied ? "コピーしました" : "コピー")
-        .accessibilityLabel(copied ? "コピーしました" : "コピー")
+        .help(copied ? "Copied" : "Copy")
+        .accessibilityLabel(copied ? "Copied" : "Copy")
         .task(id: copied) {
             guard copied else { return }
             try? await Task.sleep(for: .seconds(1.6))

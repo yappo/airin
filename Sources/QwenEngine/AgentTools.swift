@@ -292,7 +292,7 @@ enum AgentTools {
                let file = WorkspacePaths.components(args["path"]!).last,
                resolver.config.filenames.contains(where: { $0.caseInsensitiveCompare(file) == .orderedSame }) {
                 modelOnly(message)
-                message = "\(args["path"]!)（\(message.utf8.count) バイト）"
+                message = "\(args["path"]!) (\(message.utf8.count) bytes)"
             }
         case "read_run_file":
             message = try lines(workspace.readRunFile(args["path"]!), args: args)

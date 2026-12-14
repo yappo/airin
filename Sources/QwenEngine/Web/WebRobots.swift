@@ -14,7 +14,7 @@ struct WebRobots {
             let value = fields[1].trimmingCharacters(in: .whitespaces)
             if key == "user-agent" {
                 if seenRule { agent = false; any = false; seenRule = false }
-                if value.lowercased() == "localcodingagent" {
+                if value.lowercased() == "airin" {
                     if !specific { rules.removeAll(); specific = true }
                     agent = true
                 }

@@ -10,7 +10,7 @@ struct ConnectorMenu: View {
         let current = session.chat?.connector
         Menu {
             Button { session.selectConnector(nil) } label: {
-                Label("コネクターなし", systemImage: current == nil ? "checkmark" : "lock")
+                Label("No Connector", systemImage: current == nil ? "checkmark" : "lock")
             }
             if !session.connectors.isEmpty {
                 Divider()
@@ -21,18 +21,18 @@ struct ConnectorMenu: View {
                 }
             }
             Divider()
-            Button("コネクターを管理…", systemImage: "slider.horizontal.3") {
+            Button("Manage Connectors…", systemImage: "slider.horizontal.3") {
                 session.refreshConnectors()
                 session.showConnectors = true
             }
         } label: {
-            Label(current?.label ?? "コネクターなし", systemImage: current == nil ? "lock" : "link")
+            Label(current?.label ?? "No Connector", systemImage: current == nil ? "lock" : "link")
                 .lineLimit(1).truncationMode(.middle)
         }
         .menuStyle(.borderlessButton).controlSize(.regular).disabled(session.busy)
         .frame(maxWidth: 230, alignment: .leading)
-        .help(current.map { "\($0.label)　\($0.endpoint.display)" } ?? "接続先を選ぶか、MCP コネクターを追加します")
-        .accessibilityLabel("相談の接続先　" + (current?.label ?? "コネクターなし"))
+        .help(current.map { "\($0.label) \($0.endpoint.display)" } ?? "Choose a connection or add an MCP connector")
+        .accessibilityLabel("Chat connector: " + (current?.label ?? "No Connector"))
     }
 }
 
@@ -50,17 +50,17 @@ struct ConnectorSettings: View {
                 ConnectorEditor(session: session, previous: previous, cancel: { editing = false }, finish: { dismiss() })
             } else {
                 HStack {
-                    Text("コネクター").font(.title2.bold())
+                    Text("Connectors").font(.title2.bold())
                     Spacer()
-                    Button("追加…", systemImage: "plus") { edit(nil) }.buttonStyle(.borderedProminent)
+                    Button("Add…", systemImage: "plus") { edit(nil) }.buttonStyle(.borderedProminent)
                 }
-                Text("相談で使う接続先を選びます。読み取りのたびに送信先と引数を確認できます。")
+                Text("Choose a connector for this chat. Review the destination and arguments before each read.")
                     .foregroundStyle(.secondary)
                 if session.connectors.isEmpty {
                     ContentUnavailableView {
-                        Label("接続先がありません", systemImage: "link")
+                        Label("No connectors", systemImage: "link")
                     } description: {
-                        Text("信頼できる MCP サーバーを追加し、読み取りに使う操作を選んでください。")
+                        Text("Add a trusted MCP server and select the tools you want to use for reading.")
                     }
                 } else {
                     List(session.connectors) { item in
@@ -71,44 +71,44 @@ struct ConnectorSettings: View {
                                 Text(verbatim: item.label).font(.headline)
                                 Text(verbatim: item.endpoint.display).font(.callout).foregroundStyle(.secondary)
                                     .lineLimit(1).truncationMode(.middle).help(item.endpoint.display)
-                                Text("読み取り \(item.grants.count) 件").font(.caption)
+                                Text("Read tools: \(item.grants.count)").font(.caption)
                                     .help(item.grants.keys.sorted().joined(separator: "\n"))
                             }
                             Spacer()
-                            Button(session.chat?.connector == item ? "使用中" : "選ぶ") {
+                            Button(session.chat?.connector == item ? "In Use" : "Select") {
                                 session.selectConnector(item)
                                 dismiss()
                             }.disabled(session.chat?.connector == item)
                             Menu {
-                                Button("設定を見直す…") { edit(item) }
-                                Button("登録を削除…", role: .destructive) { removal = item }
+                                Button("Review Settings…") { edit(item) }
+                                Button("Remove…", role: .destructive) { removal = item }
                             } label: {
-                                Label("接続の設定", systemImage: "ellipsis.circle")
+                                Label("Connection Settings", systemImage: "ellipsis.circle")
                             }.labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
                         }.padding(.vertical, 6)
                     }.listStyle(.inset(alternatesRowBackgrounds: true)).buttonStyle(.bordered)
                 }
                 if let error { Text(error).foregroundStyle(.red) }
                 HStack {
-                    Button("コネクターを使わない") {
+                    Button("Disconnect") {
                         session.selectConnector(nil)
                         dismiss()
                     }.disabled(session.chat?.connector == nil)
                     Spacer()
-                    Button("閉じる") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
                 }
             }
         }
         .padding(22).frame(width: 590, height: 532)
-        .alert("この接続の登録を削除しますか？", isPresented: Binding(get: { removal != nil },
+        .alert("Remove this connector?", isPresented: Binding(get: { removal != nil },
                   set: { if !$0 { removal = nil } }), presenting: removal) { profile in
-            Button("削除", role: .destructive) {
+            Button("Delete", role: .destructive) {
                 do { try session.connectorStore.remove(profile); session.refreshConnectors() }
                 catch { self.error = error.localizedDescription }
             }
-            Button("キャンセル", role: .cancel) {}
+            Button("Cancel", role: .cancel) {}
         } message: { profile in
-            Text("\(profile.label) を相談から切断します。サービス側の認可や過去の回答は残ります。")
+            Text("This disconnects \(profile.label) from chat. Previous answers and permissions on the service remain intact.")
         }
     }
 
@@ -146,25 +146,25 @@ struct ConnectorEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(listing == nil ? "MCP サーバーの設定" : "読み取り操作を選択").font(.title2.bold())
+            Text(listing == nil ? "MCP Server Settings" : "Select Read Tools").font(.title2.bold())
             if let listing { operations(listing) } else { form.disabled(task != nil) }
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 if task != nil {
                     ProgressView().controlSize(.small)
-                    Text("一覧を取得中…").foregroundStyle(.secondary)
+                    Text("Loading tools…").foregroundStyle(.secondary)
                     Spacer()
-                    Button("停止") { task?.cancel() }.keyboardShortcut(.cancelAction)
+                    Button("Stop") { task?.cancel() }.keyboardShortcut(.cancelAction)
                 } else {
-                    Button("キャンセル", action: cancel).keyboardShortcut(.cancelAction)
+                    Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
                     Spacer()
                     if listing == nil {
-                        Button(kind == .stdio ? "起動内容を確認…" : "接続して一覧を取得") {
+                        Button(kind == .stdio ? "Review Launch…" : "Connect and List Tools") {
                             if kind == .stdio { confirmLaunch = true } else { inspect() }
                         }.buttonStyle(.borderedProminent).disabled(name.isEmpty || address.isEmpty || (endpoint.bearer && token.isEmpty))
                     } else {
-                        Button("戻る") { listing = nil; selection = []; query = ""; error = nil }
-                        Button("保存して相談で使う", action: save).buttonStyle(.borderedProminent).disabled(selection.isEmpty)
+                        Button("Back") { listing = nil; selection = []; query = ""; error = nil }
+                        Button("Save and Use in Chat", action: save).buttonStyle(.borderedProminent).disabled(selection.isEmpty)
                     }
                 }
             }
@@ -180,41 +180,41 @@ struct ConnectorEditor: View {
         }
         .onDisappear { task?.cancel() }
         .interactiveDismissDisabled(task != nil)
-        .alert("プログラムを起動しますか？", isPresented: $confirmLaunch) {
-            Button("キャンセル", role: .cancel) {}
-            Button("起動して一覧を取得") { inspect() }
+        .alert("Start this program?", isPresented: $confirmLaunch) {
+            Button("Cancel", role: .cancel) {}
+            Button("Start and List Tools") { inspect() }
         } message: {
-            Text("このプログラムはあなたの権限で動作し、ファイルの読み書きや外部への通信ができます。信頼できる場合のみ起動してください。\n\n" + AgentInteraction.display(endpoint.display))
+            Text("This program runs with your permissions. It can read and write files and use the network. Start it only if you trust it.\n\n" + AgentInteraction.display(endpoint.display))
         }
     }
 
     private var form: some View {
         Form {
             Section {
-                TextField("接続名", text: $name, prompt: Text("例　予定表"))
-                TextField("アカウントの目印", text: $account, prompt: Text("例　仕事用（任意）"))
+                TextField("Name", text: $name, prompt: Text("Calendar"))
+                TextField("Account label", text: $account, prompt: Text("Work (optional)"))
             }
             Section {
-                Picker("接続方法", selection: Binding(get: { kind }, set: {
+                Picker("Connection", selection: Binding(get: { kind }, set: {
                     if kind != $0 { kind = $0; address = ""; arguments = ""; bearer = false; token = "" }
                 })) {
                     Text("HTTP").tag(ConnectorEndpoint.Kind.http)
-                    Text("標準入出力").tag(ConnectorEndpoint.Kind.stdio)
+                    Text("Standard I/O").tag(ConnectorEndpoint.Kind.stdio)
                 }.pickerStyle(.segmented)
                 if kind == .http {
                     TextField("URL", text: $address, prompt: Text("https://example.org/mcp"))
                         .onChange(of: address) { token = "" }
-                    Toggle("Bearer トークンを使う", isOn: $bearer)
+                    Toggle("Use bearer token", isOn: $bearer)
                         .onChange(of: bearer) { token = "" }
-                    if bearer { SecureField("トークン", text: $token, prompt: Text("メモリ内でのみ使用")) }
+                    if bearer { SecureField("Token", text: $token, prompt: Text("Kept in memory only")) }
                 } else {
-                    TextField("実行ファイル", text: $address, prompt: Text("絶対パス"))
-                    TextField("引数", text: $arguments, prompt: Text("1行に1個、引用符不要"), axis: .vertical).lineLimit(2...5)
+                    TextField("Executable", text: $address, prompt: Text("Absolute path"))
+                    TextField("Arguments", text: $arguments, prompt: Text("One per line, without quotes"), axis: .vertical).lineLimit(2...5)
                 }
             } footer: {
                 Text(kind == .http
-                     ? "HTTPS またはこの Mac のループバックに接続します。URL に秘密情報を含めないでください。トークンは保存しません。"
-                     : "起動したプログラムから操作一覧を取得します。パスと引数は保存されます。秘密情報を入れないでください。")
+                     ? "Use HTTPS or a local loopback address. Keep secrets out of URLs. Airin does not save the token."
+                     : "Airin starts the program to list its tools and saves the path and arguments. Keep secrets out of both.")
             }
         }.formStyle(.grouped).scrollContentBackground(.hidden)
     }
@@ -223,9 +223,9 @@ struct ConnectorEditor: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(verbatim: endpoint.display).font(.callout.monospaced()).lineLimit(2)
                 .truncationMode(.middle).help(endpoint.display)
-            Text("サーバーの説明は自己申告です。読み取り専用と確認できた操作だけを選んでください。")
+            Text("The server supplies these descriptions. Select only tools you have verified are read-only.")
                 .foregroundStyle(.secondary)
-            TextField("名前や説明で絞り込む", text: $query).textFieldStyle(.roundedBorder)
+            TextField("Filter by name or description", text: $query).textFieldStyle(.roundedBorder)
             List(tools.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)
                     || $0.summary.localizedCaseInsensitiveContains(query) }) { item in
                 HStack(alignment: .top) {
@@ -238,15 +238,15 @@ struct ConnectorEditor: View {
                         if let message = item.unavailableReason {
                             Text(message).foregroundStyle(.secondary).font(.caption)
                         } else if item.readOnlyHint != true {
-                            Text("読み取り専用の申告がありません").foregroundStyle(.orange).font(.caption)
+                            Text("No read-only declaration").foregroundStyle(.orange).font(.caption)
                         }
-                        DisclosureGroup("引数の定義") {
+                        DisclosureGroup("Argument schema") {
                             Text(verbatim: AgentInteraction.display(item.schema)).font(.caption.monospaced()).textSelection(.enabled)
                         }
                     }
                 }.padding(.vertical, 5)
             }.listStyle(.inset(alternatesRowBackgrounds: true))
-            Text("\(tools.count) 件中 \(selection.count) 件を選択").foregroundStyle(.secondary)
+            Text("\(selection.count) of \(tools.count) selected").foregroundStyle(.secondary)
         }
     }
 
@@ -260,9 +260,9 @@ struct ConnectorEditor: View {
             do {
                 let tools = try await ConnectorSession.inspect(target, token: secret)
                 try Task.checkCancellation()
-                guard !tools.isEmpty else { throw ConnectorError("利用できる操作がありません。") }
+                guard !tools.isEmpty else { throw ConnectorError("No tools available.") }
                 listing = tools
-            } catch is CancellationError { self.error = "接続を停止しました。" }
+            } catch is CancellationError { self.error = "Connection stopped." }
             catch { self.error = error.localizedDescription }
         }
     }

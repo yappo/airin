@@ -142,11 +142,11 @@ final class WebSession {
             parallel = allowed
         } else {
             guard access.web == .ask else { throw WebFailure.unavailable }
-            let scope = domain.map { "対象サイト　\($0)\n" } ?? ""
-            let pages = access.mode == .confirm ? "各ページを読む前に改めて確認します。" : "結果から公開ページを最大4件読みます。"
+            let scope = domain.map { "Site: \($0)\n" } ?? ""
+            let pages = access.mode == .confirm ? "Review each page before opening it." : "Read up to four public pages from the results."
             let choice = try ask(AgentInteraction(kind: .permission, workspace: SearchProvider.exa.endpoint,
-                tool: "web_search", title: "Exa でウェブを検索しますか？",
-                details: scope + pages + "\n外部に送信する検索語を確認してください。個人情報や非公開の内容は取り除いてください。",
+                tool: "web_search", title: "Search the web with Exa?",
+                details: scope + pages + "\nReview the search query. Remove personal or confidential information before sending.",
                 destination: "Exa · mcp.exa.ai", webQuery: query, allowBackupChoice: domain == nil && !usedBackup))
             if case let .search(edited, backup) = choice {
                 query = try WebPolicy.query(edited)
@@ -156,21 +156,21 @@ final class WebSession {
         guard queries.insert(query + "\n" + (domain ?? "")).inserted else { throw WebFailure.unavailable }
         var provider = SearchProvider.exa
         let items: [WebCandidate]
-        progress("Exa で検索中")
+        progress("Searching with Exa")
         do {
             items = try provider.search(query, domain: domain, using: reader.connection)
         } catch let failure as WebFailure where failure.mayUseBackup && !usedBackup && domain == nil {
             if !parallel, access.web == .ask, access.present != nil {
                 _ = try ask(AgentInteraction(kind: .permission, workspace: SearchProvider.parallel.endpoint,
-                    tool: "web_search", title: "同じ検索語を Parallel に送りますか？",
-                    details: "Exa　\(failure.localizedDescription)\n検索語　\(query)\n目的　\(SearchProvider.objective(query))",
+                    tool: "web_search", title: "Send the same query to Parallel?",
+                    details: "Exa: \(failure.localizedDescription)\nQuery: \(query)\nObjective: \(SearchProvider.objective(query))",
                     destination: "Parallel · mcp.parallel.ai"))
                 parallel = true
             }
             guard parallel else { throw failure }
             usedBackup = true
             provider = .parallel
-            progress("Parallel で検索中")
+            progress("Searching with Parallel")
             items = try provider.search(query, domain: nil, using: reader.connection)
         }
         guard !items.isEmpty else { throw WebFailure.noResults }
@@ -183,7 +183,7 @@ final class WebSession {
             let date = item.published.map { " (\($0))" } ?? ""
             text += "\nref=\(ref) \(item.url.host ?? "") \(item.title.prefix(88))\(date) — \(item.snippet.prefix(95))"
         }
-        return (text, "\(provider.rawValue) · 候補 \(items.count) 件")
+        return (text, "\(provider.rawValue) · Results: \(items.count)")
     }
 
     private func fetch(_ ref: String, progress: (String) -> Void) throws -> WebDocument {
@@ -197,12 +197,12 @@ final class WebSession {
         guard fetched.count < 4, !fetched.contains(target) else { throw WebFailure.limit }
         if !approved.contains(ref) {
             _ = try ask(AgentInteraction(kind: .permission, workspace: target, tool: "web_fetch",
-                title: "この公開ページを読みますか？",
-                details: target.absoluteString + "\n\nこのサイトの取得条件と本文を確認します。同じサイト内の転送と、指定された Markdown 版も対象です。検索サービスには送りません。",
+                title: "Read this public page?",
+                details: target.absoluteString + "\n\nAirin will check the site’s access rules and read the page, including same-site redirects and linked Markdown versions. The URL stays out of search requests.",
                 destination: target.host))
         }
         fetched.insert(target)
-        progress("公開ページを確認中")
+        progress("Reading public page")
         let doc = try reader.fetch(url)
         docs[ref] = doc
         return doc
@@ -222,7 +222,7 @@ final class WebSession {
             doc = saved
             let after = Int(args["after"] ?? "0") ?? 0
             guard let position = doc.best(args["find"] ?? "", after: after, question: question) else {
-                return ("No matching passage or no more text in \(ref).", "該当する段落はありません")
+                return ("No matching passage or no more text in \(ref).", "No matching paragraphs")
             }
             first = position
         }
@@ -271,7 +271,7 @@ final class WebSession {
                                  heading: heading, firstParagraph: first + 1, lastParagraph: last + 1,
                                  received: doc.received, digest: doc.digest, format: doc.format,
                                  partial: clipped || more || first > 0))
-        return (text, "[\(id)] \(doc.url.host ?? "") · 段落 \(first + 1)〜\(last + 1)")
+        return (text, "[\(id)] \(doc.url.host ?? "") · Paragraphs \(first + 1)–\(last + 1)")
     }
 
     private func prefix(_ tokens: [Int], limit: Int) -> String {
@@ -302,7 +302,7 @@ final class WebSession {
             // passages usable if the model requests an unnecessary extra read.
             guard !explicit, !sources.isEmpty, !warnedLimit, remaining > 400 else { throw WebFailure.limit }
             warnedLimit = true
-            try publish(AgentEvent(operation: "progress", message: "Web の上限に達したため、取得済みの範囲で確認しています", success: true))
+            try publish(AgentEvent(operation: "progress", message: "Web limit reached. Using the pages already retrieved", success: true))
             return "Web budget exhausted. No further web calls. Cite only passages already read and state any unresolved points."
         }
         // Running out of searches does not use up the page-reading budget.
@@ -311,7 +311,7 @@ final class WebSession {
         if !explicit && isSearch && queries.count >= 2 && candidates > 0 && !denied {
             guard !warnedSearchLimit else { throw WebFailure.limit }
             warnedSearchLimit = true
-            try publish(AgentEvent(operation: "progress", message: "検索の上限に達したため、取得済みの候補を確認しています", success: true))
+            try publish(AgentEvent(operation: "progress", message: "Search limit reached. Using existing results", success: true))
             return "No search was sent. Both searches are used. Read an existing relevant result with web_fetch using a supplied ref, or cite the passages already read. Do not search again."
         }
         operations += 1
@@ -398,7 +398,7 @@ final class WebSession {
         let refs = text.matches(of: /\[(W\d+)\]/).map { String($0.1) }
         if needsPage || !Set(refs).isSubset(of: valid) || (!sources.isEmpty && refs.isEmpty) {
             guard !repaired else {
-                throw EngineError("Web の参照先を確認できなかったため、回答を確定しませんでした。対象を絞って再度お試しください。")
+                throw EngineError("Could not verify the web references. Narrow the request and try again.")
             }
             repaired = true
             if needsPage { return .feedback("Read the primary result with web_fetch before answering. Do not rely on snippets.") }

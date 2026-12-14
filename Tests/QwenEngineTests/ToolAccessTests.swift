@@ -299,7 +299,7 @@ private final class Prompts: @unchecked Sendable {
         try #require(calls.map(\.tool) == ["write_file", "run_command", "run_command", "build", "run_program", "run_program"])
         #expect(calls[3].details.contains(#"["python3","-m","py_compile","main.py"]"#))
         #expect(calls[5].details.contains(#"["python3","main.py","two words"]"#))
-        #expect(calls[5].details.contains("5 バイト"))
+        #expect(calls[5].details.contains("5 bytes"))
         #expect(calls[5].details.contains(#"abc\u{000D}"#))
         let buildLog = try AgentTools.execute(ToolCall(name: "read_log", arguments: ["stream":"stdout","operation":"build"]), in: ws)
         #expect(buildLog.message.isEmpty)

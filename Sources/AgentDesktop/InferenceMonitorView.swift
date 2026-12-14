@@ -23,7 +23,7 @@ struct InferenceMonitorView: View {
 
 enum MonitorFormat {
     static func count(_ value: Int) -> String {
-        value.formatted(.number.locale(Locale(identifier: "ja_JP")))
+        value.formatted(.number.locale(Locale(identifier: "en_US")))
     }
 
     static func elapsed(_ value: TimeInterval) -> String {
@@ -34,8 +34,8 @@ enum MonitorFormat {
     }
 
     static func duration(_ value: TimeInterval) -> String {
-        if value > 0 && value < 0.1 { return "0.1 秒未満" }
-        return String(format: "%.1f 秒", value)
+        if value > 0 && value < 0.1 { return "<0.1 s" }
+        return String(format: "%.1f s", value)
     }
 
     static func percent(_ value: Double?) -> String {
@@ -111,41 +111,41 @@ struct MonitorDashboard: View {
 
     private func state(wide: Bool) -> (text: String, icon: String, color: Color) {
         switch run.status {
-        case .idle: return ("依頼を待っています", "waveform.path.ecg", .secondary)
-        case .finished: return ("依頼が完了しました", "checkmark", .green)
-        case .stopped: return ("停止しました", "stop.fill", .secondary)
+        case .idle: return ("Ready", "waveform.path.ecg", .secondary)
+        case .finished: return ("Completed", "checkmark", .green)
+        case .stopped: return ("Stopped", "stop.fill", .secondary)
         case .failed:
             if run.tools.entries.first?.outcome == .denied {
-                return ("操作が許可されず停止しました", "lock.shield", .orange)
+                return ("Permission denied", "lock.shield", .orange)
             }
-            return ("エラーで終了しました", "exclamationmark.triangle.fill", .orange)
+            return ("Failed", "exclamationmark.triangle.fill", .orange)
         case .running: break
         }
-        if stopping { return ("停止しています", "stop.fill", .orange) }
+        if stopping { return ("Stopping", "stop.fill", .orange) }
         if let interaction {
-            return interaction == .permission ? ("許可を待っています", "lock.shield", .orange)
-                                               : ("回答を待っています", "questionmark.bubble", .orange)
+            return interaction == .permission ? ("Waiting for approval", "lock.shield", .orange)
+                                               : ("Waiting for your answer", "questionmark.bubble", .orange)
         }
-        if pending { return ("追加の指示を反映中", "text.append", .indigo) }
+        if pending { return ("Applying instructions", "text.append", .indigo) }
         if let tool = run.tools.current {
-            return (wide ? "ツールを実行中  ·  \(tool.title)" : "\(tool.title)中", "wrench.and.screwdriver", .purple)
+            return (wide ? "Running tool  ·  \(tool.title)" : "\(tool.title)…", "wrench.and.screwdriver", .purple)
         }
-        if snapshot.turn == 0 { return ("モデルを準備中", "cpu", .indigo) }
+        if snapshot.turn == 0 { return ("Loading model", "cpu", .indigo) }
         switch snapshot.phase {
-        case .prefill: return (snapshot.turn == 1 ? "入力を読み込み中" : "追加入力を読み込み中", "arrow.down.to.line", .blue)
-        case .reasoning: return ("推論中", "brain", .indigo)
-        case .toolCall: return ("ツール呼び出しを生成中", "chevron.left.forwardslash.chevron.right", .purple)
-        case .answer: return ("回答を生成中", "text.alignleft", .teal)
+        case .prefill: return (snapshot.turn == 1 ? "Reading input" : "Reading new input", "arrow.down.to.line", .blue)
+        case .reasoning: return ("Thinking", "brain", .indigo)
+        case .toolCall: return ("Preparing a tool call", "chevron.left.forwardslash.chevron.right", .purple)
+        case .answer: return ("Writing answer", "text.alignleft", .teal)
         }
     }
 
     private func header(wide: Bool) -> some View {
         let status = state(wide: wide)
-        let model = settings.directory?.lastPathComponent ?? "モデル未選択"
+        let model = settings.directory?.lastPathComponent ?? "No model selected"
         let weights = switch settings.weightMode {
-        case .mapped: "全層 GPU"
-        case .selected: "選択転送"
-        case .hybrid: "ハイブリッド"
+        case .mapped: "All layers on GPU"
+        case .selected: "Selected experts"
+        case .hybrid: "Hybrid"
         }
         return HStack(spacing: 12) {
             Image(systemName: status.icon).font(.system(size: 19, weight: .medium))
@@ -156,7 +156,7 @@ struct MonitorDashboard: View {
                 HStack(alignment: .firstTextBaseline, spacing: 9) {
                     let reading = run.status == .running && snapshot.phase == .prefill && snapshot.turn > 0
                         && run.tools.current == nil && !stopping && !pending && interaction == nil
-                    Text(!wide && reading ? "入力中" : status.text)
+                    Text(!wide && reading ? "Reading" : status.text)
                         .font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                     if reading {
                         Text("\(MonitorFormat.count(snapshot.promptPosition)) / \(MonitorFormat.count(snapshot.promptLength))")
@@ -164,7 +164,7 @@ struct MonitorDashboard: View {
                     }
                 }
                 if interaction != nil && !stopping {
-                    Button("メインウインドウで確認", action: { openWindow(id: "main") }).buttonStyle(.link)
+                    Button("Review in Main Window", action: { openWindow(id: "main") }).buttonStyle(.link)
                 } else {
                     Text(verbatim: model + "  ·  " + weights).lineLimit(1).truncationMode(.middle)
                         .font(.callout).foregroundStyle(.secondary)
@@ -174,7 +174,7 @@ struct MonitorDashboard: View {
             if run.status != .idle {
                 VStack(alignment: .trailing, spacing: 3) {
                     Text(MonitorFormat.elapsed(elapsed)).font(.system(size: 19, weight: .medium, design: .rounded))
-                    Text(snapshot.turn > 0 ? "\(run.kind)  ·  \(snapshot.turn) ターン" : run.kind)
+                    Text(snapshot.turn > 0 ? "\(run.kind)  ·  Turn \(snapshot.turn)" : run.kind)
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .fixedSize().accessibilityElement(children: .combine)
@@ -191,14 +191,14 @@ struct MonitorDashboard: View {
         return VStack(alignment: .leading, spacing: wide ? 7 : 5) {
             HStack {
                 Image(systemName: input ? "arrow.down.left" : "arrow.up.right").foregroundStyle(color).accessibilityHidden(true)
-                Text(input ? "入力" : "確定出力").font(.headline)
+                Text(input ? "Input" : "Accepted output").font(.headline)
                 Spacer()
-                Text(MonitorFormat.count(tokens) + (wide ? " トークン" : "")).fontWeight(.medium)
-                    .accessibilityLabel("\(MonitorFormat.count(tokens)) トークン")
+                Text(MonitorFormat.count(tokens) + (wide ? " tokens" : "")).fontWeight(.medium)
+                    .accessibilityLabel("\(MonitorFormat.count(tokens)) tokens")
             }
             layout {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text("平均").font(.callout).foregroundStyle(.secondary)
+                    Text("Average").font(.callout).foregroundStyle(.secondary)
                     Text(seconds > 0 ? String(format: "%.1f", Double(tokens) / seconds) : "—")
                         .font(.system(size: wide ? 32 : 25, weight: .semibold, design: .rounded))
                     Text("tok/s").font(.callout).foregroundStyle(.secondary)
@@ -209,20 +209,20 @@ struct MonitorDashboard: View {
             }
             HStack {
                 if wide {
-                    Text(seconds > 0 ? "処理時間 \(MonitorFormat.duration(seconds))" : "処理時間 —")
+                    Text(seconds > 0 ? "Time: \(MonitorFormat.duration(seconds))" : "Time: —")
                     Spacer()
                 }
                 if let recent, run.status == .running {
-                    Text("直近3秒  " + String(format: "%.1f tok/s", recent))
+                    Text("Last 3 s  " + String(format: "%.1f tok/s", recent))
                 } else {
-                    Text(seconds > 0 ? (wide ? "直近 \(span) 秒の推移" : "処理時間 \(MonitorFormat.duration(seconds))") : "未計測")
+                    Text(seconds > 0 ? (wide ? "Last \(span) s" : "Time: \(MonitorFormat.duration(seconds))") : "No data")
                 }
             }.font(.callout).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
-        .help(input ? "新たに読み込んだトークン数と処理時間から計算します。共通指示のキャッシュ \(snapshot.cachedInputTokens) トークンは含めません。"
-                    : "モデル本体が確定した出力の平均速度です。入力処理、ツールの実行、許可待ちの時間は含みません。")
+        .help(input ? "Based on new input tokens and processing time. Excludes \(snapshot.cachedInputTokens) cached instruction tokens."
+                    : "Average rate of tokens accepted by the main model. Excludes input processing, tool execution and time waiting for approval.")
     }
 
     private func context(wide: Bool) -> some View {
@@ -232,32 +232,32 @@ struct MonitorDashboard: View {
         let remaining = max(0, capacity - used)
         let ratio = Double(used) / Double(capacity)
         let parts = [
-            MonitorSegment("共通指示", context.instructions, .indigo),
-            MonitorSegment("依頼・履歴", context.prompt, .blue),
-            MonitorSegment("再利用", context.reused, .orange),
-            MonitorSegment("ツール結果", context.toolResults, .purple),
-            MonitorSegment("生成", context.generated, .teal)
+            MonitorSegment("Shared instructions", context.instructions, .indigo),
+            MonitorSegment("Request & history", context.prompt, .blue),
+            MonitorSegment("Reused", context.reused, .orange),
+            MonitorSegment("Tool results", context.toolResults, .purple),
+            MonitorSegment("Generated", context.generated, .teal)
         ]
         return VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
-                Text("コンテキスト").font(.headline)
+                Text("Context").font(.headline)
                 Text(String(format: "%.1f%%", ratio * 100)).fontWeight(.semibold)
                     .foregroundStyle(ratio >= 0.9 ? Color.orange : .primary)
                 Spacer()
                 if snapshot.refreshes > 0 {
-                    Text("再構成 \(snapshot.refreshes) 回").font(.callout).foregroundStyle(.secondary)
+                    Text("Refreshes: \(snapshot.refreshes)").font(.callout).foregroundStyle(.secondary)
                 }
                 Text("\(MonitorFormat.count(used)) / \(MonitorFormat.count(capacity))")
-                if wide { Text("残り \(MonitorFormat.count(remaining))").foregroundStyle(.secondary) }
+                if wide { Text("\(MonitorFormat.count(remaining)) left").foregroundStyle(.secondary) }
             }
             SegmentBar(segments: parts, capacity: capacity)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: wide ? parts.count : 2),
                       alignment: .leading, spacing: 7) {
                 ForEach(parts) { $0.legend }
-                if !wide { MonitorSegment("残り", remaining, .secondary.opacity(0.25)).legend }
+                if !wide { MonitorSegment("Remaining", remaining, .secondary.opacity(0.25)).legend }
             }
         }
-        .help("共通指示にはツール定義を、依頼・履歴にはプロジェクトの指示を含めます。引き継いだ相談とキャッシュから復元した共通指示は再利用にだけ数えます。")
+        .help("Shared instructions include tool definitions. Request and history include project instructions. Retained chat and cached instructions count only as reused tokens.")
     }
 }
 
@@ -266,7 +266,7 @@ private struct RecentSteps: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text("直近の流れ").foregroundStyle(.secondary)
+            Text("Recent Activity").foregroundStyle(.secondary)
             ViewThatFits(in: .horizontal) {
                 path(5)
                 path(3)
@@ -285,10 +285,10 @@ private struct RecentSteps: View {
                         .accessibilityHidden(true)
                 }
                 switch steps[index] {
-                case .phase(.prefill): Text("入力")
-                case .phase(.reasoning): Text("推論")
-                case .phase(.toolCall): Text("ツールの準備")
-                case .phase(.answer): Text("回答")
+                case .phase(.prefill): Text("Input")
+                case .phase(.reasoning): Text("Thinking")
+                case .phase(.toolCall): Text("Tool calls")
+                case .phase(.answer): Text("Answer")
                 case let .tool(title, outcome):
                     HStack(spacing: 4) {
                         outcome.symbol.accessibilityLabel(outcome.rawValue)
@@ -311,7 +311,7 @@ private struct SpeedPlot: View {
         let points = buckets.filter { end - $0.second < span }
         let rate: KeyPath<SpeedHistory.Bucket, Double?> = input ? \.inputRate : \.outputRate
         let peak = points.compactMap { $0[keyPath: rate] }.max()
-        let description = peak.map { String(format: "直近 %d 秒の最高速度 %.1f tok/s", span, $0) } ?? "計測値なし"
+        let description = peak.map { String(format: "Peak over the last %d s: %.1f tok/s", span, $0) } ?? "No measurements"
         Canvas { context, size in
             let step = size.width / CGFloat(span)
             let baseline = CGRect(x: 0, y: size.height - 1, width: size.width, height: 1)

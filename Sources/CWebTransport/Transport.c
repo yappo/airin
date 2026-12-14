@@ -151,7 +151,7 @@ long web_request(const char *url, const char *hostname, const char *accept, cons
     SET(NOSIGNAL, 1L);
     SET(TIMEOUT_MS, milliseconds);
     SET(HTTPHEADER, headers);
-    SET(USERAGENT, "LocalCodingAgent/1.0");
+    SET(USERAGENT, "Airin/1.0");
     SET(ACCEPT_ENCODING, "");
     SET(WRITEFUNCTION, write_body);
     SET(WRITEDATA, &t);

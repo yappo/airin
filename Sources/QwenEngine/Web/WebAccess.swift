@@ -14,12 +14,12 @@ package enum WebAccess: Sendable, Equatable {
         guard mode == nil || mode == "off" || mode == "ask", q == nil || link == nil,
               mode != "off" || (q == nil && link == nil),
               fallback == nil || (fallback == "parallel" && q != nil) else {
-            throw EngineError("Web には off、ask、または検索語と URL のどちらか一方を指定してください。予備の parallel は検索語の指定時だけ使えます。")
+            throw EngineError("Choose off, ask, a query or a URL. Parallel fallback requires a query.")
         }
         if let q { return .query(try WebPolicy.query(q), parallel: fallback != nil) }
         if let link { return .url(try WebPolicy.page(link)) }
         if mode == "ask" && !interactive {
-            throw EngineError("送信を確認できません。--web-query または --web-url でこの依頼の送信内容を指定してください。")
+            throw EngineError("Approval unavailable. Use --web-query or --web-url to specify what to send for this request.")
         }
         return interactive && mode != "off" ? .ask : .off
     }
@@ -59,9 +59,9 @@ package enum WebAccess: Sendable, Equatable {
         current facts or official sources, then web_fetch the most relevant primary source. Do not claim you lack
         web access. Do not search for local tasks, private data, or when the user says not to go online.
         For a specific URL without a host-issued ref, explain the limitation. Never send a pasted URL to search.
-        Mac版の Local Coding Agent は、通常は Exa、許可された場合のみ予備の Parallel で検索する。指定された検索先を勝手に変更しない。
-        \(BrowserSearch.allCases.map(\.rawValue).joined(separator: "、")) を指定されたら、入力欄の「Web」→「\(BrowserSearch.menuTitle)」から検索先を選び、検索語を入力して「\(BrowserSearch.openTitle)」を押すよう案内する。
-        検索結果は取り込まない。読みたい記事の公開URLを相談に貼れば、その記事を読める。MSN専用の項目や検索先を固定する設定はない。
+        Airin searches with Exa. Parallel requires explicit approval as a fallback. Respect the requested provider.
+        For \(BrowserSearch.allCases.map(\.rawValue).joined(separator: ", ")), direct users to Web → \(BrowserSearch.menuTitle) in the composer. Choose a provider, enter a query and click \(BrowserSearch.openTitle).
+        Browser results are not imported. Users can paste a public article URL into chat. There is no dedicated MSN option or persistent provider setting.
         """ : "The host supplies a requested web lookup. Use the available tools to read the relevant passage."
         return """
 
@@ -78,8 +78,8 @@ package enum WebAccess: Sendable, Equatable {
 
 /// The desktop menu and the agent describe the same manual search options.
 package enum BrowserSearch: String, CaseIterable, Sendable {
-    package static let menuTitle = "ブラウザで検索…"
-    package static let openTitle = "ブラウザで開く"
+    package static let menuTitle = "Search in Browser…"
+    package static let openTitle = "Open in Browser"
     case google = "Google", bing = "Bing", yahoo = "Yahoo! JAPAN"
 
     package func destination(_ query: String) -> URL? {
@@ -134,12 +134,12 @@ package struct WebSource: Encodable, Sendable, Equatable, Identifiable {
 
     private var display: String {
         let section = heading.isEmpty || heading == title ? "" : " — " + heading
-        let origin = original == url || WebPolicy.target(original) == WebPolicy.target(url) ? "" : "\n元ページ　" + original.absoluteString
-        return "\(title)\(section)（\(received.formatted(date: .numeric, time: .standard)) 取得）\n" + url.absoluteString + origin
+        let origin = original == url || WebPolicy.target(original) == WebPolicy.target(url) ? "" : "\nOriginal page: " + original.absoluteString
+        return "\(title)\(section) (retrieved \(received.formatted(date: .numeric, time: .standard)))\n" + url.absoluteString + origin
     }
 
     package static func appendix(_ sources: [WebSource]?) -> String {
         guard let sources, !sources.isEmpty else { return "" }
-        return "\n\n【確認したページ】\n" + groups(sources).map { $0.label + " " + $0.page.display }.joined(separator: "\n")
+        return "\n\nSources\n" + groups(sources).map { $0.label + " " + $0.page.display }.joined(separator: "\n")
     }
 }

@@ -50,7 +50,7 @@ extension AgentTools {
             let range = try lines(data, args: args)
             details["revision"] = guidanceDigest(Data(data.utf8))
             modelOnly(range)
-            return AgentEvent(operation: call.name, message: "\(id) / \(path)（\(range.utf8.count) バイト）",
+            return AgentEvent(operation: call.name, message: "\(id) / \(path) (\(range.utf8.count) bytes)",
                               success: true, arguments: details)
         case "copy_skill_asset":
             let name = args["destination"]!
@@ -58,11 +58,11 @@ extension AgentTools {
             let hash = guidanceDigest(data)
             details["revision"] = hash
             details["destination"] = name
-            let type = !data.contains(0) && String(data: data, encoding: .utf8) != nil ? "UTF-8" : "バイナリ"
-            let receipt = "\(id) / \(path) → \(name)\n\(type)（\(data.count) バイト）\nSHA-256 \(hash)"
+            let type = !data.contains(0) && String(data: data, encoding: .utf8) != nil ? "UTF-8" : "Binary"
+            let receipt = "\(id) / \(path) → \(name)\n\(type) (\(data.count) bytes)\nSHA-256 \(hash)"
             guard try !workspace.sources.exists(name) else { throw EngineError("Destination already exists") }
             try workspace.authorize(workspace.protectedPath(name) ? .protectedChange : .create,
-                                    tool: call.name, title: "素材を新規ファイルとしてコピーしますか？", details: receipt)
+                                    tool: call.name, title: "Copy this asset to a new file?", details: receipt)
             guard try workspace.skillAsset(path, from: selected) == data else { throw EngineError("Asset changed during approval") }
             let patch = try workspace.recordPatch(receipt + "\n")
             try workspace.stop.checkBeforeAction()

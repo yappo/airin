@@ -97,7 +97,7 @@ struct MessageBody: View {
                 case let .code(code, language):
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Text(language.isEmpty ? "コード" : language).font(.caption).foregroundStyle(.secondary)
+                            Text(language.isEmpty ? "Code" : language).font(.caption).foregroundStyle(.secondary)
                             Spacer()
                             CopyButton(text: code)
                         }

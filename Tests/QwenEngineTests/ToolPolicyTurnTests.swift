@@ -60,8 +60,8 @@ func verificationRequiresACommandAndReportsItsFailureWithoutDemandingEdits() thr
         #expect(!ws.hasBuiltChanges)
         let final = try turns.consume(answer) { events.append($0) }
         guard case let .finished(report) = final else { Issue.record("Failure was not reportable"); return }
-        #expect(report.contains("終了コード 7"))
-        #expect(report.contains("build を 1 回、run_program を 0 回"))
+        #expect(report.contains("exited with 7"))
+        #expect(report.contains("Builds: 1. Program runs: 0"))
         #expect(try !ws.sources.exists("dir"))
         #expect(try ws.read("test.py") == source)
         #expect(!FileManager.default.fileExists(atPath: ws.root.appendingPathComponent(".qwen-agent").path))
@@ -77,7 +77,7 @@ func verificationRequiresACommandAndReportsItsFailureWithoutDemandingEdits() thr
         #expect(events.last?.operation == "tool_error")
         let reply = try turns.consume(tokenizer.encode("指定のコマンドが見つかりません。")) { events.append($0) }
         guard case let .finished(report) = reply else { Issue.record("Failed to report a missing command"); return }
-        #expect(report.contains("実行結果は得られませんでした"))
+        #expect(report.contains("No build or test results available"))
         #expect(!report.contains("回実行しました"))
         #expect(events.last?.comparison != nil)
     }
@@ -124,8 +124,8 @@ func verificationAcceptsObservedDifferencesWithoutRequestingMoreRuns() throws {
         }
         let report = try turns.consume(tokenizer.encode("LF では 780a、CRLF では 780d0a でした。")) { events.append($0) }
         guard case .finished(let reply) = report else { Issue.record("Unnecessary extra review"); return }
-        #expect(reply.contains("LF 1 回、CRLF 1 回"))
-        #expect(reply.contains("出力に差がありました"))
+        #expect(reply.contains("LF: 1, CRLF: 1"))
+        #expect(reply.contains("Output varied"))
         #expect(events.last?.runDetails?.count == 2)
         #expect(events.map(\.operation) == ["start", "build", "start", "run_program", "start", "run_program", "complete"])
         #expect(try ws.files() == ["probe.py"])
@@ -232,15 +232,15 @@ func differentOutputAcrossInputFormatsGetsOneReviewWithoutAutomaticExecution() t
         guard case let .finished(reported) = finish else { Issue.record("Review repeated"); return }
         #expect(events.map(\.operation) == ["start","run_program","verification","complete"])
         let done = try #require(events.last)
-        #expect(!done.message.contains("ツールによる検証の記録"))
-        #expect(done.comparison?.contains(#"標準出力（末尾改行なし → CRLF）　"3\n" → "5\n""#) == true)
-        #expect(done.executionSummary?.contains("CRLF 1 回") == true)
-        #expect(done.executionSummary?.contains("末尾改行なし 1 回") == true)
+        #expect(!done.message.contains("Verification Log"))
+        #expect(done.comparison?.contains(#"Standard output (No trailing newline → CRLF) "3\n" → "5\n""#) == true)
+        #expect(done.executionSummary?.contains("CRLF: 1") == true)
+        #expect(done.executionSummary?.contains("No trailing newline: 1") == true)
         #expect(done.runDetails?.count == 2)
-        #expect(done.runDetails?.last?.contains(#"標準入力　"xyz\r\n""#) == true)
-        #expect(done.runDetails?.last?.contains(#"標準出力　"5\n""#) == true)
+        #expect(done.runDetails?.last?.contains(#"Standard input: "xyz\r\n""#) == true)
+        #expect(done.runDetails?.last?.contains(#"Standard output: "5\n""#) == true)
         #expect(reported == done.reportedText)
-        #expect(reported.contains("ツールによる検証の記録"))
+        #expect(reported.contains("Verification Log"))
         #expect(!reported.contains("xyz"))
         let saved = try JSONDecoder().decode(AgentEvent.self, from: JSONEncoder().encode(done))
         #expect(saved.reportedText == reported)

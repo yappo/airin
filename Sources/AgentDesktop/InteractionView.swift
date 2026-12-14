@@ -17,11 +17,11 @@ struct InteractionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label(web ? "Web の利用" : asking ? "回答待ち" : "操作の確認",
+                Label(web ? "Web Access" : asking ? "Question" : "Confirm Action",
                       systemImage: web ? "globe" : asking ? "questionmark.bubble" : "lock.shield")
                     .foregroundStyle(Color.accentColor)
                 Spacer()
-                Button("停止", systemImage: "stop.fill", action: stop)
+                Button("Stop", systemImage: "stop.fill", action: stop)
                     .keyboardShortcut(".", modifiers: .command)
             }
             Text(verbatim: request.title).font(.title2.bold())
@@ -39,38 +39,38 @@ struct InteractionView: View {
                     .background(.quinary, in: RoundedRectangle(cornerRadius: 10))
             }
             if request.webQuery != nil {
-                TextField("Exa に送る検索語", text: $answer, axis: .vertical)
+                TextField("Search query for Exa", text: $answer, axis: .vertical)
                     .lineLimit(1...4).textFieldStyle(.roundedBorder).autocorrectionDisabled()
                 if request.allowBackupChoice {
                     BackupChoice(query: answer, enabled: $backup)
                 }
                 if (try? WebAccess.checkedQuery(answer)) != answer {
-                    Text("前後の空白や秘密情報を含まない短い検索語を入力してください。").foregroundStyle(.orange)
+                    Text("Use a short query without secrets or leading or trailing spaces.").foregroundStyle(.orange)
                 }
             } else if asking {
-                TextField("回答を入力…", text: $answer, axis: .vertical)
+                TextField("Enter an answer…", text: $answer, axis: .vertical)
                     .lineLimit(2...4).textFieldStyle(.roundedBorder).focused($focused)
-                Text("回答は依頼の補足として使います。パスワードや秘密鍵は入力しないでください。")
+                Text("Your answer supplements the request. Leave out passwords and private keys.")
                     .foregroundStyle(.secondary).font(.callout)
             } else {
-                Text("許可はこの操作にだけ適用されます。拒否すると実行前に停止し、それまでの変更は残ります。")
+                Text("Approval applies once. Denying stops the task before this action and keeps earlier changes.")
                     .foregroundStyle(.secondary).font(.callout)
             }
             HStack {
-                Button(asking ? "スキップ" : "拒否して停止") { respond(.deny) }
+                Button(asking ? "Skip" : "Deny and Stop") { respond(.deny) }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 if request.webQuery != nil {
-                    Button("検索する") { respond(.search(query: answer, allowParallel: backup)) }
+                    Button("Search") { respond(.search(query: answer, allowParallel: backup)) }
                         .buttonStyle(.borderedProminent)
                         .disabled((try? WebAccess.checkedQuery(answer)) != answer)
                 } else if asking {
-                    Button("回答を送る") { respond(.answer(answer)) }
+                    Button("Send Answer") { respond(.answer(answer)) }
                         .buttonStyle(.borderedProminent)
                         .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || answer.utf8.count > 8192)
                 } else {
                     // A Return meant for the composer must never approve a new request.
-                    Button("今回だけ許可") { respond(.allowOnce) }.buttonStyle(.borderedProminent)
+                    Button("Allow Once") { respond(.allowOnce) }.buttonStyle(.borderedProminent)
                 }
             }.controlSize(.large)
         }

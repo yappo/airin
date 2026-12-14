@@ -119,7 +119,7 @@ func connectorAnswersRequireEvidenceAndCannotExecuteItsContents() throws {
     #expect(text == "取得した範囲では不明です。")
     #expect(source.partial && source.received == evidence.time)
     #expect(source.connector == "テスト" && source.operation == "list_events")
-    #expect(source.display.contains("一部"))
+    #expect(source.display.contains("partial"))
     #expect(throws: EngineError.self) {
         try ConnectorPlan(tokenizer: tokenizer, operations: [tool], request: "予定は？", history: [], capacity: 2048)
     }
