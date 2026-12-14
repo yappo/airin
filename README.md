@@ -1,4 +1,28 @@
-# Local Coding Agent
+<p align="center">
+  <img src="Assets/Brand/airin-logo.png" alt="Airin — A fast, responsive AI agent optimized for MacBook Air." width="626">
+</p>
+
+<h3 align="center">MacBook Air に最適化した応答の速い AI エージェントです。</h3>
+
+## 名前とアイコンの由来
+
+<img src="Assets/Brand/airin-icon.png" alt="青い南部鉄器の風鈴に淡い黄色の短冊をつけた Airin のアイコン" align="right" width="124">
+
+MacBook Air の「Air」と、AI の計算に使う Apple の「Metal」から、風を受けて鳴る南部鉄器の風鈴を思い浮かべました。
+
+**Air + Rin**
+
+MacBook Air の「Air」から風を、AI の計算に使う Apple の「Metal」から金属を連想しました。そこから思い浮かんだのが風を受けて鳴る南部鉄器の風鈴です。Airin の「rin」はこの「鈴」の読みから取りました。
+
+**AI + Rin**
+
+Airin を r の前で区切ると「AI」と「rin」になります。コードの修正を頼むときも明日の予定を相談するときも、相手は普段使っている Mac で動く AI です。その身近さを表す「隣人」の「隣」も風鈴の「鈴」と同じく「りん」と読みます。
+
+**Air + In**
+
+Airin では質問の解釈から回答の生成までを手元の Mac で行います。「自分の Mac の中にある AI」を英語で表すと「AI in your Mac」です。MacBook Air の「Air」に続く「in」はこの「中に」を表しています。
+
+## 概要
 
 M4 MacBook Air 上で Qwen4-35B-A3B-oQ4e-mtp を動かす macOS アプリ。「実装」では依頼された言語でソースを書き、ビルドと動作確認を行う。コードの調査には「読み取り専用」、作業フォルダを変えずにテストを実行するには「検証のみ」を選べる。「相談」では、予定の整理、メモの集計、文章の作成などを続けて依頼できる。CLI と SwiftUI アプリは同じ Swift＋Metal 推論エンジンを使う。
 
