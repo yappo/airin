@@ -12,6 +12,7 @@ func main() throws {
       Project commands also accept --guidance workspace|codex|off and repeatable --skill NAME_OR_ID.
       Quote '$skill-name' in the request to prevent shell expansion.
       MODE: standard (default), confirm, workspace, read-only, verify
+      --session UUID selects a separate project conversation (implement or resume).
       read-only and verify are temporary and cannot resume saved work.
       Approval requires an interactive terminal. Move and delete always require approval.
     qwen-agent chat MODEL [--json] [WEB_OPTIONS] [--] PROMPT [FOLLOW_UP ...]
@@ -122,6 +123,7 @@ func main() throws {
                     }
                 })
                 var exchange = ChatExchange(request: prompt, answer: reply.text)
+                exchange.language = reply.language
                 exchange.webSources = reply.webSources
                 history.append(exchange)
                 if chat.json { print(String(decoding:try JSONEncoder().encode(reply),as:UTF8.self)) }
@@ -130,7 +132,7 @@ func main() throws {
             return
         }
         let summary = try agent.implement(args[3], workspace: URL(fileURLWithPath: args[2], isDirectory: true), effort: options.effort,
-                                          resume: args[0] == "resume", stop: stop, access: options.access(stop: stop), guidance: options.guidance) { event in
+                                          resume: args[0] == "resume", stop: stop, access: options.access(stop: stop), guidance: options.guidance, sessionID: options.sessionID) { event in
             if let data = try? JSONEncoder().encode(event) { FileHandle.standardError.write(data + [10]) }
         }
         print(AgentInteraction.display(summary))

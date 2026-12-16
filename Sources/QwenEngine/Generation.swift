@@ -11,11 +11,26 @@ extension CodingAgent {
         return initialSeed
     }
 
+    /// Short, constrained inferences have no tool cache, history or visible
+    /// text stream. They must not count as user-facing answer generation.
+    func decisionLogits(_ input: [Int], check: () throws -> Void) throws -> [Float] {
+        guard input.count + 1 < decoder.contextLength else { throw EngineError("Message exceeds the context limit.") }
+        decoder.reset()
+        var logits = [Float]()
+        for i in stride(from: 0, to: input.count, by: decoder.prefillWidth) {
+            try check()
+            let end = min(input.count, i + decoder.prefillWidth)
+            logits = try decoder.prefill(input[i..<end], logits: end == input.count)
+        }
+        return logits
+    }
+
     /// Input, sampling, verification and timing are shared by project and chat turns.
     /// Interrupting a project with a new instruction invalidates the unfinished turn.
     func generateTurn(_ pending: [Int], effort: String, stops: Set<Int>, verified: VerifiedGeneration?,
                       generator: inout SamplingGenerator, metrics: inout RunMetrics, stop: StopToken,
                       event: (AgentEvent) -> Void, prefixScope: ToolPrefix.Scope, toolInstructions: [Int],
+                      interruptForUpdates: Bool = true,
                       partial: ((String) -> Void)? = nil) throws -> ([Int], Bool)? {
         let graph = decoder.graph
         let cacheable = toolInstructions.count >= 16 && toolInstructions.count < pending.count
@@ -39,7 +54,7 @@ extension CodingAgent {
         for offset in stride(from: restored, to: pending.count, by: decoder.prefillWidth) {
             let end = min(offset + decoder.prefillWidth, pending.count)
             try stop.check()
-            if stop.hasInstructions { return nil }
+            if interruptForUpdates && stop.hasInstructions { return nil }
             let start = ProcessInfo.processInfo.systemUptime
             logits = try decoder.prefill(pending[offset..<end],logits:end == pending.count)
             try verified?.observe(pending[offset..<end])
@@ -65,7 +80,7 @@ extension CodingAgent {
         var streamed = 0
         while decoder.remainingTokens > 0 {
             try stop.check()
-            if stop.hasInstructions { return nil }
+            if interruptForUpdates && stop.hasInstructions { return nil }
             let start = ProcessInfo.processInfo.systemUptime
             let previousGPU = graph.commandGPUSeconds
             let previousMissing = graph.missingGPUIntervals

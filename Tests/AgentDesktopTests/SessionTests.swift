@@ -7,6 +7,9 @@ import QwenEngine
 private actor TestWorker: Worker {
     var jobs = [Job]()
     var waitForStop = false
+    var answerOnly = false
+
+    func answerWithoutWorkspace() { answerOnly = true }
 
     func pause() { waitForStop = true }
 
@@ -25,15 +28,23 @@ private actor TestWorker: Worker {
             if resume && !job.request.isEmpty {
                 updates.yield(.event(AgentEvent(operation: "instruction", message: job.request, success: true)))
             }
-            updates.yield(.event(AgentEvent(operation: "complete", message: "検証完了", success: true)))
+            if answerOnly {
+                updates.yield(.event(AgentEvent(operation: "replying", message: "", success: true)))
+                updates.yield(.event(AgentEvent(operation: "reply_fragment", message: "編集", success: true)))
+                var reply = AgentEvent(operation: "reply", message: "編集は実行されていません。", success: true)
+                reply.arguments = ["language": "ja"]
+                updates.yield(.event(reply))
+            } else {
+                updates.yield(.event(AgentEvent(operation: "complete", message: "検証完了", success: true)))
+            }
         }
     }
 }
 
 @MainActor
-private func sessionWithModel(worker: TestWorker) -> Session {
+private func sessionWithModel(worker: TestWorker, dialogue: URL? = nil) -> Session {
     let defaults = UserDefaults(suiteName: UUID().uuidString)!
-    let session = Session(defaults: defaults, worker: worker)
+    let session = Session(defaults: defaults, worker: worker, dialogueFolder: dialogue)
     var settings = session.settings
     settings.directory = FileManager.default.temporaryDirectory
     session.configure(settings)
@@ -114,13 +125,20 @@ private func waitForCompletion(_ session: Session) async throws {
     session.send()
     #expect(session.pending == ["追加指示"])
     session.newChat()
-    #expect(session.chat == nil)
+    let other = try #require(session.chat)
+    session.draft = "別の下書き"
+    #expect(!session.canSend && session.elsewhere && !session.running)
+    session.stop()
+    #expect(session.busy)
+    session.showActive()
+    #expect(session.chat == nil && session.running)
     session.draft = "編集中"
     session.stop()
     #expect(!session.canSend)
     try await waitForCompletion(session)
     #expect(session.draft == "最初の依頼\n\n追加指示\n\n編集中")
-    #expect(session.notice == "Stopped. Unprocessed requests were returned to the editor.")
+    #expect(session.notice == "停止しました。未処理の依頼を入力欄に戻しました。")
+    #expect(other.draft == "別の下書き")
     #expect(session.pending.isEmpty)
     #expect(!session.project.canResume)
     #expect(session.error == nil)
@@ -186,6 +204,75 @@ private func waitForCompletion(_ session: Session) async throws {
     #expect(session.project.activities.map(\.operation) == ["instruction", "complete"])
 }
 
+@Test @MainActor func savedProjectDialogueStaysOnThisMacAndCannotResumeOldWork() async throws {
+    let dir = try testDirectory(), local = try testDirectory()
+    defer {
+        try? FileManager.default.removeItem(at: dir)
+        try? FileManager.default.removeItem(at: local)
+    }
+    let id = UUID()
+    for sessionID in [nil, id] {
+        let state = SessionFiles(directory: dir, sessionID: sessionID).state
+        try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+        try Data("同じ最初の依頼".utf8).write(to: state.appendingPathComponent("request.txt"))
+    }
+    let launch = ["App", "--workspace", dir.path, "--session", id.uuidString]
+    let worker = TestWorker()
+    await worker.answerWithoutWorkspace()
+    let first = sessionWithModel(worker: worker, dialogue: local)
+    await first.launch(launch, environment: [:])
+    let question = "なぜ書き換えようとしたの？"
+    first.draft = question
+    first.send()
+    try await waitForCompletion(first)
+    #expect(first.project.activities.map(\.operation) == ["instruction", "reply"])
+    #expect(!first.canSend && first.pending.isEmpty)
+    let reopened = sessionWithModel(worker: worker, dialogue: local)
+    await reopened.launch(launch, environment: [:])
+    #expect(reopened.project.activities.map { $0.result?.message } == [question, "編集は実行されていません。"])
+    #expect(!reopened.canSend)
+    #expect(reopened.interaction == nil && reopened.selection.language == "ja")
+    let other = sessionWithModel(worker: worker, dialogue: local)
+    await other.launch(["App", "--workspace", dir.path], environment: [:])
+    #expect(other.project.activities.isEmpty)
+    #expect(other.canSend)
+    let state = SessionFiles(directory: dir, sessionID: id).state
+    #expect(try FileManager.default.contentsOfDirectory(atPath: state.path) == ["request.txt"])
+    #expect(try FileManager.default.contentsOfDirectory(atPath: local.path).count == 1)
+    #expect(await worker.jobs.count == 1)
+}
+
+@Test @MainActor func temporaryAndExternalMessagesAreNotSavedInProjectDialogue() throws {
+    let dir = try testDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let page = SessionPage(workspace: dir)
+    page.hasJournal = true
+    page.dialogue = ProjectDialogue(folder: dir, project: dir, sessionID: nil, firstRequest: "First")
+    var answer = AgentEvent(operation: "reply", message: "test", success: true)
+    page.toolMode = .readOnly
+    page.remember([answer])
+    page.toolMode = .standard
+    answer.arguments = ["web": "true"]
+    page.remember([answer, AgentEvent(operation: "start", message: "private", success: true)])
+    #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
+}
+
+@Test @MainActor func aRedirectedLocalConversationCannotSupplyHistoryOrReceiveReplies() throws {
+    let dir = try testDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let local = dir.appendingPathComponent("conversations", isDirectory: true)
+    let other = dir.appendingPathComponent("other", isDirectory: true)
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: false)
+    try FileManager.default.createSymbolicLink(at: local, withDestinationURL: other)
+    var dialogue = ProjectDialogue(folder: local, project: dir, sessionID: nil, firstRequest: "First")
+    var record = ProjectRecord()
+    #expect(throws: (any Error).self) { try dialogue.restore(in: &record) }
+    var event = AgentEvent(operation: "reply", message: "test", success: true)
+    event.timestamp = 1
+    #expect(throws: (any Error).self) { try dialogue.store([event]) }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: other.path).isEmpty)
+}
+
 private func addTestSkill(to root: URL, name: String = "quality", text: String = "abc") throws {
     let folder = root.appendingPathComponent(".agents/skills/" + name)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -212,6 +299,11 @@ private func addTestSkill(to root: URL, name: String = "quality", text: String =
     session.selectSkill(skill)
     session.selectSkill(skill)
     #expect(session.selectedSkills == [skill])
+    await session.newSession(in: first)
+    #expect(session.selectedSkills.isEmpty && session.guidanceMode == .workspace && session.draft.isEmpty)
+    await session.selectGuidance(.off)
+    await session.openWorkspace(first)
+    #expect(session.selectedSkills == [skill] && session.guidanceMode == .workspace && session.draft == "動作を確認")
     session.newChat()
     #expect(session.selectedSkills.isEmpty && session.overview == nil && session.guidanceMode == .off)
     session.draft = "相談"

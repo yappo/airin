@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import QwenEngine
 @testable import AgentCLI
@@ -53,5 +54,19 @@ import QwenEngine
         #expect(try ToolOptions(["--guidance", "off"], command: command).guidance.mode == .off)
         #expect(throws: EngineError.self) { try ToolOptions(["--skill", "a"], command: command) }
         #expect(throws: EngineError.self) { try ToolOptions(["--permissions", "confirm"], command: command) }
+    }
+}
+
+@Test func additionalProjectSessionsRequireAnExplicitUUID() throws {
+    let id = UUID()
+    for command in ["inspect", "verify", "instructions", "skills"] {
+        #expect(throws: EngineError.self) { try ToolOptions(["--session", id.uuidString], command: command) }
+    }
+    for command in ["implement", "resume"] {
+        let args = ["--session", id.uuidString.lowercased()]
+        #expect(try ToolOptions(args, command: command).sessionID == id)
+        #expect(try ToolOptions([], command: command).sessionID == nil)
+        #expect(throws: EngineError.self) { try ToolOptions(args + args, command: command) }
+        #expect(throws: EngineError.self) { try ToolOptions(["--session", "../primary"], command: command) }
     }
 }

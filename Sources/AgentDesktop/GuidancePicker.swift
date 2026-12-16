@@ -19,7 +19,7 @@ private extension SkillInfo {
 /// folders provide a skill with the same name.
 struct GuidanceBar: View {
     @Bindable var session: Session
-    @State private var showing = false
+    @Binding var showing: Bool
 
     var body: some View {
         HStack(spacing: 8) {
@@ -33,7 +33,7 @@ struct GuidanceBar: View {
                     Image(systemName: "chevron.down").font(.caption2)
                 }
             }
-            .fixedSize().buttonStyle(.borderless)
+            .fixedSize().buttonStyle(.bordered).controlSize(.small)
             .help("Review instructions and choose skills. You can also type $ or /skills.")
             .popover(isPresented: $showing, arrowEdge: .top) {
                 GuidancePanel(session: session) { showing = false }
@@ -100,6 +100,14 @@ struct GuidancePanel: View {
         dismiss()
     }
 
+    private var sourcesPicker: some View {
+        Picker("Sources", selection: Binding(get: { session.guidanceMode }, set: { mode in
+            Task { await session.selectGuidance(mode) }
+        })) {
+            ForEach(GuidanceMode.allCases, id: \.self) { Text($0.title).tag($0) }
+        }.labelsHidden()
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -109,12 +117,10 @@ struct GuidancePanel: View {
                 Button("Reload", systemImage: "arrow.clockwise") { Task { await session.refreshGuidance() } }
                     .buttonStyle(.borderless).labelStyle(.iconOnly).disabled(session.scanning)
             }
-            Picker("Sources", selection: Binding(get: { session.guidanceMode }, set: { mode in
-                Task { await session.selectGuidance(mode) }
-            })) {
-                ForEach(GuidanceMode.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented).labelsHidden().disabled(session.busy)
+            ViewThatFits(in: .horizontal) {
+                sourcesPicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
+                sourcesPicker.pickerStyle(.menu).frame(maxWidth: .infinity, alignment: .leading)
+            }.disabled(session.busy)
             Text(explanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let message = session.discoveryError {
                 Text(verbatim: message).foregroundStyle(.orange).textSelection(.enabled)
@@ -172,8 +178,9 @@ struct GuidancePanel: View {
                 }
             }
         }
-        .frame(width: 348)
-        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .frame(width: 380, alignment: .leading)
         .task {
             await session.refreshGuidance()
             searching = true

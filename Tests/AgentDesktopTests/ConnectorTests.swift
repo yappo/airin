@@ -165,6 +165,9 @@ func preview(_ content: some View, _ name: String, size: CGSize) async throws {
         while session.busy, ContinuousClock.now < end {
             if let prompt = session.interaction {
                 prompts.append(prompt.tool)
+                #expect(prompt.japanese && !prompt.purpose.isEmpty)
+                #expect(prompt.title.contains("ますか"))
+
                 let launch = prompt.tool == "MCP · Launch" && prompt.details.contains(fixture.path)
                 let read = prompt.tool == "MCP · Read" && prompt.details.contains("list_events")
                     && prompt.details.contains(tomorrow) && prompt.displayWorkspace == profile.label
@@ -178,6 +181,7 @@ func preview(_ content: some View, _ name: String, size: CGSize) async throws {
         let elapsed = ProcessInfo.processInfo.systemUptime - started
         if session.busy { session.stop() }
         try #require(!session.busy)
+        print("Connection", prompts, session.error ?? "OK")
         #expect(prompts == ["MCP · Launch", "MCP · Read"])
         let calls = try String(contentsOf: trace, encoding: .utf8)
         #expect(calls.components(separatedBy: "tools/call").count - 1 == (allow ? 1 : 0))
@@ -191,7 +195,7 @@ func preview(_ content: some View, _ name: String, size: CGSize) async throws {
             #expect(discussion.exchanges.isEmpty)
             #expect(session.monitor.latest.cachedInputTokens == 0)
             #expect(session.monitor.tools.entries.first?.outcome == .denied)
-            #expect(session.error?.contains("denied") == true)
+            #expect(session.error?.contains("送信せず") == true)
             continue
         }
         try #require(session.error == nil)

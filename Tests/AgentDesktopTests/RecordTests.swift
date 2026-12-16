@@ -3,6 +3,14 @@ import Testing
 import QwenEngine
 @testable import AgentDesktop
 
+@Test func anInterpreterCheckIsDescribedAsACommand() {
+    var start = AgentEvent(operation: "start", message: "build python3", success: true)
+    start.arguments = ["command": "python3"]
+    let check = Activity(start: start, japanese: true, temporary: true)
+    #expect(check.title == "コマンドの実行" && check.isCheck)
+    #expect(Activity(start: start, japanese: true).title == "ビルド")
+}
+
 @Test func buildFolderIsNeverADiff() {
     var record = ProjectRecord()
     var start = AgentEvent(operation: "start", message: "build python3", success: true)
@@ -111,4 +119,50 @@ func testDirectory() throws -> URL {
     #expect(message.blocks == [.heading("検証"), .table([["入力", "出力"], ["東京", "2"]]), .code(code, language: "swift")])
     let invalid = "| 1 | 2 |\n|---|---|\n| 不足 |"
     #expect(MessageBody(text: invalid).blocks == [.prose(invalid)])
+}
+
+@Test @MainActor func projectSessionsRestoreIndependentTitlesLogsAndDrafts() async throws {
+    let dir = try testDirectory()
+    let manager = FileManager.default
+    defer { try? manager.removeItem(at: dir) }
+    let defaults = UserDefaults(suiteName: UUID().uuidString)!
+    let initial = Session(defaults: defaults)
+    await initial.openWorkspace(dir)
+    let primary = initial.selection
+    initial.draft = "元の下書き"
+    await initial.newSession(in: dir)
+    let extra = try #require(initial.selection.sessionID)
+    initial.draft = "別の下書き"
+    #expect(!SessionFiles(directory: dir).exists)
+    await initial.openWorkspace(dir)
+    #expect(primary === initial.selection && initial.draft == "元の下書き")
+    await initial.openWorkspace(dir, sessionID: extra)
+    #expect(initial.draft == "別の下書き")
+    func save(_ id: UUID?, _ title: String) throws {
+        let files = SessionFiles(directory: dir, sessionID: id)
+        try manager.createDirectory(at: files.state, withIntermediateDirectories: true)
+        try Data(title.utf8).write(to: files.state.appendingPathComponent("request.txt"))
+        try Data(title.utf8).write(to: files.state.appendingPathComponent("diff.patch"))
+        var event = AgentEvent(operation: "edit_file", message: title, success: true)
+        event.artifact = "diff.patch"
+        try JSONEncoder().encode(event).write(to: files.state.appendingPathComponent("events.jsonl"))
+    }
+    try save(extra, "別の会話")
+    #expect(try !ProjectRecord.load(dir).canResume)
+    try save(nil, "元の会話")
+    let broken = UUID()
+    try manager.createDirectory(at: SessionFiles(directory: dir, sessionID: broken).state, withIntermediateDirectories: true)
+    let restored = Session(defaults: defaults)
+    await restored.openWorkspace(dir, sessionID: extra)
+    #expect(restored.projects[dir]?.count == 3)
+    #expect(restored.selection.title == "別の会話")
+    #expect(restored.project.sessionID == extra && restored.project.changes.first?.result?.message == "別の会話")
+    #expect(!(await restored.openWorkspace(dir, sessionID: broken)))
+    #expect(restored.project.sessionID == extra)
+    await restored.openWorkspace(dir)
+    #expect(restored.project.sessionID == nil && restored.selection.title == "元の会話")
+    #expect(restored.project.changes.first?.result?.message == "元の会話")
+    #expect(try SessionFiles(directory: dir, sessionID: extra).read("diff.patch", limit: 256).text == "別の会話")
+    restored.forget(dir)
+    #expect(try ProjectRecord.load(dir, sessionID: extra).request == "別の会話")
 }

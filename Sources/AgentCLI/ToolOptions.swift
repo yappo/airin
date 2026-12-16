@@ -31,6 +31,7 @@ struct ChatOptions {
 }
 
 struct ToolOptions {
+    private(set) var sessionID: UUID?
     let mode: ToolMode
     let effort: String
     let guidance: GuidanceOptions
@@ -58,6 +59,9 @@ struct ToolOptions {
                 throw EngineError("Provide a value for \(option).")
             }
             switch key {
+            case "--session" where (command == "implement" || command == "resume") && sessionID == nil:
+                guard let id = UUID(uuidString: value) else { throw EngineError("Use --session with a session UUID.") }
+                sessionID = id
             case "--permissions" where permission == nil && !listing:
                 guard let selected = ToolMode(rawValue: value) else {
                     throw EngineError("Use standard, confirm, workspace, read-only or verify for --permissions.")
@@ -99,16 +103,22 @@ struct ToolOptions {
         guard Self.interactive else { return ToolAccess(mode: mode) }
         return ToolAccess(mode: mode) { prompt in
             let asking = prompt.kind == .question
+            func text(_ en: String, _ ja: String) -> String { prompt.japanese ? ja : en }
             var instruction = asking
-                ? "Enter your answer or press Return to skip. Do not include secrets."
-                : "Type yes to allow this operation once. Any other response stops the task."
+                ? text("Enter your answer or press Return to skip. Do not include secrets.",
+                       "回答を入力してください。空のままReturnを押すとスキップします。機密情報は入力しないでください。")
+                : text("Type yes to allow this operation once. Any other response stops the task.",
+                       "今回だけ許可する場合は yes と入力してください。それ以外の入力で作業を停止します。")
             if let query = prompt.webQuery {
-                instruction = "Search query: \(query)\n" + instruction + "\nTo change the query, type edit followed by a space and the new query."
+                instruction = text("Search query: ", "検索語　") + query + "\n" + instruction +
+                    text("\nTo change the query, type edit followed by a space and the new query.",
+                         "\n検索語を変更して送信する場合は edit の後に空白と新しい検索語を入力してください。")
                 if prompt.allowBackupChoice {
-                    instruction += "\nType yes+parallel to allow Parallel as a fallback for rate limits or temporary failures.\nFallback objective: " + WebAccess.backupPurpose(query)
+                    instruction += text("\nType yes+parallel to allow Parallel as a fallback for rate limits or temporary failures.\nFallback objective: ",
+                        "\n利用制限や一時的な失敗時にParallelへの送信も許可する場合は yes+parallel と入力してください。\n追加で送信する目的文　") + WebAccess.backupPurpose(query)
                 }
             }
-            let heading = "\n\(prompt.title) [\(prompt.tool)]\n\(prompt.displayWorkspace)\n\n"
+            let heading = "\n\(prompt.purpose)\n\(prompt.title) [\(prompt.tool)]\n\(prompt.displayWorkspace)\n\n"
             guard tcgetpgrp(STDIN_FILENO) == getpgrp(), tcflush(STDIN_FILENO, TCIFLUSH) == 0 else {
                 prompt.respond(.deny)
                 return

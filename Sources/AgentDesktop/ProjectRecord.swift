@@ -9,6 +9,11 @@ struct Activity: Identifiable, Sendable {
     var start: AgentEvent?
     var result: AgentEvent?
     var interrupted = false
+    var executing = false
+    var japanese = false
+    var temporary = false
+
+    func text(_ en: String, _ ja: String) -> String { japanese ? ja : en }
 
     var operation: String {
         if let result, !["tool_error", "skipped", "denied"].contains(result.operation) { return result.operation }
@@ -44,11 +49,11 @@ struct Activity: Identifiable, Sendable {
         struct Step: Decodable {
             let step: String
             let status: String?
-            var text: String {
+            func text(japanese: Bool) -> String {
                 let state = switch status {
-                case "completed": "Done"
-                case "in_progress": "In progress"
-                case "pending": "Pending"
+                case "completed": japanese ? "完了" : "Done"
+                case "in_progress": japanese ? "進行中" : "In progress"
+                case "pending": japanese ? "未着手" : "Pending"
                 case let value: value ?? ""
                 }
                 return state.isEmpty ? step : "\(step) (\(state))"
@@ -57,7 +62,7 @@ struct Activity: Identifiable, Sendable {
         let bytes = Data(original.utf8)
         let decoder = JSONDecoder()
         let lines: [String]
-        if let steps = try? decoder.decode([Step].self, from: bytes) { lines = steps.map(\.text) }
+        if let steps = try? decoder.decode([Step].self, from: bytes) { lines = steps.map { $0.text(japanese: japanese) } }
         else if let list = try? decoder.decode([String].self, from: bytes) { lines = list }
         else { return original }
         guard !lines.isEmpty, lines.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
@@ -67,43 +72,11 @@ struct Activity: Identifiable, Sendable {
     }
 
     var title: String {
-        switch operation {
-        case "connector_list": "Check connector"
-        case "connector_read": "Read from connector"
-        case "web_search": "Web search"
-        case "web_fetch": "Fetch page"
-        case "web_read": "Read page"
-        case "guidance": "Instructions"
-        case "guidance_notice": "Review instructions and skills"
-        case "guidance_retry": "Check folder instructions"
-        case "load_skill": "Select skill"
-        case "read_skill_resource": "Skill resources"
-        case "copy_skill_asset": "Copy asset"
-        case "run_skill_script": "Skill script"
-        case "list_files": "List files"
-        case "read_file": "Read file"
-        case "create_fixture": "Create test data"
-        case "read_run_file": "Read from build copy"
-        case "search_files": "Search"
-        case "write_file": "Write file"
-        case "edit_file": "Edit file"
-        case "delete_file": "Delete"
-        case "move_file": "Move file"
-        case "show_changes": "Review changes"
-        case "git_status": "Git status"
-        case "git_diff": "Git diff"
-        case "read_log": "Read log"
-        case "ask_user": "Question"
-        case "update_plan": "Plan"
-        case "denied": "Permission denied"
-        case "build": "Build"
-        case "run_program": "Run"
-        case "run_command": "Command"
-        case "context": "Context limit reached"
-        case "verification": "Continue verification"
-        case "tool_error": "Action failed"
-        default: operation
+        // A temporary build call can run an interpreter or a test directly.
+        if temporary, operation == "build", start?.arguments?["command"] != nil {
+            return text("Run command", "コマンドの実行")
         }
+        return AgentEvent.toolTitle(operation, japanese: japanese)
     }
 
     var detail: String {
@@ -125,57 +98,76 @@ struct Activity: Identifiable, Sendable {
                 var input = args["stdin"] ?? ""
                 if args["line_ending"]?.hasPrefix("final_") == true && input.utf8.last != 10 { input.append("\n") }
                 let example = String(input.prefix(60).map { $0.isNewline ? "↵" : $0 })
-                command += input.isEmpty ? " · No input" : " · " + example + (input.count > 60 ? "…" : "")
+                command += input.isEmpty ? text(" · No input", " · 入力なし") : " · " + example + (input.count > 60 ? "…" : "")
             }
             if !command.isEmpty { return command }
             if operation == "build" { return "Swift" }
         }
         if operation == "list_files", let result, result.success {
-            return "\(result.message.split(separator: "\n").count) entries"
+            let count = result.message.split(separator: "\n").count
+            return text("\(count) entries", "\(count)件")
         }
         return ""
     }
 
     var authorization: String? {
         switch result?.permission {
-        case "approved-once": "Allowed once"
-        case "automatic": "Allowed automatically"
-        case "unavailable": "Approval unavailable"
-        case "denied": "Denied"
-        case "cancelled": "Approval canceled"
+        case "approved-once": text("Allowed once", "今回のみ許可")
+        case "automatic": text("Allowed automatically", "自動で許可")
+        case "unavailable": text("Approval unavailable", "許可できません")
+        case "denied": text("Denied", "拒否")
+        case "cancelled": text("Approval canceled", "許可をキャンセル")
         default: nil
         }
     }
 
+    var canGroupRead: Bool {
+        guard let result, result.success, !interrupted, result.comparison == nil,
+              result.permission == nil || result.permission == "automatic" else { return false }
+        return ["list_files", "read_file", "search_files", "read_log", "read_run_file", "read_skill_resource"].contains(operation)
+    }
+
     var outcome: String {
-        if interrupted { return "Interrupted" }
-        guard let result else { return "Running" }
-        if result.operation == "skipped" { return "Canceled" }
-        if result.operation == "denied" { return authorization ?? "Denied" }
+        if interrupted { return text("Interrupted", "中断") }
+        guard let result else { return executing ? text("Running", "実行中") : text("Proposed", "提案") }
+        if result.operation == "skipped" { return text("Canceled", "キャンセル") }
+        if result.operation == "denied" { return authorization ?? text("Denied", "拒否") }
         if isCheck, let exit = result.message.split(separator: "\n").first(where: { $0.hasPrefix("exit ") }) {
-            if result.comparison != nil { return String(exit) + " · Line endings affect output" }
+            if result.comparison != nil { return String(exit) + text(" · Line endings affect output", " · 改行で出力が変化") }
             if exit.hasSuffix(" (output mismatch)") {
-                return String(exit.dropLast(" (output mismatch)".count)) + " · Output mismatch"
+                return String(exit.dropLast(" (output mismatch)".count)) + text(" · Output mismatch", " · 出力が不一致")
             }
             if result.success, let args = start?.arguments,
                args["expected_stdout"] != nil || args["expected_stderr"] != nil {
-                return String(exit) + " · Output matched"
+                return String(exit) + text(" · Output matched", " · 出力が一致")
             }
             return String(exit)
         }
-        return result.success ? "Done" : "Incomplete"
+        return result.success ? text("Done", "完了") : text("Incomplete", "未完了")
     }
 }
 
 struct ProjectRecord: Sendable {
     var request = ""
+    var sessionID: UUID?
+    var history: ProjectHistory {
+        ProjectHistory(request: request, events: activities.flatMap { [$0.start, $0.result].compactMap { $0 } })
+    }
     var activities = [Activity]()
     var notice: String?
     var savedInstructions = ""
+    var language: String?
+    var temporaryPhase = false
     var canResume: Bool { !request.isEmpty }
     var completed: Bool { activities.last?.result?.operation == "complete" }
+    var canContinue: Bool {
+        guard canResume, !completed else { return false }
+        guard let last = activities.last?.result?.operation else { return true }
+        if activities.last?.result?.arguments?["dialogue"] == "true" { return false }
+        return !["reply", "stopped", "denied", "skipped"].contains(last)
+    }
     var changes: [Activity] { activities.filter { $0.patch != nil } }
-    var checks: [Activity] { activities.filter(\.isCheck) }
+    var checks: [Activity] { activities.filter { $0.isCheck && !$0.temporary } }
     struct FileChange: Identifiable {
         let id: String
         let latest: Activity
@@ -198,14 +190,24 @@ struct ProjectRecord: Sendable {
     }
 
     mutating func append(_ event: AgentEvent) {
+        if ["objective", "reply", "complete"].contains(event.operation), let value = event.arguments?["language"] {
+            language = value
+        }
+        if event.operation == "objective" { temporaryPhase = event.arguments?["persistent"] == "false" }
+        if event.operation == "progress" {
+            if let id = event.callID, let index = activities.lastIndex(where: {
+                $0.start?.callID == id && $0.result == nil && !$0.interrupted
+            }) { activities[index].executing = true }
+            return
+        }
         if event.operation == "start" {
-            activities.append(Activity(start: event))
+            activities.append(Activity(start: event, japanese: language == "ja", temporary: temporaryPhase))
         } else if let id = event.callID, let index = activities.lastIndex(where: {
             $0.result == nil && $0.start?.callID == id && !$0.interrupted
         }) {
             activities[index].result = event
         } else {
-            activities.append(Activity(result: event))
+            activities.append(Activity(result: event, japanese: language == "ja", temporary: temporaryPhase))
         }
     }
 
@@ -213,17 +215,20 @@ struct ProjectRecord: Sendable {
         for i in activities.indices where activities[i].result == nil { activities[i].interrupted = true }
     }
 
-    static func load(_ directory: URL) throws -> ProjectRecord {
-        let files = SessionFiles(directory: directory)
+    static func load(_ directory: URL, sessionID: UUID? = nil) throws -> ProjectRecord {
+        let files = SessionFiles(directory: directory, sessionID: sessionID)
         guard (try? directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
             throw EngineError("Project folder missing. Choose another folder.")
         }
-        guard files.exists else { return ProjectRecord() }
+        guard files.exists else { return ProjectRecord(sessionID: sessionID) }
+        if sessionID == nil, !files.contains("request.txt"), try ProjectSessions.primaryIsEmpty(in: directory) {
+            return ProjectRecord()
+        }
         guard let request = try? files.read("request.txt", limit: 1 << 20),
               !request.truncated, !request.text.isEmpty else {
             throw EngineError("Could not load the saved request. Check .qwen-agent or choose another folder.")
         }
-        var record = ProjectRecord(request: request.text)
+        var record = ProjectRecord(request: request.text, sessionID: sessionID, language: TurnContext(request.text).language)
         if files.contains("events.jsonl") {
             let journal = try files.read("events.jsonl", limit: 16 << 20, tail: true)
             var incomplete = journal.truncated
@@ -260,7 +265,17 @@ struct ProjectRecord: Sendable {
 /// regular files and keep previews bounded, including after reopening a project.
 struct SessionFiles: Sendable {
     let directory: URL
-    var state: URL { directory.appendingPathComponent(".qwen-agent", isDirectory: true) }
+    var sessionID: UUID? = nil
+    var state: URL { ProjectSessions.directory(directory, sessionID) }
+    var validDirectory: Bool {
+        var cursor = directory
+        for part in ProjectSessions.path(sessionID).split(separator: "/") {
+            cursor.appendPathComponent(String(part))
+            guard let resource = try? cursor.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]),
+                  resource.isSymbolicLink == false, resource.isDirectory == true else { return false }
+        }
+        return true
+    }
     var exists: Bool {
         FileManager.default.fileExists(atPath: state.path) ||
             (try? FileManager.default.destinationOfSymbolicLink(atPath: state.path)) != nil
@@ -285,8 +300,7 @@ struct SessionFiles: Sendable {
 
     func url(_ name: String, folder: Bool = false) throws -> URL {
         let error = EngineError("Record missing or invalid file type.")
-        guard WorkspacePaths.valid(name),
-              (try? state.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { throw error }
+        guard WorkspacePaths.valid(name), validDirectory else { throw error }
         let file = state.appendingPathComponent(name)
         let info = try file.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey])
         guard info.isSymbolicLink == false, (folder ? info.isDirectory : info.isRegularFile) == true else { throw error }
@@ -297,7 +311,7 @@ struct SessionFiles: Sendable {
         _ = try url(name)
         guard let root = realpath(directory.path, nil) else { throw EngineError("Project folder missing.") }
         defer { free(root) }
-        let path = String(cString: root) + "/.qwen-agent/" + name
+        let path = String(cString: root) + "/" + ProjectSessions.path(sessionID) + "/" + name
         let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY)
         guard descriptor >= 0 else { throw EngineError("Could not open the run log.") }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)

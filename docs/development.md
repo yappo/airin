@@ -29,10 +29,13 @@ project="$(mktemp -d)"
 "$agent" implement "$model" "$project" "Write and test a Python CLI that counts lines." --permissions confirm --web off
 ```
 
-To resume interrupted work, run `"$agent" resume "$model" "$project" "" --web off`. Replace the empty string with additional instructions if needed. The CLI and app share the project’s `.qwen-agent/` history. Close any running job before resuming from another process.
+To resume interrupted work, run `"$agent" resume "$model" "$project" "" --web off`. Replace the empty string with additional instructions if needed. The CLI and app share the project’s `.qwen-agent/` history. The original session keeps its existing location. In the app, Control-click an additional session and choose **Copy Session ID** to get its identifier. All sessions in the same folder share a write lock. Close any running job before resuming from another process.
+
+Airin interprets each new message, including questions passed to `implement` or `resume`. Text-only answers, temporary reviews and verification jobs do not append to the project journal. The CLI does not read the desktop app’s local supplement for follow-up conversations.
 
 | Option | Values |
 | --- | --- |
+| `--session UUID` | Select an additional session with `implement` and use the same ID with `resume`. Omit this option to select the original session. |
 | `--permissions` | `standard` (default), `confirm` (Always Ask), `workspace` (Auto Edit), `read-only` or `verify`. The last two are temporary and can’t resume a project. See [permissions](settings.md). |
 | `--web` | `ask` in an interactive terminal, `off` otherwise. Use `--web-query` or `--web-url` alone to authorize one lookup. |
 | `--guidance` | `workspace` (default), `codex` or `off`. Use `--skill NAME` once per selected skill. |
@@ -78,6 +81,14 @@ zsh Scripts/package-app.sh
 ```
 
 The standard test run skips cases that require additional fixtures, a live service or model inference. To test reading an existing snapshot, run `AIRIN_TEST_MODEL="$model" swift test --filter existingHuggingFaceSnapshot`. `AIRIN_TEST_DOWNLOAD=1 swift test --filter modelDownloadFromHuggingFace` checks the real download path using about 5 MB. See [benchmarks](benchmarks.md) for longer runs.
+
+Use the local model and temporary projects to test how Airin handles new requests, interruptions, time, language, the desktop editor and session switching.
+
+```sh
+AIRIN_INTENT_MODEL="$model" AIRIN_TURN_MODEL="$model" AIRIN_DESKTOP_MODEL="$model" \
+  AGENT_LAYOUT_PREVIEWS="$PWD/.build/airin-previews" \
+  swift test --no-parallel --filter 'ProjectIntentTests|ProjectWindowTests|AgentDesktopTests.LayoutTests'
+```
 
 The [packaging script](../Scripts/package-app.sh) uses [Package.resolved](../Package.resolved), compiles the Metal shaders and creates `.build/Airin.app` and `.build/Airin.zip`. It checks the local signature again after unzipping. A public binary release still needs distribution signing and notarization. Keep local models, run logs and signing credentials out of the repository.
 

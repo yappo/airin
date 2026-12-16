@@ -131,3 +131,60 @@ import Testing
     #expect(try !ws.recoveryRequest().contains("Program checks whose latest run"))
 }
 
+
+@Test func additionalConversationsShareFilesAndLockButKeepSeparateJournals() throws {
+    let manager = FileManager.default
+    let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try manager.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? manager.removeItem(at: root) }
+    let second = UUID()
+    #expect(try ProjectSessions.additional(in: root).isEmpty)
+    #expect(!manager.fileExists(atPath: ProjectSessions.directory(root, nil).path))
+    func makeSession(_ id: UUID?, _ name: String) throws {
+        let workspace = try CodingWorkspace(root: root, stop: StopToken(), sessionID: id)
+        _ = try workspace.sessionRequest(name)
+        let write = ToolCall(name: "write_file", arguments: ["path": name, "content": name])
+        let result = try AgentTools.execute(write, in: workspace)
+        try workspace.record(result)
+        let patch = try String(contentsOf: workspace.state.appendingPathComponent(try #require(result.artifact)), encoding: .utf8)
+        #expect(patch.contains("+++ b/" + name))
+        #expect(throws: EngineError.self) { try CodingWorkspace(root: root, stop: StopToken(), sessionID: UUID()) }
+        #expect(try ProjectSessions.additional(in: root) == [second])
+    }
+    try makeSession(second, "second.txt")
+    #expect(try ProjectSessions.primaryIsEmpty(in: root))
+    try makeSession(nil, "primary.txt")
+    #expect(try !ProjectSessions.primaryIsEmpty(in: root))
+    #expect(throws: EngineError.self) { try CodingWorkspace(root: root, stop: StopToken(), sessionID: second) }
+    for id in [nil, second] {
+        let session = try CodingWorkspace(root: root, stop: StopToken(), resume: true, sessionID: id)
+        let name = id == nil ? "primary.txt" : "second.txt"
+        let other = id == nil ? "second.txt" : "primary.txt"
+        let recovered = try session.sessionRequest("continue " + name)
+        #expect(recovered.contains(name))
+        #expect(session.changed == [name])
+        #expect(try session.read(other) == other)
+        let history = try ProjectHistory.saved(root, sessionID: id)
+        #expect(history.task == name)
+        #expect(!history.background(in: TurnContext("要約して")).contains(other))
+    }
+}
+
+@Test func sessionDiscoveryAndResumeDoNotFollowLinks() throws {
+    let manager = FileManager.default
+    let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try manager.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? manager.removeItem(at: root) }
+    let sessions = root.appendingPathComponent(".qwen-agent/sessions")
+    try manager.createDirectory(at: sessions, withIntermediateDirectories: true)
+    let id = UUID()
+    try manager.createSymbolicLink(at: ProjectSessions.directory(root, id), withDestinationURL: root)
+    try Data("private".utf8).write(to: root.appendingPathComponent("request.txt"))
+    #expect(try ProjectSessions.additional(in: root).isEmpty)
+    #expect(throws: EngineError.self) { try CodingWorkspace(root: root, stop: StopToken(), resume: true, sessionID: id) }
+    #expect(throws: EngineError.self) { try ProjectHistory.saved(root, sessionID: id) }
+    try manager.removeItem(at: sessions)
+    try manager.createSymbolicLink(at: sessions, withDestinationURL: root)
+    #expect(try ProjectSessions.additional(in: root).isEmpty)
+    #expect(throws: EngineError.self) { try CodingWorkspace(root: root, stop: StopToken(), sessionID: UUID()) }
+}

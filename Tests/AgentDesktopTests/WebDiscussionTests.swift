@@ -126,7 +126,7 @@ private let model = ProcessInfo.processInfo.environment["AGENT_WEB_TEST_MODEL"]
         #expect(session.project.activities.isEmpty)
         if step == 0 {
             #expect(prompts == ["web_search"])
-            #expect(chat.exchanges.isEmpty && session.error?.contains("denied") == true)
+            #expect(chat.exchanges.isEmpty && session.error?.contains("送信せず") == true)
             #expect(session.monitor.tools.entries.first?.outcome == .denied)
             #expect(session.monitor.tools.web.confirmations == 1 && session.monitor.tools.web.requests == 0)
         } else {

@@ -62,10 +62,10 @@ extension AgentTools {
             let receipt = "\(id) / \(path) → \(name)\n\(type) (\(data.count) bytes)\nSHA-256 \(hash)"
             guard try !workspace.sources.exists(name) else { throw EngineError("Destination already exists") }
             try workspace.authorize(workspace.protectedPath(name) ? .protectedChange : .create,
-                                    tool: call.name, title: "Copy this asset to a new file?", details: receipt)
+                                    tool: call.name, title: workspace.access.text("Copy this asset to a new file?", "この素材を新しいファイルにコピーしますか？"), details: receipt)
             guard try workspace.skillAsset(path, from: selected) == data else { throw EngineError("Asset changed during approval") }
             let patch = try workspace.recordPatch(receipt + "\n")
-            try workspace.stop.checkBeforeAction()
+            try workspace.willExecute()
             try workspace.sources.write(name, data: data, mode: 0o644)
             workspace.markChange(name, old: nil)
             return AgentEvent(operation: call.name, message: "Wrote \(name)\n" + receipt, success: true,

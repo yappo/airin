@@ -4,6 +4,7 @@ import SwiftUI
 struct ReviewSelection: Identifiable {
     let directory: URL
     let activity: Activity
+    var sessionID: UUID? = nil
     var id: UUID { activity.id }
 
     enum Page: String, Hashable {
@@ -77,14 +78,14 @@ struct ReviewPanel: View {
                 if let product = project.checks.last(where: { $0.product != nil })?.product {
                     Button(product == "program" ? "Show Executable" : "Show Build Folder", systemImage: "shippingbox") {
                         do {
-                            let url = try SessionFiles(directory: directory).url(product, folder: product != "program")
+                            let url = try SessionFiles(directory: directory, sessionID: project.sessionID).url(product, folder: product != "program")
                             NSWorkspace.shared.activateFileViewerSelecting([url])
                         } catch { self.error = error.localizedDescription }
                     }
                 }
                 Button("Open Run Log", systemImage: "folder") {
-                    let state = SessionFiles(directory: directory).state
-                    if (try? state.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != false ||
+                    let state = SessionFiles(directory: directory, sessionID: project.sessionID).state
+                    if !SessionFiles(directory: directory, sessionID: project.sessionID).validDirectory ||
                         !NSWorkspace.shared.open(state) { error = "Could not open the run log." }
                 }.disabled(!project.canResume)
                 if let error { Text(error).foregroundStyle(.red) }
@@ -94,7 +95,7 @@ struct ReviewPanel: View {
 
     private func entry(_ item: Activity, title: String, icon: String?) -> some View {
         Button {
-            selection = ReviewSelection(directory: directory, activity: item)
+            selection = ReviewSelection(directory: directory, activity: item, sessionID: project.sessionID)
         } label: {
             HStack(spacing: 9) {
                 if let icon { Image(systemName: icon).foregroundStyle(Color.accentColor) }
@@ -142,7 +143,7 @@ struct ReviewView: View {
                 if let backup = selection.activity.result?.backup, page == .patch, selection.activity.operation == "delete_file" {
                     Button("Show Backup") {
                         do {
-                            let file = try SessionFiles(directory: selection.directory).url(backup)
+                            let file = try SessionFiles(directory: selection.directory, sessionID: selection.sessionID).url(backup)
                             NSWorkspace.shared.activateFileViewerSelecting([file])
                             sourceError = nil
                         } catch { sourceError = error.localizedDescription }
@@ -150,7 +151,7 @@ struct ReviewView: View {
                 } else if let path = selection.activity.path, page == .patch {
                     Button("Show Source") {
                         do {
-                            let file = try SessionFiles(directory: selection.directory).source(path)
+                            let file = try SessionFiles(directory: selection.directory, sessionID: selection.sessionID).source(path)
                             NSWorkspace.shared.activateFileViewerSelecting([file])
                             sourceError = nil
                         } catch { sourceError = error.localizedDescription }
@@ -159,7 +160,7 @@ struct ReviewView: View {
                 if let name = selection.name(for: page), error == nil {
                     Button(page == .patch ? "Show Diff" : "Show in Finder") {
                         do {
-                            let url = try SessionFiles(directory: selection.directory).url(name)
+                            let url = try SessionFiles(directory: selection.directory, sessionID: selection.sessionID).url(name)
                             NSWorkspace.shared.activateFileViewerSelecting([url])
                         } catch { self.error = error.localizedDescription }
                     }.help("Reveal the run log in Finder")
@@ -200,7 +201,7 @@ struct ReviewView: View {
         error = nil
         truncated = false
         if let name = selection.name(for: page) {
-            let files = SessionFiles(directory: selection.directory)
+            let files = SessionFiles(directory: selection.directory, sessionID: selection.sessionID)
             do {
                 let data = try await Task.detached { try files.read(name, limit: 65536) }.value
                 guard !Task.isCancelled else { return }

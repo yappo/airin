@@ -29,8 +29,8 @@ struct ConnectorMenu: View {
             Label(current?.label ?? "No Connector", systemImage: current == nil ? "lock" : "link")
                 .lineLimit(1).truncationMode(.middle)
         }
-        .menuStyle(.borderlessButton).controlSize(.regular).disabled(session.busy)
-        .frame(maxWidth: 230, alignment: .leading)
+        .composerMenu().disabled(session.busy)
+        .frame(maxWidth: 190, alignment: .leading)
         .help(current.map { "\($0.label) \($0.endpoint.display)" } ?? "Choose a connection or add an MCP connector")
         .accessibilityLabel("Chat connector: " + (current?.label ?? "No Connector"))
     }

@@ -23,6 +23,9 @@ enum ToolPreview {
 /// Relate tests the agent chose to run. No additional execution or
 /// assumption that two formats are equivalent is made on the user's behalf.
 struct RunComparisons {
+    let japanese: Bool
+    init(japanese: Bool = false) { self.japanese = japanese }
+
     private struct Stream {
         let digest: Data
         let preview: String
@@ -64,7 +67,8 @@ struct RunComparisons {
     // A model can claim it tested an input it never supplied. Report the
     // actual calls independently. Keep only bounded previews, not another
     // copy of the full logs, and do not replay any commands for this report.
-    private var runs = 0
+    private(set) var runs = 0
+    private var nonzero = [Int32: Int]()
     private var withExpectations = 0
     private var matched = 0
     private var inputEndings = [String: Int]()
@@ -72,11 +76,32 @@ struct RunComparisons {
 
     var runSummary: String? {
         guard runs > 0 else { return nil }
+        if japanese {
+            var text = "作業用コピーでプログラムを\(runs)回実行しました。"
+            if withExpectations > 0 {
+                text += "出力の期待値を指定した\(withExpectations)回のうち、出力と終了コードの両方が一致したのは\(matched)回です。"
+            } else {
+                text += "出力の期待値は指定されていません。"
+            }
+            if !nonzero.isEmpty {
+                let counts = nonzero.keys.sorted().map { "終了コード\($0)が\(nonzero[$0, default: 0])回" }
+                text += counts.joined(separator: "、") + "ありました。"
+            }
+            text += "テスト項目の件数は集計していません。"
+            if inputEndings["No input"] == runs { return text + "\n標準入力は全回とも空でした。" }
+            let counts = [("LF", "LF"), ("CRLF", "CRLF"), ("CR", "CR"), ("No trailing newline", "末尾の改行なし"), ("No input", "入力なし")]
+                .compactMap { key, label in inputEndings[key].map { "\(label) \($0)回" } }
+            return text + "\n標準入力の内訳　" + counts.joined(separator: "、")
+        }
         var summary = "Program runs on this copy: \(runs)."
         if withExpectations > 0 {
             summary += " Output and exit code matched in \(matched) of \(withExpectations) runs with expected output."
         } else {
             summary += " No expected output specified."
+        }
+        if !nonzero.isEmpty {
+            let counts = nonzero.keys.sorted().map { "exit \($0) × \(nonzero[$0, default: 0])" }
+            summary += " Nonzero exits: " + counts.joined(separator: ", ") + "."
         }
         if inputEndings["No input"] == runs { return summary + "\nStandard input was empty for all runs." }
         let counts = ["LF", "CRLF", "CR", "No trailing newline", "No input"].map { "\($0): \(inputEndings[$0, default: 0])" }
@@ -86,6 +111,7 @@ struct RunComparisons {
     private mutating func record(_ result: ProcessResult, command: String?, arguments: [String], input: String,
                                  sample: Sample, expectedExit: Int32, checksOutput: Bool) throws {
         runs += 1
+        if result.status > 0 { nonzero[result.status, default: 0] += 1 }
         inputEndings[input.isEmpty ? "No input" : sample.ending, default: 0] += 1
         if checksOutput {
             withExpectations += 1
@@ -100,12 +126,17 @@ struct RunComparisons {
         }
         let argv = try encoder.encode([command ?? "program"] + arguments)
         let invocation = String(decoding: ToolPreview.prefix(argv, limit: 240), as: UTF8.self) + (argv.count > 240 ? "…" : "")
-        var lines = ["\(runs). " + invocation, "Standard input: " + (try preview(input)), "Standard output: " + sample.stdout.preview]
-        if sample.stderr.preview != "\"\"" { lines.append("Standard error: " + sample.stderr.preview) }
-        var status = result.status < 0 ? "Run interrupted" : "Exit code \(result.status) (expected \(expectedExit))"
+        var lines = ["\(runs). " + invocation, (japanese ? "標準入力　" : "Standard input: ") + (try preview(input)),
+                     (japanese ? "標準出力　" : "Standard output: ") + sample.stdout.preview]
+        if sample.stderr.preview != "\"\"" { lines.append((japanese ? "標準エラー出力　" : "Standard error: ") + sample.stderr.preview) }
+        var status = result.status < 0
+            ? (japanese ? "実行中断" : "Run interrupted")
+            : (japanese ? "終了コード \(result.status)（期待値 \(expectedExit)）" : "Exit code \(result.status) (expected \(expectedExit))")
         if checksOutput && result.status >= 0 {
-            status += result.outputMismatches.isEmpty ? " · Output matched" : " · Output mismatch"
-        } else if !checksOutput { status += " · No expected output" }
+            status += result.outputMismatches.isEmpty
+                ? (japanese ? " · 出力が一致" : " · Output matched")
+                : (japanese ? " · 出力が不一致" : " · Output mismatch")
+        } else if !checksOutput { status += japanese ? " · 出力の期待値なし" : " · No expected output" }
         lines.append(status)
         if runDetails.count == 12 { runDetails.removeFirst() }
         runDetails.append(AgentInteraction.display(lines.joined(separator: "\n")))
@@ -122,10 +153,14 @@ struct RunComparisons {
     var notice: String? {
         var lines = [String]()
         if !unmatched.isEmpty {
-            lines.append("Unresolved output mismatches: \(unmatched.count). No later run matched with the same input.")
+            lines.append(japanese
+                ? "期待値と異なる出力が\(unmatched.count)件あり、同じ条件で一致を再確認できていません。標準出力と標準エラー出力は別々に数えています。"
+                : "Unresolved output mismatches: \(unmatched.count). No later run matched with the same input. Standard output and standard error are counted separately.")
         }
         if !variations.isEmpty {
-            lines.append("Output varied when only line endings changed. Outputs without verified expectations: \(variations.count).")
+            lines.append(japanese
+                ? "入力の改行だけを変えると結果が変わりました。期待値を確認できていない出力が\(variations.count)件あります。"
+                : "Output varied when only line endings changed. Outputs without verified expectations: \(variations.count).")
             lines += variations.values.sorted().prefix(3)
         }
         return lines.isEmpty ? nil : AgentInteraction.display(lines.joined(separator: "\n"))
@@ -172,9 +207,12 @@ struct RunComparisons {
                                                (stderr, sample.stderr, previous.stderr, checkedStderr)]
                 where !checked && current.digest != old.digest {
             differences.append("\(output.stream): " + current.difference(from: old))
-            let label = output == stdout ? "Standard output" : "Standard error"
-            let change = old.preview == current.preview ? "Looks identical but the bytes differ" : current.difference(from: old)
-            let format = previous.ending == sample.ending ? "Input with different internal line endings" : "\(previous.ending) → \(sample.ending)"
+            let label = output == stdout ? (japanese ? "標準出力" : "Standard output") : (japanese ? "標準エラー出力" : "Standard error")
+            let change = old.preview == current.preview ? (japanese ? "抜粋は同じですが、全体のバイト列が異なります" : "Looks identical but the bytes differ") : current.difference(from: old)
+            func ending(_ value: String) -> String { japanese && value == "No trailing newline" ? "末尾の改行なし" : value }
+            let format = previous.ending == sample.ending
+                ? (japanese ? "入力内の改行が異なります" : "Input with different internal line endings")
+                : "\(ending(previous.ending)) → \(ending(sample.ending))"
             variations[output] = "\(label) (\(format)) \(change)"
             outputs.append(output)
         }

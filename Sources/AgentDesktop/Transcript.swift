@@ -6,15 +6,19 @@ struct Transcript: View {
     let session: Session
     @Binding var review: ReviewSelection?
     @State private var follow = true
+    @State private var position = ScrollPosition()
+    @State private var restoring = true
 
     private struct Viewport: Equatable {
         let height: CGFloat
+        let top: CGFloat
         let bottom: CGFloat
         let entries: Int
         var atEnd: Bool { bottom >= height - 35 }
     }
 
     var body: some View {
+        let owner = session.selection
         ScrollViewReader { proxy in
             let count = session.chat?.exchanges.count ?? session.project.activities.count
             ScrollView {
@@ -24,12 +28,12 @@ struct Transcript: View {
                             let exchange = chat.exchanges[i]
                             Question(text: exchange.request)
                             Response(text: exchange.answer, chat: true, source: exchange.source, webSources: exchange.webSources,
-                                     speed: i == chat.exchanges.count - 1 ? chat.lastSpeed : nil)
+                                     speed: i == chat.exchanges.count - 1 ? chat.lastSpeed : nil, language: exchange.language)
                         }
                         if !chat.question.isEmpty {
                             Question(text: chat.question)
                             if !chat.partial.isEmpty {
-                                Response(text: chat.partial, chat: true, streaming: session.running, interrupted: !session.running)
+                                Response(text: chat.partial, chat: true, streaming: session.running, interrupted: !session.running, language: owner.language)
                             }
                         }
                     } else if let directory = session.workspace {
@@ -42,7 +46,20 @@ struct Transcript: View {
                         if let notice = session.project.notice {
                             Text(notice).foregroundStyle(.secondary)
                         }
-                        ProjectTimeline(project: session.project, directory: directory, mode: session.toolMode, selection: $review)
+                        ProjectTimeline(project: session.project, directory: directory, mode: session.toolMode,
+                                        owner: session.selection, selection: $review)
+                        if !owner.partialReply.isEmpty {
+                            Response(text: owner.partialReply, chat: true, streaming: session.running, interrupted: !session.running, language: owner.language)
+                        }
+                        ForEach(Array(session.pending.enumerated()), id: \.offset) { _, prompt in
+                            Question(text: prompt)
+                        }
+                    }
+                    if let request = session.interaction, !request.purpose.isEmpty,
+                       request.purpose != session.selection.currentExplanation {
+                        Text(verbatim: request.purpose)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
                     }
                     Color.clear.frame(height: 1).id("latest")
                 }
@@ -50,27 +67,47 @@ struct Transcript: View {
                 .padding(.top, 24).padding(.horizontal, 24)
                 .frame(maxWidth: .infinity)
             }
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .scrollPosition($position)
             .onScrollGeometryChange(for: Viewport.self) { geometry in
-                Viewport(height: geometry.contentSize.height, bottom: geometry.visibleRect.maxY, entries: count)
+                Viewport(height: geometry.contentSize.height, top: geometry.visibleRect.minY, bottom: geometry.visibleRect.maxY, entries: count)
             } action: { old, new in
                 // Follow a new reply even if it fills the viewport in one update.
                 // Leave the reader in place when they scroll or unfold past work.
+                guard new.height > 0, new.bottom > new.top else { return }
+                if restoring {
+                    // Use the first measured viewport. A later asynchronous jump
+                    // could undo a scroll the user has already made.
+                    restoring = false
+                    if let y = owner.scrollOffset {
+                        follow = false
+                        position.scrollTo(y: y)
+                    } else if !new.atEnd {
+                        proxy.scrollTo("latest", anchor: .bottom)
+                    }
+                    return
+                }
                 if new.atEnd { follow = true }
                 else if follow && (old.entries != new.entries || (session.running && old.height != new.height)) {
                     proxy.scrollTo("latest", anchor: .bottom)
                 } else { follow = false }
+                owner.scrollOffset = follow ? nil : new.top
+            }
+            .onChange(of: session.interaction?.id) {
+                if follow { proxy.scrollTo("latest", anchor: .bottom) }
             }
             .onChange(of: session.started) {
                 if session.running { follow = true; proxy.scrollTo("latest", anchor: .bottom) }
             }
-            .overlay(alignment: .bottom) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if !follow {
-                    Button("Jump to Latest", systemImage: "arrow.down") {
+                    Button(owner.text("Jump to Latest", "最新の発言に移動"), systemImage: "arrow.down") {
                         follow = true
-                        proxy.scrollTo("latest", anchor: .bottom)
+                        owner.scrollOffset = nil
+                        position.scrollTo(edge: .bottom)
                     }
-                        .buttonStyle(.bordered).padding(.bottom, 8)
+                    .buttonStyle(.bordered)
+                    .padding(.vertical, 5).frame(maxWidth: .infinity)
+                    .background(.bar)
                 }
             }
         }
@@ -81,6 +118,7 @@ private struct ProjectTimeline: View {
     let project: ProjectRecord
     let directory: URL
     let mode: ToolMode
+    let owner: SessionPage
     @Binding var selection: ReviewSelection?
 
     private struct Section: Identifiable {
@@ -95,11 +133,12 @@ private struct ProjectTimeline: View {
     private var sections: [Section] {
         var items = [Section]()
         for item in project.activities {
-            if items.isEmpty || items.last?.message != nil { items.append(Section(id: item.id)) }
+            let isMessage = ["instruction", "complete", "comment", "objective", "reply", "stopped"].contains(item.result?.operation ?? "")
+            let split = !isMessage && items.last?.tools.last.map { $0.canGroupRead != item.canGroupRead } == true
+            if items.isEmpty || items.last?.message != nil || split { items.append(Section(id: item.id)) }
             let index = items.count - 1
-            if let result = item.result, result.operation == "instruction" || result.operation == "complete" {
-                items[index].message = result
-            } else { items[index].tools.append(item) }
+            if isMessage { items[index].message = item.result }
+            else { items[index].tools.append(item) }
         }
         return items
     }
@@ -107,8 +146,8 @@ private struct ProjectTimeline: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             ForEach(sections) { section in
-                if section.tools.count > 4 && (project.completed || section.message?.operation == "complete") {
-                    DisclosureGroup("Tool Calls  \(section.tools.count)") {
+                if section.tools.count > 4 && section.tools.allSatisfy(\.canGroupRead) {
+                    DisclosureGroup(section.tools.first?.japanese == true ? "読み取り  \(section.tools.count)件" : "Read Operations  \(section.tools.count)", isExpanded: owner.expansion(section.id, group: true)) {
                         rows(section.tools)
                     }.padding(.vertical, 5)
                 } else {
@@ -117,9 +156,13 @@ private struct ProjectTimeline: View {
                 if let message = section.message {
                     if message.operation == "instruction" {
                         Question(text: message.message).padding(.vertical, 12)
+                    } else if ["comment", "objective", "stopped"].contains(message.operation) {
+                        Text(verbatim: message.message).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 7)
                     } else {
                         Response(text: message.message.isEmpty ? "Review complete." : message.message,
-                                 chat: false, mode: mode, evidence: message)
+                                 chat: message.operation == "reply", mode: message.arguments?["mode"].flatMap(ToolMode.init(rawValue:)) ?? mode,
+                                 evidence: message, language: message.arguments?["language"] ?? project.language)
                             .padding(.vertical, 14)
                     }
                 }
@@ -129,7 +172,7 @@ private struct ProjectTimeline: View {
 
     private func rows(_ items: [Activity]) -> some View {
         ForEach(items) { item in
-            ToolRow(activity: item, directory: mode.isTemporary ? nil : directory, selection: $selection)
+            ToolRow(activity: item, directory: mode.isTemporary || item.temporary ? nil : directory, owner: owner, selection: $selection, expanded: owner.expansion(item.id))
         }
     }
 }
@@ -138,8 +181,9 @@ private struct ToolRow: View {
     let activity: Activity
     // Temporary jobs never look up logs or artifacts in a saved session.
     let directory: URL?
+    let owner: SessionPage
     @Binding var selection: ReviewSelection?
-    @State private var expanded = false
+    @Binding var expanded: Bool
     @State private var showFullResult = false
 
     var body: some View {
@@ -157,7 +201,7 @@ private struct ToolRow: View {
                             .font(.system(.callout, design: .monospaced)).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 0)
-                        if activity.isCheck || activity.result?.operation == "denied" {
+                        if activity.isCheck || activity.result == nil || activity.result?.operation == "denied" {
                             Text(verbatim: activity.outcome).font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
                     }
@@ -165,11 +209,11 @@ private struct ToolRow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(expanded ? "Hide Details" : "Show action and result")
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .help(expanded ? activity.text("Hide Details", "詳細を閉じる") : activity.text("Show action and result", "操作と結果を表示"))
+                .accessibilityValue(expanded ? activity.text("Expanded", "展開済み") : activity.text("Collapsed", "折りたたみ済み"))
                 if let directory, activity.patch != nil || activity.result?.logs?.isEmpty == false || activity.product != nil {
-                    Button(activity.patch != nil ? "Diff" : "Output") {
-                        selection = ReviewSelection(directory: directory, activity: activity)
+                    Button(activity.patch != nil ? activity.text("Diff", "差分") : activity.text("Output", "出力")) {
+                        selection = ReviewSelection(directory: directory, activity: activity, sessionID: owner.sessionID)
                     }.buttonStyle(.link).font(.callout).fixedSize()
                 }
             }
@@ -185,11 +229,11 @@ private struct ToolRow: View {
                         Text(verbatim: intent.message).foregroundStyle(.secondary)
                     }
                     if let result = activity.result {
-                        Text(verbatim: result.message.isEmpty ? "(No output)" : showFullResult ? result.message : String(result.message.prefix(8000)))
+                        Text(verbatim: result.message.isEmpty ? activity.text("(No output)", "（出力なし）") : showFullResult ? result.message : String(result.message.prefix(8000)))
                         if let comparison = result.comparison { Text(verbatim: comparison) }
                         if result.message.count > 8000 {
                             if let directory {
-                                Button("Show More") { selection = ReviewSelection(directory: directory, activity: activity) }
+                                Button("Show More") { selection = ReviewSelection(directory: directory, activity: activity, sessionID: owner.sessionID) }
                             } else {
                                 Button(showFullResult ? "Show Less" : "Show More") { showFullResult.toggle() }
                             }
@@ -216,6 +260,8 @@ struct OutcomeIcon: View {
             } else if let result = activity.result {
                 Image(systemName: result.success ? "checkmark.circle" : "exclamationmark.triangle")
                     .foregroundStyle(result.success ? Color.green : .orange)
+            } else if !activity.executing {
+                Image(systemName: "circle.dashed").foregroundStyle(.secondary)
             } else {
                 ProgressView().controlSize(.mini)
             }
@@ -261,16 +307,17 @@ struct VerificationNotice: View {
     let text: String
     var warning = true
     var runDetails: [String]? = nil
+    var japanese = false
     @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Verification Log", systemImage: warning ? "exclamationmark.triangle" : "info.circle")
+            Label(japanese ? "検証記録" : "Verification Log", systemImage: warning ? "exclamationmark.triangle" : "info.circle")
                 .font(.callout.weight(.semibold))
             Text(verbatim: text).font(.callout).lineSpacing(3).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             if let runDetails, !runDetails.isEmpty {
-                DisclosureGroup("Commands and I/O (last \(runDetails.count))", isExpanded: $expanded) {
+                DisclosureGroup(japanese ? "コマンドと入出力（直近\(runDetails.count)件）" : "Commands and I/O (last \(runDetails.count))", isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(runDetails.indices, id: \.self) { index in
                             Divider()
@@ -300,18 +347,26 @@ private struct Response: View {
     var speed: Double?
     var streaming = false
     var interrupted = false
+    var language: String?
+    private var japanese: Bool { language == "ja" }
+    private var title: String {
+        if chat { return "Airin" }
+        if mode == .readOnly { return japanese ? "調査結果" : "Findings" }
+        if mode == .verify { return japanese ? "検証結果" : "Verification Results" }
+        return japanese ? "作業結果" : "Project Results"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {
                 AgentMark(chatting: chat).frame(width: 24, height: 24)
-                Text(chat ? "Airin" : mode == .readOnly ? "Findings" : mode == .verify ? "Verification Results" : "Project Results").font(.headline)
-                if interrupted { Text("Answer interrupted").foregroundStyle(.secondary) }
+                Text(title).font(.headline)
+                if interrupted { Text(japanese ? "回答を中断しました" : "Answer interrupted").foregroundStyle(.secondary) }
                 if let speed {
                     Text(String(format: "%.1f tok/s", speed)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 Spacer()
-                CopyButton(text: evidence?.reportedText ?? (text + (source.map { "\n\n" + $0.display } ?? "") + WebSource.appendix(webSources)))
+                CopyButton(text: evidence?.reportedText ?? (text + (source.map { "\n\n" + $0.display(japanese: japanese) } ?? "") + WebSource.appendix(webSources, japanese: japanese)))
             }
             if streaming {
                 Text(verbatim: text).textSelection(.enabled).lineSpacing(4)
@@ -324,17 +379,17 @@ private struct Response: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: source.partial ? "exclamationmark.circle" : "link")
                         .foregroundStyle(source.partial ? Color.orange : Color.secondary)
-                    Text(verbatim: source.display).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Text(verbatim: source.display(japanese: japanese)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.callout).foregroundStyle(.secondary)
                 .padding(9).frame(maxWidth: .infinity, alignment: .leading)
                 .background(.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
             }
             if let note = evidence?.verificationNote {
-                VerificationNotice(text: note, warning: evidence?.comparison != nil, runDetails: evidence?.runDetails)
+                VerificationNotice(text: note, warning: evidence?.comparison != nil, runDetails: evidence?.runDetails, japanese: japanese)
             }
             if let pages = webSources ?? evidence?.webSources {
-                WebReferences(pages: pages)
+                WebReferences(pages: pages, japanese: japanese)
             }
         }.font(.system(size: 14)).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -356,13 +411,26 @@ struct CopyButton: View {
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 20, height: 20)
         }
-        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+        .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
         .help(copied ? "Copied" : "Copy")
         .accessibilityLabel(copied ? "Copied" : "Copy")
+        .onChange(of: text) { copied = false }
         .task(id: copied) {
             guard copied else { return }
             try? await Task.sleep(for: .seconds(1.6))
             copied = false
         }
+    }
+}
+
+extension SessionPage {
+    func expansion(_ id: UUID, group: Bool = false) -> Binding<Bool> {
+        Binding(get: { group ? self.expandedGroups.contains(id) : self.expanded.contains(id) }, set: { value in
+            if group {
+                if value { self.expandedGroups.insert(id) } else { self.expandedGroups.remove(id) }
+            } else {
+                if value { self.expanded.insert(id) } else { self.expanded.remove(id) }
+            }
+        })
     }
 }

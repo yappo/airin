@@ -19,6 +19,8 @@ If an existing file is incomplete or has a different digest, Airin leaves it unt
 - **Context limit** means the input, history and answer no longer fit. Start a new chat or narrow the request to a few files. A longer [context length](settings.md) can help if you have enough memory.
 - At **64K**, memory pressure, rising swap usage, limited GPU memory or high temperature can interrupt a request. Return to 32K, close other memory-intensive apps and let the Mac cool down before retrying.
 
+When another session is active, you can write a draft and send it after that session finishes. Use the button above the composer to return to it. Check for a question or a permission request below the conversation. Switching sessions leaves the original task and pending request in place.
+
 If **Send** is dimmed in a connected chat, check whether the connector needs a bearer token. For search or connection errors, see [Web access and connectors](connections.md).
 
 ## A project build or test fails

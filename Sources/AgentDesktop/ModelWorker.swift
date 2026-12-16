@@ -63,6 +63,8 @@ struct Job: Sendable {
     let request: String
     let toolMode: ToolMode
     let interactive: Bool
+    var sessionID: UUID?
+    var projectHistory: ProjectHistory?
     var guidance = GuidanceOptions()
     var connector: ConnectorRequest?
     var web: WebAccess = .off
@@ -121,7 +123,8 @@ actor ModelWorker: Worker {
             switch job.kind {
             case let .project(workspace, resume):
                 _ = try engine.implement(job.request, workspace: workspace, resume: resume,
-                                         generation: selected.generation, stop: stop, access: access, guidance: job.guidance) {
+                                         generation: selected.generation, stop: stop, access: access, guidance: job.guidance,
+                                         sessionID: job.sessionID, history: job.projectHistory) {
                     updates.yield(.event($0))
                 }
             case let .chat(id, history):

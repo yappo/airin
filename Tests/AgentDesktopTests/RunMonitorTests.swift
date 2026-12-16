@@ -84,6 +84,13 @@ import QwenEngine
     var start = AgentEvent(operation: "start", message: "read_file secret.txt", success: true)
     start.callID = "a"
     run.receive(start)
+    #expect(run.recent.last == .tool("Read file", .proposed))
+    var progress = AgentEvent(operation: "progress", message: "Reading", success: true)
+    progress.callID = "other"
+    run.receive(progress)
+    #expect(run.recent.last == .tool("Read file", .proposed))
+    progress.callID = "a"
+    run.receive(progress)
     #expect(run.recent == [.phase(.prefill), .phase(.reasoning), .tool("Read file", .running)])
     var end = AgentEvent(operation: "read_file", message: "private", success: true)
     end.callID = "a"

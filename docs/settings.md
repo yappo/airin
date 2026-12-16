@@ -22,7 +22,7 @@ If you see **Hybrid**, Airin is transferring selected experts on every fourth la
 
 ## Project permissions
 
-Open a folder and click the mode below the request box. Airin returns to **Standard** when you switch projects or chats.
+Open a folder and click the mode below the request box. New sessions start in **Standard**. Each session keeps its mode when you switch away. The mode sets an upper limit. Even with **Auto Edit**, a request classified as review only has no edit or execution tools.
 
 | Mode | What Airin can do |
 | --- | --- |
@@ -36,7 +36,7 @@ Airin asks before moving or deleting a file, changing protected settings or read
 
 ## Instructions & Skills
 
-Project instructions give Airin rules to follow. A skill is a set of directions for a particular job, such as reviewing a change. Open **Instructions & Skills** above the request box to check which files Airin found. This choice stays with the folder until you quit.
+Project instructions give Airin rules to follow. A skill is a set of directions for a particular job, such as reviewing a change. Open **Instructions & Skills** above the request box to check which files Airin found. Each session has its own settings and selected skills. Opening another session in the same folder starts with an empty selection.
 
 - **Project Folder** (default) reads `AGENTS.override.md` in preference to `AGENTS.md` and looks for skills in `.agents/skills/`.
 - **Share with Codex** also looks for local instructions and skills in parent folders, your account and locations managed by your administrator. This uses files on your Mac and leaves project permissions unchanged.

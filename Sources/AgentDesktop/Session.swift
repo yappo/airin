@@ -37,49 +37,52 @@ final class Discussion: Identifiable {
 final class Session {
     let monitor = RunMonitor()
     private let defaults: UserDefaults
+    private let dialogueFolder: URL?
     private let worker: any Worker
     private var launchHandled = false
     private var quitAfterRun = false
     private var token: StopToken?
-    private var drafts = [URL: String]()
-    private var newDraft = ""
-    private var guidanceModes = [URL: GuidanceMode]()
-    private var skillDrafts = [URL: [SkillInfo]]()
-    private struct QueuedInstruction {
-        let text: String
-        let skills: [SkillInfo]
-    }
-    private var queue = [QueuedInstruction]()
+    private let emptyProject: SessionPage
+    private(set) var selection: SessionPage
+    private(set) var active: SessionPage?
+    private(set) var projects = [URL: [SessionPage]]()
+    private var chatPages = [UUID: SessionPage]()
+    private var navigationID = UUID()
+    var elsewhere: Bool { active != nil && active !== selection }
+    var activeTitle: String? { active?.title }
+    var sessionID: UUID? { selection.sessionID }
+    func page(for discussion: Discussion) -> SessionPage? { chatPages[discussion.id] }
+    var appliedSources: [String] { selection.appliedSources }
+    var activeSkills: [String] { selection.activeSkills }
     private var refreshID = UUID()
     private(set) var overview: GuidanceOverview?
     private(set) var discoveryError: String?
     private(set) var scanning = false
-    private(set) var appliedSources = [String]()
-    private(set) var activeSkills = [String]()
     private(set) var settings: ModelSettings
-    private(set) var workspace: URL?
     private(set) var recent: [URL]
-    private var savedProject = ProjectRecord()
-    private var temporaryProject = ProjectRecord()
-    private(set) var toolMode: ToolMode = .standard
-    private(set) var interaction: AgentInteraction?
+    private(set) var discussions = [Discussion]()
+    private(set) var loading = false
+    var workspace: URL? { selection.workspace }
+    var toolMode: ToolMode { selection.toolMode }
+    var interaction: AgentInteraction? { selection.interaction }
     var inspecting: Bool { toolMode == .readOnly && chat == nil }
     var verifying: Bool { toolMode == .verify && chat == nil }
     var temporary: Bool { toolMode.isTemporary && chat == nil }
-    private(set) var project: ProjectRecord {
-        get { temporary ? temporaryProject : savedProject }
-        set { if temporary { temporaryProject = newValue } else { savedProject = newValue } }
+    var project: ProjectRecord { selection.project }
+    var chat: Discussion? { selection.chat }
+    var started: Date? { selection.started }
+    var stopping: Bool { selection.stopping }
+    var progress: String { selection.progress }
+    var pending: [String] { selection.pending }
+    var page: UUID { selection.id }
+    var error: String? {
+        get { selection.error }
+        set { selection.error = newValue }
     }
-    private(set) var chat: Discussion?
-    private(set) var discussions = [Discussion]()
-    private(set) var loading = false
-    private(set) var started: Date?
-    private(set) var stopping = false
-    private(set) var progress = ""
-    var pending: [String] { queue.map(\.text) }
-    private(set) var page = UUID()
-    var error: String?
-    var notice: String?
+    var notice: String? {
+        get { selection.notice }
+        set { selection.notice = newValue }
+    }
     var showSettings = false
     var showConnectors = false
     var webEnabled: Bool {
@@ -95,10 +98,18 @@ final class Session {
             notice = "Credentials changed. Earlier messages will be excluded from the next request."
         }
     }
-    var showReview = false
+    var showReview: Bool {
+        get { selection.showReview }
+        set { selection.showReview = newValue }
+    }
 
     init(defaults: UserDefaults = .standard, worker: any Worker = ModelWorker(),
-         connectorStore: ConnectorStore = ConnectorStore()) {
+         connectorStore: ConnectorStore = ConnectorStore(), dialogueFolder: URL? = nil) {
+        self.dialogueFolder = dialogueFolder ?? (defaults === UserDefaults.standard
+            ? URL.applicationSupportDirectory.appendingPathComponent("Airin Project Conversations", isDirectory: true) : nil)
+        let empty = SessionPage()
+        emptyProject = empty
+        selection = empty
         self.connectorStore = connectorStore
         webEnabled = defaults.object(forKey: "askBeforeWeb") as? Bool ?? true
         self.worker = worker
@@ -110,39 +121,25 @@ final class Session {
     }
 
     var running: Bool { started != nil }
-    var busy: Bool { running || loading }
+    var busy: Bool { active != nil || loading }
     var draft: String {
-        get {
-            if let chat { return chat.draft }
-            guard let workspace else { return newDraft }
-            return drafts[workspace] ?? ""
-        }
-        set {
-            if let chat { chat.draft = newValue }
-            else if let workspace { drafts[workspace] = newValue.isEmpty ? nil : newValue }
-            else { newDraft = newValue }
-        }
+        get { selection.draft }
+        set { selection.draft = newValue }
     }
 
     var guidanceMode: GuidanceMode {
-        guard chat == nil, let workspace else { return .off }
-        return guidanceModes[workspace] ?? .workspace
+        guard chat == nil, workspace != nil else { return .off }
+        return selection.guidanceMode
     }
 
     private(set) var selectedSkills: [SkillInfo] {
-        get {
-            guard chat == nil, let workspace else { return [] }
-            return skillDrafts[workspace] ?? []
-        }
-        set {
-            guard chat == nil, let workspace else { return }
-            skillDrafts[workspace] = newValue.isEmpty ? nil : newValue
-        }
+        get { selection.selectedSkills }
+        set { selection.selectedSkills = newValue }
     }
 
     func selectGuidance(_ mode: GuidanceMode) async {
-        guard !busy, chat == nil, let workspace, mode != guidanceMode else { return }
-        guidanceModes[workspace] = mode
+        guard !busy, chat == nil, workspace != nil, mode != guidanceMode else { return }
+        selection.guidanceMode = mode
         selectedSkills = []
         overview = nil
         await refreshGuidance()
@@ -193,18 +190,18 @@ final class Session {
         return project.request.isEmpty && !running
     }
     var canSend: Bool {
-        guard !loading, !stopping, settings.directory != nil else { return false }
+        guard !loading, !elsewhere, !stopping, !selection.inputComposing, settings.directory != nil else { return false }
         if running { return chat == nil && hasText }
         if let chat { return hasText && (chat.connector?.endpoint.bearer != true || !connectorToken.isEmpty) }
         if temporary { return workspace != nil && hasText }
-        return workspace != nil && (hasText || (project.canResume && !project.completed))
+        return workspace != nil && (hasText || (selection.hasJournal && project.canContinue))
     }
     var sendTitle: String {
         if chat != nil { return "Send" }
         if running { return "Send Instructions" }
         if inspecting { return "Inspect" }
         if verifying { return "Verify" }
-        if project.canResume { return hasText || project.completed ? "Send Follow-Up" : "Resume" }
+        if project.canResume { return hasText || !project.canContinue ? "Send Follow-Up" : "Resume" }
         return "Start"
     }
 
@@ -218,55 +215,52 @@ final class Session {
     func selectMode(_ mode: ToolMode) {
         guard !busy, chat == nil else { return }
         if mode != toolMode && (mode.isTemporary || temporary) {
-            temporaryProject = ProjectRecord()
+            selection.transient = ProjectRecord()
             showReview = false
-            page = UUID()
         }
-        toolMode = mode
+        selection.toolMode = mode
         error = nil
         notice = nil
     }
 
     func respond(to request: AgentInteraction, with response: AgentInteraction.Response) {
         guard request === interaction, request.respond(response) else { return }
-        interaction = nil
-        progress = "Reviewing action"
+        selection.clearInteraction()
+        selection.progress = response == .deny && request.kind == .permission
+            ? selection.text("Stopping", "停止しています") : selection.text("Reviewing action", "操作を確認しています")
     }
 
-    private func changePage() {
+    private func select(_ page: SessionPage) {
+        navigationID = UUID()
+        loading = false
+        guard selection !== page else { return }
         connectorToken = ""
         refreshID = UUID()
         scanning = false
         overview = nil
         discoveryError = nil
-        toolMode = .standard
-        temporaryProject = ProjectRecord()
-        showReview = false
-        error = nil
-        notice = nil
-        progress = ""
-        page = UUID()
+        selection = page
+        page.unread = false
     }
 
-    func newProject() {
-        guard !busy else { return }
-        changePage()
-        chat = nil
-        workspace = nil
-        project = ProjectRecord()
+    func showActive() {
+        guard let active else { return }
+        select(active)
+        if workspace != nil { Task { await refreshGuidance() } }
     }
+
+    func newProject() { select(emptyProject) }
 
     func newChat() {
-        guard !busy else { return }
         let discussion = discussions.first(where: { $0.connector == nil && $0.exchanges.isEmpty && $0.question.isEmpty && $0.draft.isEmpty }) ?? Discussion()
         if !discussions.contains(where: { $0 === discussion }) { discussions.insert(discussion, at: 0) }
         selectChat(discussion)
     }
 
     func selectChat(_ discussion: Discussion) {
-        guard !busy else { return }
-        changePage()
-        chat = discussion
+        let page = chatPages[discussion.id] ?? SessionPage(chat: discussion)
+        chatPages[discussion.id] = page
+        select(page)
         refreshConnectors()
     }
 
@@ -295,7 +289,8 @@ final class Session {
     }
 
     func removeChat(_ discussion: Discussion) {
-        guard !busy else { return }
+        guard active?.chat !== discussion else { return }
+        chatPages[discussion.id] = nil
         discussions.removeAll { $0 === discussion }
         if chat === discussion {
             if let next = discussions.first { selectChat(next) }
@@ -304,16 +299,16 @@ final class Session {
     }
 
     func forget(_ directory: URL) {
+        guard active?.workspace != directory else { return }
         recent.removeAll { $0 == directory }
         if workspace != directory {
-            guidanceModes[directory] = nil
-            skillDrafts[directory] = nil
+            projects[directory] = nil
         }
         defaults.set(recent.map(\.path), forKey: "recentWorkspaces")
     }
 
     func chooseWorkspace() {
-        guard !busy else { return }
+        guard !loading else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -324,39 +319,89 @@ final class Session {
         Task { await openWorkspace(url, carryDraft: chat == nil && workspace == nil) }
     }
 
+    func newSession(in directory: URL) async {
+        if projects[directory] == nil, !(await openWorkspace(directory)) { return }
+        let directory = directory.standardizedFileURL
+        let page = SessionPage(workspace: directory, sessionID: UUID())
+        page.loaded = true
+        projects[directory, default: []].append(page)
+        select(page)
+        await refreshGuidance()
+    }
+
+    /// Load only the first line for collapsed siblings. One broken journal
+    /// must not prevent the other sessions from being selected.
+    func discoverSessions(in directory: URL) async {
+        if projects[directory] != nil { return }
+        let headers = await Task.detached(priority: .userInitiated) {
+            let ids = (try? ProjectSessions.additional(in: directory)) ?? []
+            return ([nil] + ids.map(Optional.some)).map { id in
+                let files = SessionFiles(directory: directory, sessionID: id)
+                let title = try? files.read("request.txt", limit: 1024).text
+                return (id, title)
+            }
+        }.value
+        guard projects[directory] == nil else { return }
+        projects[directory] = headers.map { id, title in
+            let page = SessionPage(workspace: directory, sessionID: id)
+            page.titleHint = title ?? ""
+            return page
+        }
+    }
+
     @discardableResult
-    func openWorkspace(_ url: URL, carryDraft: Bool = false, guidance: GuidanceMode? = nil) async -> Bool {
-        guard !busy else { return false }
+    func openWorkspace(_ url: URL, carryDraft: Bool = false, guidance: GuidanceMode? = nil,
+                       sessionID: UUID? = nil) async -> Bool {
         let directory = url.standardizedFileURL
-        loading = true
-        defer { loading = false }
+        let navigation = UUID()
+        navigationID = navigation
+        loading = projects[directory]?.first(where: { $0.sessionID == sessionID })?.loaded != true
+        defer { if navigationID == navigation { loading = false } }
         do {
-            let record = try await Task.detached(priority: .userInitiated) {
-                try ProjectRecord.load(directory)
-            }.value
-            changePage()
-            if carryDraft && workspace == nil && chat == nil && !newDraft.isEmpty {
-                if drafts[directory] == nil {
-                    drafts[directory] = newDraft
-                    newDraft = ""
+            await discoverSessions(in: directory)
+            guard navigationID == navigation else { return false }
+            guard let page = projects[directory]?.first(where: { $0.sessionID == sessionID }) else {
+                throw EngineError("The selected session is unavailable.")
+            }
+            if !page.loaded {
+                let folder = dialogueFolder
+                let (record, dialogue) = try await Task.detached(priority: .userInitiated) {
+                    var record = try ProjectRecord.load(directory, sessionID: sessionID)
+                    var dialogue: ProjectDialogue?
+                    if let folder, record.canResume {
+                        dialogue = ProjectDialogue(folder: folder, project: directory, sessionID: sessionID, firstRequest: record.request)
+                        do { try dialogue?.restore(in: &record) }
+                        catch { record.notice = "The saved project opened without its local conversation." }
+                    }
+                    return (record, dialogue)
+                }.value
+                guard navigationID == navigation else { return false }
+                page.saved = record
+                page.dialogue = dialogue
+                page.hasJournal = record.canResume
+                page.language = record.history.language
+                page.loaded = true
+            }
+            if carryDraft && selection === emptyProject && !emptyProject.draft.isEmpty {
+                if page.draft.isEmpty {
+                    page.draft = emptyProject.draft
+                    emptyProject.draft = ""
                 } else {
-                    notice = "Showing the draft for this folder. Your original draft is still in New Project."
+                    page.notice = "Showing the draft for this folder. Your original draft is still in New Project."
                 }
             }
-            chat = nil
-            workspace = directory
-            project = record
-            if let guidance { guidanceModes[directory] = guidance }
-            await refreshGuidance()
+            select(page)
+            if let guidance { page.guidanceMode = guidance }
             if !quitAfterRun {
                 recent.removeAll { $0 == directory }
                 recent.insert(directory, at: 0)
                 recent = Array(recent.prefix(12))
                 defaults.set(recent.map(\.path), forKey: "recentWorkspaces")
             }
-            return true
+            await refreshGuidance()
+            return selection === page
         } catch {
-            report(error.localizedDescription)
+            if navigationID == navigation { report(error.localizedDescription) }
             return false
         }
     }
@@ -375,7 +420,7 @@ final class Session {
                 // silently start a writable job for a misspelled long option.
                 let pair = flag.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 let key = String(pair[0])
-                guard ["--workspace", "--request", "--chat", "--permissions", "--guidance", "--skill", "--model"].contains(key)
+                guard ["--workspace", "--session", "--request", "--chat", "--permissions", "--guidance", "--skill", "--model"].contains(key)
                     || WebAccess.flags.contains(key) else {
                     if flag.hasPrefix("--") { throw EngineError("Unknown launch option: \(flag)") }
                     continue
@@ -404,12 +449,16 @@ final class Session {
                     throw EngineError("Choose a folder to use instructions and skills.")
                 }
             }
+            let sessionID = options["--session"].flatMap(UUID.init(uuidString:))
+            if options["--session"] != nil, sessionID == nil || options["--workspace"] == nil || options["--chat"] != nil {
+                throw EngineError("Provide a saved session UUID with --workspace.")
+            }
             let web = try WebAccess.parse(options, interactive: !quitAfterRun && (webEnabled || options["--web"] == "ask"))
             if let prompt = options["--chat"] {
                 newChat()
                 draft = prompt
             } else if let path = options["--workspace"] {
-                guard await openWorkspace(URL(fileURLWithPath: path, isDirectory: true), guidance: mode) else { return }
+                guard await openWorkspace(URL(fileURLWithPath: path, isDirectory: true), guidance: mode, sessionID: sessionID) else { return }
                 selectMode(selected)
                 if let discoveryError { throw EngineError(discoveryError) }
                 for name in skills {
@@ -441,108 +490,171 @@ final class Session {
     }
 
     func stop() {
-        guard let token, !stopping else { return }
-        stopping = true
+        guard running else { return }
+        stopActive()
+    }
+
+    func stopActive() {
+        guard let active, let token, !active.stopping else { return }
+        active.stopping = true
         token.cancel()
-        interaction = nil
+        active.clearInteraction()
     }
 
     func send(web: WebAccess? = nil) {
         guard canSend else { return }
         guard web == nil || (token == nil && chat?.connector == nil) else { return }
+        let owner = selection
         let prompt = hasText ? draft : ""
+        owner.language = TurnContext(prompt, previous: owner.language).language
         let selections = selectedSkills
         let guidance = GuidanceOptions(mode: guidanceMode, skills: selections.map(\.id),
             expectedRevisions: Dictionary(uniqueKeysWithValues: selections.map { ($0.id, $0.revision) }))
         selectedSkills = []
         if let token {
-            queue.append(.init(text: prompt, skills: selections))
+            owner.queue.append(.init(text: prompt, skills: selections))
             token.addInstruction(prompt, skills: guidance.skills, expectedRevisions: guidance.expectedRevisions)
-            interaction = nil
+            owner.clearInteraction()
             draft = ""
             return
         }
         let kind: Job.Kind
+        var history: ProjectHistory?
         if let chat {
             kind = .chat(chat.id, history: chat.history)
             chat.question = prompt
             chat.partial = ""
             chat.lastSpeed = nil
         } else if let workspace {
-            if temporary { temporaryProject = ProjectRecord() }
-            kind = .project(workspace, resume: !temporary && project.canResume)
-            if !project.canResume { project.request = prompt }
-            else if !prompt.isEmpty { queue.append(.init(text: prompt, skills: selections)) }
+            history = project.history
+            kind = .project(workspace, resume: !temporary && owner.hasJournal)
+            if !project.canResume { owner.project.request = prompt }
+            else if !prompt.isEmpty { owner.queue.append(.init(text: prompt, skills: selections)) }
         } else { return }
         let connection = chat?.connector.map { ConnectorRequest(profile: $0, store: connectorStore,
                                                                 token: $0.endpoint.bearer ? connectorToken : nil) }
         let job = Job(kind: kind, settings: settings, request: prompt, toolMode: toolMode, interactive: !quitAfterRun,
-                      guidance: guidance, connector: connection,
+                      sessionID: owner.sessionID, projectHistory: history, guidance: guidance, connector: connection,
                       web: connection == nil ? (web ?? (webEnabled && !quitAfterRun ? .ask : .off)) : .off)
-        appliedSources.removeAll()
-        activeSkills.removeAll()
+        owner.appliedSources.removeAll()
+        owner.activeSkills.removeAll()
+        owner.currentExplanation = nil
+        owner.partialReply = ""
         monitor.begin(job)
         let stop = StopToken()
         token = stop
-        started = Date()
+        active = owner
+        let id = UUID()
+        owner.runID = id
+        owner.started = Date()
         error = nil
         notice = nil
-        progress = "Loading model"
+        owner.progress = owner.text("Loading model", "モデルを準備しています")
         draft = ""
-        Task { await run(job, stop: stop, selections: selections) }
+        Task { await run(job, stop: stop, selections: selections, owner: owner, id: id) }
     }
 
-    private func run(_ job: Job, stop: StopToken, selections: [SkillInfo]) async {
+    private func run(_ job: Job, stop: StopToken, selections: [SkillInfo], owner: SessionPage, id: UUID) async {
+        let chat = owner.chat
         let (stream, updates) = AsyncStream<Update>.makeStream()
         let task = Task {
             defer { updates.finish() }
             try await worker.run(job, stop: stop, updates: updates)
         }
+        var denied: String?
+        var questions = [AgentEvent]()
+        var answering = false
         for await update in stream {
+            guard active === owner, owner.runID == id else { continue }
             switch update {
             case let .inference(value):
                 monitor.receive(value)
             case let .connector(timing):
                 monitor.receive(timing)
             case let .interaction(request):
-                guard !stopping, pending.isEmpty else { request.respond(.deny); continue }
-                interaction = request
-                progress = request.kind == .permission ? "Waiting for approval" : "Waiting for your answer"
+                guard !owner.stopping, owner.pending.isEmpty else { request.respond(.deny); continue }
+                owner.present(request)
+                owner.progress = owner.status ?? ""
             case let .fragment(text):
                 chat?.partial += text
-                if !progress.hasPrefix("Generating") { progress = "Writing answer" }
+                owner.progress = owner.text("Writing answer", "回答を作成しています")
             case let .answer(answer, speed, source, web):
                 var exchange = ChatExchange(request: job.request, answer: answer)
+                exchange.language = owner.language
                 exchange.source = source
                 exchange.webSources = web
                 chat?.exchanges.append(exchange)
                 chat?.question = ""
                 chat?.partial = ""
                 chat?.lastSpeed = speed
-                if quitAfterRun { print(AgentInteraction.display(answer + WebSource.appendix(web))) }
+                if quitAfterRun { print(AgentInteraction.display(answer + WebSource.appendix(web, japanese: owner.language == "ja"))) }
             case let .event(event):
-                if event.operation == "progress" { progress = event.message; continue }
                 monitor.receive(event)
+                if event.operation == "progress" {
+                    owner.updateProgress(event.message)
+                    if let id = event.callID, chat == nil {
+                        owner.project.append(event)
+                        if let item = owner.project.activities.last, item.start?.callID == id, !item.operation.hasPrefix("web_") {
+                            owner.progress = item.title + " · " + item.outcome
+                        }
+                    }
+                    continue
+                }
+                if event.operation == "denied", !event.message.isEmpty { denied = event.message }
                 if job.connector != nil {
-                    progress = event.operation == "start" && event.message == "connector_list"
-                        ? "Checking connector tools" : "Preparing answer"
+                    owner.progress = event.operation == "start" && event.message == "connector_list"
+                        ? owner.text("Checking connector tools", "接続先の機能を確認します") : owner.text("Preparing answer", "回答を準備しています")
                     continue
                 }
                 if chat != nil {
                     if event.operation == "start" { chat?.partial = "" }
-                    progress = event.operation == "start" ? "Checking the web" : "Preparing answer"
+                    owner.progress = event.operation == "start" ? owner.text("Checking web access", "ウェブへのアクセスを確認します") : owner.text("Preparing answer", "回答を準備しています")
                     continue
                 }
                 if event.success, let source = event.arguments?["source"], event.operation == "guidance" {
-                    appliedSources.append(source)
+                    owner.appliedSources.append(source)
                 }
                 if event.success, let skill = event.arguments?["skill"], event.operation == "load_skill" {
-                    activeSkills.append(skill)
+                    owner.activeSkills.append(skill)
                 }
-                if quitAfterRun && event.operation == "complete" { print(AgentInteraction.display(event.reportedText)) }
-                if event.operation == "instruction", queue.first?.text == event.message { queue.removeFirst() }
-                project.append(event)
-                progress = event.operation == "start" ? (project.activities.last?.title ?? "Action") + "…" : "Preparing next action"
+                if event.operation == "instruction" { questions.append(event) }
+                if event.operation == "replying" {
+                    answering = true
+                    owner.remember(questions)
+                    questions.removeAll()
+                    owner.progress = owner.text("Answering your question", "質問に回答しています")
+                    continue
+                }
+                if event.operation == "reply_fragment" {
+                    owner.partialReply += event.message
+                    owner.progress = owner.text("Writing answer", "質問に回答しています")
+                    continue
+                }
+                if event.operation == "reply" || event.operation == "stopped" {
+                    owner.partialReply = ""
+                    if event.arguments?["web"] != "true" && event.arguments?["recorded"] != "true" {
+                        owner.remember(questions + [event])
+                    }
+                    questions.removeAll()
+                    answering = false
+                }
+                if event.operation == "objective" {
+                    if event.arguments?["persistent"] == "true" {
+                        owner.hasJournal = true
+                        if let folder = dialogueFolder, let project = owner.workspace, owner.dialogue == nil {
+                            owner.dialogue = ProjectDialogue(folder: folder, project: project, sessionID: owner.sessionID,
+                                                             firstRequest: questions.last?.message ?? owner.saved.request)
+                        }
+                    }
+                    questions.removeAll()
+                }
+                if event.operation == "comment" || event.operation == "objective" { owner.currentExplanation = event.message }
+                if quitAfterRun && ["complete","reply","stopped"].contains(event.operation) { print(AgentInteraction.display(event.reportedText)) }
+                if event.operation == "instruction", owner.queue.first?.text == event.message { owner.queue.removeFirst() }
+                owner.project.append(event)
+                owner.progress = event.operation == "start"
+                    ? owner.text("Proposed action · ", "操作の提案　") + (owner.project.activities.last?.title ?? "")
+                    : owner.text("Preparing next action", "次の対応を検討しています")
             }
         }
         do {
@@ -551,39 +663,50 @@ final class Session {
         } catch {
             monitor.finish(error is CancellationError ? .stopped : .failed)
             if let chat {
-                queue.insert(.init(text: job.request, skills: selections), at: 0)
+                owner.queue.insert(.init(text: job.request, skills: selections), at: 0)
                 if chat.partial.isEmpty { chat.question = "" }
-            } else if temporary {
-                queue.insert(.init(text: job.request, skills: selections), at: 0)
-            } else if case let .project(directory, resume) = job.kind, !resume,
-                      (try? SessionFiles(directory: directory).url("request.txt")) == nil {
-                queue.insert(.init(text: job.request, skills: selections), at: 0)
-                project.request = ""
+            } else if job.toolMode.isTemporary && owner.project.activities.isEmpty {
+                owner.queue.insert(.init(text: job.request, skills: selections), at: 0)
+            } else if case let .project(directory, resume) = job.kind, !resume, owner.project.activities.isEmpty,
+                      (try? SessionFiles(directory: directory, sessionID: owner.sessionID).url("request.txt")) == nil {
+                owner.queue.insert(.init(text: job.request, skills: selections), at: 0)
+                owner.project.request = ""
             }
-            for skill in selections where !selectedSkills.contains(where: { $0.id == skill.id }) {
-                selectedSkills.append(skill)
+            for skill in selections where !owner.selectedSkills.contains(where: { $0.id == skill.id }) {
+                owner.selectedSkills.append(skill)
+            }
+            if chat == nil && !job.toolMode.isTemporary && owner.hasJournal && denied == nil &&
+                (answering || (error is CancellationError && !owner.project.temporaryPhase)) {
+                let notice = AgentEvent(operation: "stopped", message: owner.text(
+                    "Stopped. No further actions will run automatically.", "処理を停止しました。続きの操作は自動では行いません。"), success: false)
+                owner.project.append(notice)
+                owner.remember([notice])
             }
             if error is CancellationError {
-                notice = "Stopped."
+                owner.notice = owner.text("Stopped.", "停止しました。")
                 if quitAfterRun { exit(EXIT_FAILURE) }
             } else {
-                report(error.localizedDescription)
+                owner.error = denied ?? error.localizedDescription
+                if quitAfterRun { report(denied ?? error.localizedDescription) }
             }
         }
-        interaction = nil
-        if chat == nil { project.finish() }
-        if toolMode == .workspace { toolMode = .standard }
-        for skill in queue.flatMap(\.skills) where !selectedSkills.contains(where: { $0.id == skill.id }) {
-            selectedSkills.append(skill)
+        owner.clearInteraction()
+        if chat == nil { owner.project.finish() }
+        if owner.toolMode == .workspace { owner.toolMode = .standard }
+        for skill in owner.queue.flatMap(\.skills) where !owner.selectedSkills.contains(where: { $0.id == skill.id }) {
+            owner.selectedSkills.append(skill)
         }
-        if !queue.isEmpty {
-            draft = (pending + [draft]).filter { !$0.isEmpty }.joined(separator: "\n\n")
-            queue.removeAll()
-            notice = [notice, "Unprocessed requests were returned to the editor."].compactMap { $0 }.joined(separator: " ")
+        if !owner.queue.isEmpty {
+            owner.draft = (owner.pending + [owner.draft]).filter { !$0.isEmpty }.joined(separator: "\n\n")
+            owner.queue.removeAll()
+            owner.notice = [owner.notice, owner.text("Unprocessed requests were returned to the editor.", "未処理の依頼を入力欄に戻しました。")].compactMap { $0 }.joined(separator: owner.language == "ja" ? "" : " ")
         }
-        started = nil
+        owner.started = nil
+        owner.runID = nil
+        owner.unread = selection !== owner
+        active = nil
         token = nil
-        stopping = false
+        owner.stopping = false
         if quitAfterRun { NSApplication.shared.terminate(nil) }
     }
 }

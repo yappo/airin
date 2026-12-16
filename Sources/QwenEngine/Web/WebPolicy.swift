@@ -14,6 +14,33 @@ enum WebFailure: Error, LocalizedError, Equatable {
         }
     }
 
+    func display(for access: ToolAccess) -> String {
+        guard access.context?.japanese == true else { return localizedDescription }
+        return switch self {
+        case .invalidURL: "認証情報、IPアドレス、独自のポート番号を含まない公開HTTPSのURLを入力してください。"
+        case .sensitive: "秘密情報かローカルのパスが含まれる可能性があります。公開できる短い検索語かURLを使ってください。"
+        case .proxy: "プロキシ経由で送信先を確認できなかったため、接続しませんでした。"
+        case .privateAddress: "非公開のアドレスが含まれるため接続しませんでした。"
+        case .robots: "サイトが自動取得を許可していないか、アクセス規則を確認できませんでした。"
+        case .redirect: "別サイトへの転送または転送の繰り返しを止めました。送信先を確認してください。"
+        case .connection: "接続できません。通信状況と送信先を確認してください。"
+        case .tls: "安全な接続を確立できませんでした。"
+        case .timeout: "応答の待ち時間を超えました。"
+        case .limit: "今回の依頼で利用できるウェブ操作の上限に達しました。"
+        case .size: "応答が大きすぎるため取得できません。"
+        case .protocolMismatch: "検索サービスから想定外の形式の応答を受け取りました。"
+        case .access: "サイトがアクセスを拒否したか、認証や支払いが必要です。"
+        case .unsupported: "HTML、Markdown、テキスト、JSONのいずれかを指定してください。"
+        case .encoding: "ページの文字コードが不明です。"
+        case .empty: "ページ本文を取得できません。JavaScriptやログインが必要な可能性があります。"
+        case .denied: "ウェブへのアクセスを拒否したため、この操作は行いませんでした。"
+        case .unavailable: "許可の範囲外のウェブ操作です。"
+        case .noResults: "該当する公開HTTPSページが見つかりません。"
+        case .http(429): "サービスの利用上限に達しました。時間をおいて再度お試しください。"
+        case .http(let code): "サーバーがHTTP \(code)を返しました。"
+        }
+    }
+
     var errorDescription: String? {
         switch self {
         case .invalidURL: "Enter a public HTTPS URL without credentials, IP addresses or custom ports."

@@ -116,7 +116,7 @@ import Testing
         return nil
     }
     try await waitForLayout { findEditor(host) != nil }
-    let editor = try #require(findEditor(host))
+    let editor = try #require(findEditor(host) as? DraftTextView)
     #expect(window.makeFirstResponder(editor))
     func key(_ code: UInt16, _ chars: String) throws {
         let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
@@ -124,6 +124,26 @@ import Testing
             characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code))
         application.sendEvent(event)
     }
+    #expect(editor.showsPlaceholder)
+    editor.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: editor.selectedRange())
+    try await waitForLayout { editor.hasMarkedText() }
+    #expect(session.draft.isEmpty && !editor.showsPlaceholder)
+    editor.setMarkedText("亜", selectedRange: NSRange(location: 0, length: 1), replacementRange: editor.markedRange())
+    #expect(!editor.showsPlaceholder && session.draft.isEmpty)
+    let preview = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    host.cacheDisplay(in: host.bounds, to: preview)
+    let previews = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["AGENT_LAYOUT_PREVIEWS"]))
+    try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
+    try #require(preview.representation(using: .png, properties: [:])).write(to: previews.appendingPathComponent("ime.png"))
+    editor.insertText("亜", replacementRange: editor.markedRange())
+    try await waitForLayout { !editor.hasMarkedText() && session.draft == "亜" }
+    #expect(!editor.showsPlaceholder)
+    editor.selectAll(nil)
+    editor.deleteBackward(nil)
+    try await waitForLayout { session.draft.isEmpty && editor.showsPlaceholder }
+    editor.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: editor.selectedRange())
+    editor.insertText("", replacementRange: editor.markedRange())
+    #expect(editor.showsPlaceholder && session.draft.isEmpty)
     editor.insertText("確認 $", replacementRange: NSRange(location: 0, length: 0))
     // The first arrow key can arrive before SwiftUI has redrawn the editor.
     #expect(session.draft == "確認 $")
@@ -156,8 +176,61 @@ import Testing
     try await waitForLayout { editor.string.hasSuffix("\n$") }
     editor.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: editor.selectedRange())
     try #require(editor.hasMarkedText())
+    #expect(session.selection.inputComposing && !session.canSend)
     try key(36, "\r")
     await Task.yield()
     #expect(session.selectedSkills.isEmpty)
     #expect(!session.running)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["AGENT_LAYOUT_PREVIEWS"] != nil))
+@MainActor func guidanceButtonOpensAnUnclippedNativePopover() async throws {
+    let app = NSApplication.shared
+    let root = try testDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let session = Session(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+    await session.openWorkspace(root)
+    @Bindable var state = session.selection
+    let host = NSHostingView(rootView: GuidanceBar(session: session, showing: $state.showReview))
+    let window = NSWindow(contentRect: NSRect(x: -2000, y: -2000, width: 350, height: 30),
+                          styleMask: .titled, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderFront(nil)
+    defer { window.close() }
+    try await Task.sleep(for: .milliseconds(80))
+    host.layoutSubtreeIfNeeded()
+    let before = Set(app.windows.map(ObjectIdentifier.init))
+    state.showReview = true
+    host.layoutSubtreeIfNeeded()
+    for _ in 0..<50 {
+        if app.windows.contains(where: { !before.contains(ObjectIdentifier($0)) && $0.isVisible && $0.frame.width > 340 }) { break }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    try await Task.sleep(for: .milliseconds(220))
+    let popover = try #require(app.windows.first { !before.contains(ObjectIdentifier($0)) && $0.isVisible && $0.frame.width > 340 })
+    let view = try #require(popover.contentView)
+    view.layoutSubtreeIfNeeded()
+    let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: image)
+    // The native popover draws its material in another window layer. Use
+    // the system background behind the captured content for this preview.
+    if let context = NSGraphicsContext(bitmapImageRep: image) {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        popover.effectiveAppearance.performAsCurrentDrawingAppearance {
+            NSColor.windowBackgroundColor.setFill()
+            view.bounds.fill(using: .destinationOver)
+        }
+        context.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+    let previews = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["AGENT_LAYOUT_PREVIEWS"]))
+    try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
+    try #require(image.representation(using: .png, properties: [:])).write(to: previews.appendingPathComponent("popover.png"))
+    let field = try #require(popover.firstResponder as? NSTextView)
+    let bounds = field.convert(field.bounds, to: view)
+    #expect(bounds.minX >= 10 && bounds.maxX <= view.bounds.width - 10)
+    #expect(bounds.width >= 250 && bounds.height > 0)
+    state.showReview = false
 }

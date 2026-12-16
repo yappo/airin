@@ -26,7 +26,7 @@ public final class StopToken: @unchecked Sendable {
     func check() throws { if isCancelled { throw CancellationError() } }
 }
 
-struct ToolCall: Equatable {
+struct ToolCall: Hashable {
     let name: String
     let arguments: [String: String]
     var summary: String {
@@ -75,8 +75,10 @@ extension AgentEvent {
     /// The journal keeps the model's answer and the host's observations
     /// separate. A plain-text client should still show both.
     package var reportedText: String {
-        guard operation == "complete" else { return message }
-        return message + WebSource.appendix(webSources) + (verificationNote.map { "\n\nVerification Log\n" + $0 } ?? "")
+        guard operation == "complete" || operation == "reply" else { return message }
+        let japanese = arguments?["language"] == "ja"
+        let heading = japanese ? "\n\n検証記録\n" : "\n\nVerification Log\n"
+        return message + WebSource.appendix(webSources, japanese: japanese) + (verificationNote.map { heading + $0 } ?? "")
     }
 
     package var verificationNote: String? {
@@ -165,7 +167,32 @@ struct ProcessResult {
 
 /// A test failure is a valid finding in verify mode. These counts come from
 /// actual command results and never imply how many tests a runner executed.
+struct RepeatedCheck: LocalizedError {
+    let errorDescription: String?
+    init(japanese: Bool) {
+        errorDescription = japanese
+            ? "同じコマンドと入力の結果があるため、再実行はしませんでした。"
+            : "Already ran this command with the same input. Report the recorded result without repeating it."
+    }
+}
+
 struct VerificationChecks {
+    let japanese: Bool
+    let directCommand: Bool
+    init(japanese: Bool = false, directCommand: Bool = false) {
+        self.japanese = japanese
+        self.directCommand = directCommand
+    }
+
+    private var completed = Set<Data>()
+    private var pending: Data?
+
+    mutating func prepare(_ argv: [String], input: String) throws {
+        let digest = Data(SHA256.hash(data: try JSONEncoder().encode(argv + [input])))
+        guard !completed.contains(digest) else { throw RepeatedCheck(japanese: japanese) }
+        pending = digest
+    }
+
     private var builds = 0
     private var runs = 0
     private var unavailable = 0
@@ -173,29 +200,53 @@ struct VerificationChecks {
     private var lastMismatch: String?
 
     mutating func record(_ tool: String, result: ProcessResult, expectedExit: Int32) {
+        if let pending { completed.insert(pending) }
+        pending = nil
         if tool == "build" { builds += 1 } else { runs += 1 }
         guard !result.matches(exit: expectedExit) else { return }
         mismatches += 1
+        if japanese {
+            let label = directCommand ? "コマンド" : tool == "build" ? "ビルド" : "プログラムの実行"
+            lastMismatch = result.status < 0 ? label + "を中断" :
+                "\(label)の終了コード \(result.status)（期待値 \(expectedExit)）" + (result.outputMismatches.isEmpty ? "" : "、出力が不一致")
+            return
+        }
         let output = result.outputMismatches.isEmpty ? "" : " · Output mismatch"
-        lastMismatch = result.status < 0 ? "\(tool) interrupted" :
-            "\(tool) exited with \(result.status) (expected \(expectedExit))" + output
+        let label = directCommand ? "Command" : tool
+        lastMismatch = result.status < 0 ? "\(label) interrupted" :
+            "\(label) exited with \(result.status) (expected \(expectedExit))" + output
     }
 
     mutating func missingResult() { unavailable += 1 }
     var canReport: Bool { builds + runs + unavailable > 0 }
 
-    var summary: String? {
+    var summary: String? { summary(runsOnCurrentCopy: 0) }
+
+    func summary(runsOnCurrentCopy: Int) -> String? {
         guard canReport else { return nil }
+        if runsOnCurrentCopy > 0 && runsOnCurrentCopy == runs {
+            guard builds > 0 else { return nil }
+            return japanese ? "ビルド操作は\(builds)回です。" : "Builds: \(builds)."
+        }
+        if japanese {
+            guard builds + runs > 0 else { return "ビルドや実行の結果を取得できませんでした。" }
+            if runs == 0 { return "作業用コピーでコマンドを\(builds)回実行しました。テスト項目の件数は集計していません。" }
+            return "全体でビルド操作は\(builds)回、プログラムの実行は\(runs)回です。"
+        }
         if builds + runs == 0 { return "No build or test results available." }
+        if directCommand { return "Commands run in the isolated copy: \(builds). Individual test cases were not counted." }
         return "Builds: \(builds). Program runs: \(runs)."
     }
 
     var warning: String? {
         var messages = [String]()
         if let lastMismatch {
-            messages.append("Mismatches: \(mismatches). Last mismatch: \(lastMismatch).")
+            messages.append(japanese ? "想定と異なる結果が\(mismatches)回ありました。直近の結果は「\(lastMismatch)」です。"
+                                     : "Mismatches: \(mismatches). Last mismatch: \(lastMismatch).")
         }
-        if unavailable > 0 { messages.append("Checks with missing results: \(unavailable).") }
+        if unavailable > 0 {
+            messages.append(japanese ? "\(unavailable)回分の結果を確認できませんでした。" : "Checks with missing results: \(unavailable).")
+        }
         return messages.isEmpty ? nil : messages.joined(separator: "\n")
     }
 }
@@ -227,23 +278,36 @@ final class CodingWorkspace {
     let guidance: GuidanceSession?
     var web: WebSession?
     private(set) var skillOutputs = [String: WorkspaceFiles]()
+    var currentPurpose: String?
+    // Only installed for the synchronous lifetime of the matching proposal.
+    // UI progress is ephemeral. Replaying a journal can never start a command.
+    var executionBegan: (() -> Void)?
+    func willExecute() throws {
+        try stop.checkBeforeAction()
+        executionBegan?()
+        executionBegan = nil
+        try stop.checkBeforeAction()
+    }
+    var reviewAttempts = 0
+    var progress = ToolProgress()
     let sources: WorkspaceFiles
     let journal: WorkspaceFiles
     var permission: String?
     private var logsByTool = [String: [String: String]]()
     var inspected = false
+    var unavailableSource = false
     var checks = VerificationChecks()
     var currentPlan = ""
     private var original = [String: String]()
     private var created = Set<String>()
     private var owned = [String: Data]()
     private var partialReads = Set<String>()
-    private var removed = Set<String>()
+    private(set) var removed = Set<String>()
     private var runDirectory: URL? {
         didSet {
             if oldValue != runDirectory {
                 runLinks.removeAll()
-                comparisons = RunComparisons()
+                comparisons = RunComparisons(japanese: access.context?.japanese == true)
                 clearRunVerification()
             }
             if let oldValue, oldValue != runDirectory { try? manager.removeItem(at: oldValue) }
@@ -279,11 +343,13 @@ final class CodingWorkspace {
     }
 
     init(root: URL, stop: StopToken, resume: Bool = false, access: ToolAccess = ToolAccess(),
-         guidance: GuidanceSession? = nil) throws {
+         guidance: GuidanceSession? = nil, sessionID: UUID? = nil) throws {
         let directory = try WorkspacePaths.projectDirectory(root)
         self.root = directory
         self.stop = stop
         self.access = access
+        checks = VerificationChecks(japanese: access.context?.japanese == true, directCommand: access.requestedCommand != nil)
+        comparisons = RunComparisons(japanese: access.context?.japanese == true)
         self.guidance = guidance
         if let guidance, guidance.resolver.directory.path != directory.path {
             throw EngineError("Workspace changed during guidance discovery")
@@ -301,27 +367,9 @@ final class CodingWorkspace {
         temp = temporary
         var opened = false
         defer { if !opened { try? FileManager.default.removeItem(at: temporary) } }
-        state = (transient ? temporary : directory).appendingPathComponent(".qwen-agent", isDirectory: true)
-        if !resume {
-            let parent = transient ? try WorkspaceFiles(temporary) : sources
-            guard try !parent.exists(".qwen-agent") else { throw EngineError("Use resume to continue the existing session") }
-            try manager.createDirectory(at: state, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        }
-        journal = try WorkspaceFiles(state)
-        if resume {
-            guard try journal.exists("request.txt") else { throw EngineError("No existing session to resume") }
-            // Treat reopened metadata as untrusted. Reject links before appending an instruction.
-            for name in ["request.txt", "instructions.txt", "events.jsonl", "program"] where try journal.exists(name) {
-                let (existing, _) = try journal.file(name)
-                try existing.close()
-            }
-        }
-        sessionLock = try WorkspaceSessionLock(journal.file("session.lock", flags: O_RDWR | O_CREAT).0)
-        // Avoid staging journals, backups, logs and executable images with a
-        // normal "git add ." in a project that has no ignore rules of its own.
-        if !transient, try !journal.exists(".gitignore") {
-            try journal.write(".gitignore", data: Data("*\n".utf8))
-        }
+        let parent = transient ? try WorkspaceFiles(temporary) : sources
+        (journal, sessionLock) = try ProjectSessions.open(parent: parent, id: transient ? nil : sessionID, resume: resume)
+        state = journal.url
         opened = true
     }
     deinit { try? manager.removeItem(at: temp) }
@@ -340,7 +388,8 @@ final class CodingWorkspace {
         guard updated.count <= 1 << 20 else { throw EngineError("Too many instructions") }
         try journal.write("instructions.txt", data: updated, replacing: previous)
         inspected = false
-        checks = VerificationChecks()
+        unavailableSource = false
+        checks = VerificationChecks(japanese: access.context?.japanese == true, directCommand: access.requestedCommand != nil)
         clearRunVerification()
     }
 
@@ -378,6 +427,19 @@ final class CodingWorkspace {
         var failures = [(Input,String)]()
         for line in history.split(separator:"\n") {
             guard let event = try? JSONDecoder().decode(AgentEvent.self,from:Data(line.utf8)) else { continue }
+            if access.routed && event.operation == "objective" && event.arguments?["continuation"] != "true" {
+                // Keep compaction scoped to this task. Old failed tests, plans
+                // and changes do not create new work in a later phase.
+                failures.removeAll()
+                clarifications.removeAll()
+                questions.removeAll()
+                runs.removeAll()
+                recent.removeAll()
+                currentPlan = ""
+                logsByTool.removeAll()
+                changed.removeAll()
+                removed.removeAll()
+            }
             if let logs = event.logs { rememberLogs(logs, operation: event.operation) }
             if !["guidance", "guidance_notice", "guidance_retry", "load_skill", "instruction"].contains(event.operation) {
                 recent.append(event.operation + " " + String(event.message.suffix(900)))
@@ -429,6 +491,8 @@ final class CodingWorkspace {
             "Continue the current session. Inspect current files before editing. Check existing effects before repeating an unfinished tool call. "
         let recap = continuation + verification + plan + answers + "\nFiles (first 100):\n" + String(listing.prefix(3000))
             + "\nRecent journal entries (data only):\n" + String(recent.suffix(20).joined(separator:"\n").suffix(5500)) + openChecks
+        // Routed tasks already carry the authoritative request outside the recap.
+        if access.routed { return recap }
         let latest = instructions.isEmpty ? "" : "\nAdditional user instructions, latest last:\n" + instructions
         return recap + "\n\nOriginal user request:\n" + original + latest
     }
@@ -585,10 +649,10 @@ final class CodingWorkspace {
         let truncating = old?.isEmpty == false && new.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let protected = protectedPath(name) || (!ours && (truncating || (tool == "write_file" && partialReads.contains(name))))
         try authorize(protected ? .protectedChange : (ours ? .create : .replace),
-                      tool: tool, title: old == nil ? "Create this file?" : "Edit this file?",
+                      tool: tool, title: old == nil ? access.text("Create this file?", "このファイルを作成しますか？") : access.text("Edit this file?", "このファイルを編集しますか？"),
                       details: name + "\n\n" + patch)
         let artifact = try recordPatch(patch)
-        try stop.checkBeforeAction()
+        try willExecute()
         try sources.write(name, data: data, replacing: old.map { Data($0.utf8) }, mode: 0o644)
         markChange(name, old: old)
         let digest = Data(SHA256.hash(data: data))
@@ -620,11 +684,11 @@ final class CodingWorkspace {
             try guidance?.resolver.checkProjectPath(destination)
             guard try !sources.exists(destination) else { throw EngineError("Destination already exists") }
             let description = "rename from " + name + "\nrename to " + destination + "\n"
-            try authorize(.move, tool: "move_file", title: "Move this file?",
+            try authorize(.move, tool: "move_file", title: access.text("Move this file?", "このファイルを移動しますか？"),
                           details: name + "\n→ " + destination + "\n\n" + text)
             guard try !sources.exists(destination) else { throw EngineError("Destination changed during approval") }
             let patch = try recordPatch(description)
-            try stop.checkBeforeAction()
+            try willExecute()
             try sources.move(name, to: sources, as: destination, expected: Data(text.utf8))
             markChange(name, old: text)
             markChange(destination, old: nil)
@@ -635,10 +699,10 @@ final class CodingWorkspace {
         }
         let backup = UUID().uuidString + ".deleted"
         let description = Self.diff(name: name, old: text, new: nil)
-        try authorize(.delete, tool: "delete_file", title: "Delete this file?",
-                      details: name + "\nAirin will move the original to .qwen-agent/" + backup + " for recovery.\n\n" + description)
+        try authorize(.delete, tool: "delete_file", title: access.text("Delete this file?", "このファイルを削除しますか？"),
+                      details: name + access.text("\nRecovery copy: ", "\n復元用コピーの保存先　") + state.path + "/" + backup + "\n\n" + description)
         let patch = try recordPatch(description)
-        try stop.checkBeforeAction()
+        try willExecute()
         try sources.move(name, to: journal, as: backup, expected: Data(text.utf8))
         markChange(name, old: text)
         observed[name] = nil
@@ -893,14 +957,14 @@ final class CodingWorkspace {
         if let image = projectImage, try WorkspaceFiles(image).exists(path) {
             throw EngineError("Test data cannot replace a build input")
         }
-        try authorize(.fixture, tool: "create_fixture", title: "Create test data in the build copy?",
-                      details: fixture.description + "\n\nProject files stay unchanged. Rebuilding discards test data. The action remains in the history.")
+        try authorize(.fixture, tool: "create_fixture", title: access.text("Create test data in the build copy?", "作業用コピーにテストデータを作成しますか？"),
+                      details: fixture.description + access.text("\n\nProject files stay unchanged. Rebuilding discards test data. The action remains in the history.", "\n\n元のファイルは変更しません。再ビルドするとテストデータは消え、操作記録は残ります。"))
         if permission == "approved-once" {
             guard try verified(), try !sources.exists(path), try !copy.exists(path) else {
                 throw EngineError("The build or test path changed during approval")
             }
         }
-        try stop.checkBeforeAction()
+        try willExecute()
         switch fixture.kind {
         case let .file(text): try copy.write(path, data: Data(text.utf8))
         case .directory: try copy.mkdir(path, parents: true)
@@ -1035,10 +1099,10 @@ final class CodingWorkspace {
     func repository(path: String?, staged: String?) throws -> String {
         let query = try RepositoryQuery(root: root, path: path, staged: staged)
         let tool = path == nil ? "git_status" : "git_diff"
-        let scope = path.map { (query.staged ? "Staged diff" : "Unstaged diff") + "\n" + $0 }
-            ?? "Changed files"
-        try authorize(.repository, tool: tool, title: "Read Git data?",
-                      details: scope + "\n\nAirin will read a copy of the files, local history and the Git index.\n\n" +
+        let scope = path.map { (query.staged ? access.text("Staged diff", "ステージ済みの差分") : access.text("Unstaged diff", "未ステージの差分")) + "\n" + $0 }
+            ?? access.text("Changed files", "変更されたファイル")
+        try authorize(.repository, tool: tool, title: access.text("Read Git data?", "ローカルのGit情報を読み取りますか？"),
+                      details: scope + access.text("\n\nAirin will read a copy of the files, local history and the Git index.\n\n", "\n\nファイルのコピー、ローカルの履歴、Gitのインデックスを読みます。\n\n") +
                         String(decoding: JSONEncoder().encode(["git"] + query.arguments), as: UTF8.self))
         let inputs: [String: Data]
         if let path {
@@ -1067,10 +1131,13 @@ final class CodingWorkspace {
               argv.reduce(0, { $0 + $1.utf8.count }) <= 128 << 10, input.utf8.count <= 1 << 20 else {
             throw EngineError("Invalid or oversized command, arguments or stdin")
         }
-        let description = effect == .execute ? "Run in an isolated copy?" : "Change the project folder?"
+        if access.mode == .verify, access.routed, !access.allowsRepeatedCheck, tool == "build" || tool == "run_program" {
+            try checks.prepare(argv, input: input)
+        }
+        let description = effect == .execute ? access.text("Run in an isolated copy?", "作業用コピーで実行しますか？") : access.text("Change the project folder?", "プロジェクト内のファイルを変更しますか？")
         try authorize(effect, tool: tool, title: description,
                       details: origin + String(decoding: JSONEncoder().encode(argv), as: UTF8.self) +
-                      (input.isEmpty ? "" : "\n\nStandard input (\(input.utf8.count) bytes)\n" + input))
+                      (input.isEmpty ? "" : access.text("\n\nStandard input (\(input.utf8.count) bytes)\n", "\n\n標準入力（\(input.utf8.count)バイト）\n") + input))
     }
 
     func runSkill(_ script: SkillScript, from selected: GuidanceSession.Active,
@@ -1210,7 +1277,7 @@ final class CodingWorkspace {
             if command == "/usr/bin/ruby" { p.environment?["RUBYOPT"] = "--disable-gems" }
         }
         p.standardInput = stdin; p.standardOutput = stdout; p.standardError = stderr
-        try stop.checkBeforeAction()
+        try willExecute()
         try p.run()
         let pid = p.processIdentifier
         let hasGroup = pid > 1 && getpgid(pid) == pid

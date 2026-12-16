@@ -8,8 +8,9 @@ struct InferenceMonitorView: View {
 
     var body: some View {
         MonitorDashboard(run: session.monitor, settings: session.monitor.settings ?? session.settings,
-                         machine: machine, now: now, interaction: session.interaction?.kind,
-                         stopping: session.stopping, pending: !session.pending.isEmpty)
+                         machine: machine, now: now, interaction: session.active?.interaction?.kind,
+                         stopping: session.active?.stopping ?? false, pending: session.active?.pending.isEmpty == false,
+                         showActive: session.showActive)
             .task {
                 let sampler = MachineSampler()
                 while !Task.isCancelled {
@@ -60,6 +61,7 @@ struct MonitorDashboard: View {
     var interaction: AgentInteraction.Kind?
     var stopping = false
     var pending = false
+    var showActive: () -> Void = {}
     @Environment(\.openWindow) private var openWindow
 
     private var snapshot: InferenceSnapshot { run.latest }
@@ -164,7 +166,7 @@ struct MonitorDashboard: View {
                     }
                 }
                 if interaction != nil && !stopping {
-                    Button("Review in Main Window", action: { openWindow(id: "main") }).buttonStyle(.link)
+                    Button("Review in Main Window", action: { showActive(); openWindow(id: "main") }).buttonStyle(.link)
                 } else {
                     Text(verbatim: model + "  ·  " + weights).lineLimit(1).truncationMode(.middle)
                         .font(.callout).foregroundStyle(.secondary)

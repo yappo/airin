@@ -205,10 +205,10 @@ struct WorkspaceFiles {
         return value
     }
 
-    func mkdir(_ name: String, parents: Bool) throws {
+    func mkdir(_ name: String, parents: Bool, mode: mode_t = 0o755) throws {
         let (directory, leaf) = try parent(name, create: parents)
         defer { withExtendedLifetime(directory) {} }
-        if mkdirat(directory.fileDescriptor, leaf, 0o755) != 0 {
+        if mkdirat(directory.fileDescriptor, leaf, mode) != 0 {
             guard parents, errno == EEXIST else { throw EngineError("Cannot create directory") }
             _ = try parent(name + "/check", create: false)
         }

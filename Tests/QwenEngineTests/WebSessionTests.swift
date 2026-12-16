@@ -273,20 +273,27 @@ func webDenialCancellationAndUnissuedRefsCannotSend() throws {
     #expect(WebSession(request:request,access:offline,tokenizer:tokenizer,context:8192,stop:stop,transport:wire) == nil)
     #expect(throws: EngineError.self) { try AgentTools.validate(queryCall, access:offline) }
     var access = ToolAccess { prompt in
+        #expect(prompt.japanese && !prompt.purpose.isEmpty)
+        #expect(prompt.title.contains("検索"))
         #expect(!prompt.respond(.answer("yes")))
         prompt.respond(.deny)
     }
     access.web = .ask
+    access.context = TurnContext(request)
     let session = try #require(WebSession(request:request,access:access,tokenizer:tokenizer,context:8192,stop:stop,transport:wire))
     #expect(session.refs.contains("u1"))
     var text = ""
     let fragment = try #require(session.stream({ text += $0 }))
     for piece in ["通常の応答", " 3 <", " 5", "<to", "ol_call>", "<function=secret>"] { fragment(piece) }
     #expect(text == "通常の応答 3 < 5")
-    let data = try session.perform(fetch,remaining:8000) { _ in }
+    let data = try session.perform(fetch,remaining:8000) { _ in Issue.record("Unexpected tool event for a guessed ref") }
     #expect(session.stream({ _ in }) == nil)
-    #expect(data.contains("failed"))
-    #expect(throws: WebFailure.denied) { try session.perform(queryCall,remaining:8000) { _ in } }
+    #expect(data.contains("failed") && data.contains("u1"))
+    #expect(!session.used && !session.canContinueChat)
+    var events = [AgentEvent]()
+    #expect(throws: WebFailure.denied) { try session.perform(queryCall,remaining:8000) { events.append($0) } }
+    #expect(events.map(\.operation) == ["start", "denied"])
+    #expect(events.last?.message.contains("送信") == true)
     #expect(wire.sent.isEmpty)
     let g = StopToken()
     var correction = ToolAccess { interaction in
@@ -300,6 +307,54 @@ func webDenialCancellationAndUnissuedRefsCannotSend() throws {
     stop.cancel()
     #expect(throws: CancellationError.self) { try session.perform(fetch,remaining:8000) { _ in } }
     #expect(wire.sent.isEmpty)
+}
+
+@Test(.enabled(if: vocabulary))
+func webRejectsGuessedRefsBeforePermissionsAndRecoversThroughSearch() throws {
+    let tokenizer = try QwenTokenizer(directory: model)
+    let wire = WebFixture()
+    let request = "公式資料を検索して"
+    var access = ToolAccess { prompt in
+        #expect(prompt.tool == "web_search")
+        prompt.respond(.allowOnce)
+    }
+    access.context = TurnContext(request)
+    access.web = .ask
+    let session = try #require(WebSession(request: request, access: access, tokenizer: tokenizer,
+                                          context: 8192, stop: StopToken(), transport: wire))
+    #expect(session.canContinueChat)
+    let retry = try session.next(tokens(fetch, tokenizer), text: "", remaining: 7500) { _ in
+        Issue.record("Guessed page cannot start a tool")
+    }
+    guard case .feedback(let feedback) = retry else { Issue.record("Expected a correction"); return }
+    #expect(feedback.contains("web_search") && !session.used && !session.canContinueChat)
+    #expect(wire.sent.isEmpty && session.sources.isEmpty)
+    _ = try session.perform(queryCall, remaining: 7000) { _ in }
+    _ = try session.perform(localRead, remaining: 6600) { _ in Issue.record("Cannot read a snippet as a page") }
+    #expect(session.needsPage && session.sources.isEmpty)
+    #expect(throws: WebFailure.unavailable) { try session.perform(localRead, remaining: 6400) { _ in } }
+    _ = try session.perform(fetch, remaining: 6000) { _ in }
+    #expect(session.sources.count == 1 && wire.submittedQueries == 1)
+    #expect(try session.checkAnswer("17時 [W1]") == .answer("17時 [W1]"))
+}
+
+@Test(.enabled(if: vocabulary))
+func webCitationDoesNotValidateAnInventedLink() throws {
+    let tokenizer = try QwenTokenizer(directory: model)
+    let wire = WebFixture()
+    var access = ToolAccess()
+    access.web = .url(try WebPolicy.page(pageURL))
+    let session = try #require(WebSession(request: "読んで", access: access, tokenizer: tokenizer,
+                                          context: 8192, stop: StopToken(), transport: wire))
+    _ = try session.perform(#require(session.initial), explicit: true, remaining: 7000) { _ in }
+    let sent = wire.sent.count
+    guard case .feedback = try session.checkAnswer("17時 [W1] https://docs.example.org/invented/（注）") else {
+        Issue.record("URL with a valid host and invalid path was accepted"); return
+    }
+    let corrected = "17時 [W1] " + pageURL
+    #expect(try session.checkAnswer(corrected) == .answer(corrected))
+    #expect(throws: EngineError.self) { try session.checkAnswer("[資料](https://fake.example.org/) [W1]") }
+    #expect(wire.sent.count == sent)
 }
 
 @Test(.enabled(if: vocabulary))

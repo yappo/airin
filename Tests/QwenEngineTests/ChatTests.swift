@@ -40,7 +40,9 @@ func chatResumesAfterIdleWithTheSameAnswers() throws {
             }
             try monitor.check(device)
             let start = ProcessInfo.processInfo.systemUptime
-            let reply = try agent.chat(message, continuing:i > 0, seed:i == 0 ? 207196387 : nil, generation:.verified)
+            var access = ToolAccess()
+            access.context = TurnContext(message, now: Date(timeIntervalSince1970: 1_800_000_000 + Double(i) * 50))
+            let reply = try agent.chat(message, continuing:i > 0, seed:i == 0 ? 207196387 : nil, generation:.verified, access: access)
             let turn = Turn(pause:pause,index:i,start:start,end:ProcessInfo.processInfo.systemUptime,reply:reply)
             try file.write(contentsOf:JSONEncoder().encode(turn) + [10])
             try file.synchronize()
@@ -71,30 +73,38 @@ func chatAppendsOnlyNewInputAndResetsBetweenConversations() throws {
     #expect(throws: EngineError.self) { try agent.chat(second, continuing:true) }
     #expect(throws: EngineError.self) { try agent.chat("  ") }
 
+    let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
+    let date = try #require(ISO8601DateFormatter().date(from: "2026-12-14T14:58:00Z"))
+    let before = TurnContext(first, now: date, timeZone: tokyo)
+    let after = TurnContext(second, now: date.addingTimeInterval(900), timeZone: tokyo)
+    var access = ToolAccess()
+    access.context = before
     var fragments = [String]()
-    let initial = try agent.chat(first, seed:981, generation:.verified, partial:{ fragments.append($0) })
+    let initial = try agent.chat(first, seed:981, generation:.verified, access: access, partial:{ fragments.append($0) })
     #expect(!initial.text.isEmpty)
     #expect(fragments.joined().trimmingCharacters(in:.whitespacesAndNewlines) == initial.text)
-    let input = try agent.tokenizer.chatPrompt(first, system:Conversation.system, effort:"off")
+    let input = try agent.tokenizer.replayChat([], request: first, context: before)
     #expect(initial.metrics.inputTokens == input.count)
     #expect(initial.metrics.peakContextTokens == input.count + initial.metrics.generatedTokens)
     #expect(initial.metrics.verification != nil)
 
-    let next = try agent.chat(second, continuing:true)
+    access.context = after
+    let next = try agent.chat(second, continuing:true, access: access)
     let followUpCount = try 1 + agent.tokenizer.encode("\n").count +
-        agent.tokenizer.frame(role:"user", content:second).count + agent.tokenizer.assistantPrefix(effort:"off").count
+        agent.tokenizer.question(second, context: after).count + agent.tokenizer.assistantPrefix(effort:"off").count
     #expect(next.metrics.inputTokens == followUpCount)
     #expect(next.metrics.peakContextTokens == initial.metrics.peakContextTokens + followUpCount + next.metrics.generatedTokens)
     #expect(next.seed == initial.seed)
 
     let storage = try #require(agent.conversation?.verified?.draft.storage)
-    let reset = try agent.chat(first, seed:981, generation:.verified)
+    access.context = before
+    let reset = try agent.chat(first, seed:981, generation:.verified, access: access)
     #expect(reset.text == initial.text)
     #expect(reset.metrics.cachedInputTokens > 0)
     #expect(reset.metrics.inputTokens + reset.metrics.cachedInputTokens == input.count)
     #expect(next.metrics.cachedInputTokens == 0)
     let prefix = try #require(agent.toolPrefixes[.chat])
-    let fixed = try agent.tokenizer.chatInstructions(web: .off)
+    let fixed = try agent.tokenizer.chatInstructions(web: .off, japanese: before.japanese)
     #expect(fixed.starts(with: prefix.tokens))
     #expect(prefix.tokens.count.isMultiple(of: agent.decoder.prefillWidth))
     #expect(reset.metrics.peakContextTokens == initial.metrics.peakContextTokens)
@@ -116,10 +126,19 @@ func chatAppendsOnlyNewInputAndResetsBetweenConversations() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at:directory, withIntermediateDirectories:false)
     defer { try? FileManager.default.removeItem(at:directory) }
+    // Cancellation while interpreting the user message must precede any
+    // workspace access. After the objective is accepted we still record metrics.
+    let deciding = StopToken()
+    #expect(throws: CancellationError.self) {
+        try agent.implement("テキストを読み込むCLIを作る", workspace:directory, generation:.verified, stop:deciding) {
+            if $0.operation == "progress" { deciding.cancel() }
+        }
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
     let projectStop = StopToken()
     #expect(throws: CancellationError.self) {
         try agent.implement("テキストを読み込むCLIを作る", workspace:directory, generation:.verified, stop:projectStop) {
-            if $0.operation == "progress" { projectStop.cancel() }
+            if $0.operation == "objective" { projectStop.cancel() }
         }
     }
     let files = try FileManager.default.contentsOfDirectory(at:directory.appendingPathComponent(".qwen-agent"),
@@ -140,16 +159,23 @@ func replayUsesChatFramesForEveryCompletedExchange() throws {
         ChatExchange(request: "木曜に変更しました。", answer: "出発は不明で、到着は木曜です。")
     ]
     let next = "到着する曜日は？"
-    var expected = try tokenizer.chatPrompt(history[0].request, system: Conversation.system, effort: "off")
+    let context = TurnContext(next, now: Date(timeIntervalSince1970: 1_800_000_000))
+    var expected = try tokenizer.chatPrompt(history[0].request, system: Conversation.japanese, effort: "off")
     for (i, turn) in history.enumerated() {
         expected += tokenizer.encode(turn.answer)
         expected.append(try tokenizer.special("<|im_end|>"))
         expected += tokenizer.encode("\n")
+        if i == 1 { expected += try tokenizer.frame(role: "system", content: context.questionInstruction) }
         expected += try tokenizer.frame(role: "user", content: i == 0 ? history[1].request : next)
         expected += try tokenizer.assistantPrefix(effort: "off")
     }
-    let input = try tokenizer.replayChat(history, request: next)
+    let input = try tokenizer.replayChat(history, request: next, context: context)
     #expect(input == expected)
-    let fresh = try tokenizer.chatPrompt(next, system: Conversation.system, effort: "off")
-    #expect(try tokenizer.replayChat([], request: next) == fresh)
+    let fresh = try tokenizer.chatInstructions(web: .off, japanese: true) + tokenizer.question(next, context: context)
+        + tokenizer.assistantPrefix(effort: "off")
+    #expect(try tokenizer.replayChat([], request: next, context: context) == fresh)
+    let english = try tokenizer.chatInstructions(web: .off, japanese: false)
+    #expect(try tokenizer.chatSystem(Conversation.system, effort: "off") == english)
+    #expect(!fresh.starts(with: english))
+    #expect(tokenizer.decode(input).components(separatedBy: context.instruction).count == 2)
 }

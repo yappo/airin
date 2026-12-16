@@ -97,8 +97,8 @@ struct OutputPanel: View {
 extension ToolUsage.Outcome {
     var symbol: some View {
         Image(systemName: self == .done ? "checkmark.circle.fill" :
-              self == .running ? "clock" : "exclamationmark.circle.fill")
-            .foregroundStyle(self == .done ? Color.green : self == .running ? .purple : .orange)
+              self == .running ? "clock" : self == .proposed ? "circle.dashed" : "exclamationmark.circle.fill")
+            .foregroundStyle(self == .done ? Color.green : self == .running ? .purple : self == .proposed ? .secondary : .orange)
     }
 }
 

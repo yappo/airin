@@ -29,10 +29,13 @@ project="$(mktemp -d)"
 "$agent" implement "$model" "$project" "行数を数える Python の CLI を作り、テストしてください。" --permissions confirm --web off
 ```
 
-中断した作業を再開するには `"$agent" resume "$model" "$project" "" --web off` を実行します。追加の指示があれば空文字列の部分に入れます。CLI とアプリはプロジェクトの `.qwen-agent/` にある履歴を共有しています。別のプロセスから再開する前に、進行中の作業を終了してください。
+中断した作業を再開するには `"$agent" resume "$model" "$project" "" --web off` を実行します。追加の指示があれば空文字列の部分に入れます。CLI とアプリはプロジェクトの `.qwen-agent/` にある履歴を共有しています。最初のセッションは従来の場所を使います。アプリで追加のセッションを Control キーを押しながらクリックし、**Copy Session ID** で識別子をコピーできます。別セッションでも書き込み用のロックは同じフォルダで共有します。別のプロセスから再開する前に、進行中の作業を終了してください。
+
+`implement` や `resume` に質問だけを渡すと、Airin はその発言を解釈し直します。説明だけの回答や一時的な評価と検証はプロジェクトの作業記録に追記しません。デスクトップアプリがこの Mac に別途保存した補足の会話は CLI からは参照しません。
 
 | オプション | 指定できる値 |
 | --- | --- |
+| `--session UUID` | `implement` で追加のセッションを作成し、`resume` で同じ識別子を指定します。省略時は最初のセッションが対象です。 |
 | `--permissions` | `standard`（初期値）、`confirm`（Always Ask）、`workspace`（Auto Edit）、`read-only`、`verify`。後ろの2つは結果が残らず、作業の再開には使えません。[操作の権限](settings.md)も参照してください。 |
 | `--web` | 対話形式のターミナルでは `ask`、それ以外は `off` が初期値です。今回の依頼だけ検索やページの読み取りを許可するには、`--web-query` か `--web-url` を単独で指定します。 |
 | `--guidance` | `workspace`（初期値）、`codex`、`off`。スキルを選ぶときは、スキルごとに `--skill NAME` を付けます。 |
@@ -78,6 +81,14 @@ zsh Scripts/package-app.sh
 ```
 
 通常のテストでは、追加データや外部サービス、モデルでの推論が必要な一部の項目をスキップします。手元のモデルを読み込むテストは `AIRIN_TEST_MODEL="$model" swift test --filter existingHuggingFaceSnapshot` で実行できます。`AIRIN_TEST_DOWNLOAD=1 swift test --filter modelDownloadFromHuggingFace` は約5 MB のファイルを実際にダウンロードして検証します。性能の測定方法は[ベンチマーク](benchmarks.md)をご覧ください。
+
+次のテストは手元のモデルで、最新の発言に応じた動作、評価中の割り込み、日時、言語、アプリの入力欄とセッション切り替えを確認します。テスト用の一時フォルダを使います。
+
+```sh
+AIRIN_INTENT_MODEL="$model" AIRIN_TURN_MODEL="$model" AIRIN_DESKTOP_MODEL="$model" \
+  AGENT_LAYOUT_PREVIEWS="$PWD/.build/airin-previews" \
+  swift test --no-parallel --filter 'ProjectIntentTests|ProjectWindowTests|AgentDesktopTests.LayoutTests'
+```
 
 [ビルドスクリプト](../../Scripts/package-app.sh)は [Package.resolved](../../Package.resolved) で指定したライブラリを使い、Metal シェーダーをコンパイルして `.build/Airin.app` と `.build/Airin.zip` を作ります。ZIP を展開して署名を再度検証します。一般配布用の署名と公証は別途行う必要があります。モデルや実行ログ、署名用の秘密鍵はリポジトリに含めないでください。
 

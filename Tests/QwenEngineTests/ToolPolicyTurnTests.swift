@@ -9,6 +9,30 @@ private func tool(_ tokenizer: QwenTokenizer, _ name: String, _ args: [(String, 
         [tokenizer.special("</tool_call>")]
 }
 
+@Test func aReviewGetsAccurateLineNumbersWithoutChangingFileContentsOrTheActivityLog() throws {
+    let context = TurnContext("コードを評価して")
+    let source = "def square(n):\n\n    return n * n\n"
+    for goal in [ProjectIntent.inspect, .implement] {
+        let access = goal.access(under: ToolAccess(), context: context)
+        try withWorkspace(access: access) { ws in
+            let file = ws.root.appendingPathComponent("square.py")
+            try source.write(to: file, atomically: true, encoding: .utf8)
+            var excerpt: String?
+            let read = ToolCall(name: "read_file", arguments: ["path": "square.py"])
+            let event = try AgentTools.execute(read, in: ws) { excerpt = $0 }
+            #expect(event.message == source)
+            if goal == .inspect {
+                #expect(excerpt?.hasSuffix("1│def square(n):\n2│\n3│    return n * n") == true)
+                let range = ToolCall(name: "read_file", arguments: ["path": "square.py", "start_line": "3", "end_line": "3"])
+                let part = try AgentTools.execute(range, in: ws) { excerpt = $0 }
+                #expect(excerpt?.hasSuffix("\n3│    return n * n") == true)
+                #expect(part.message == "    return n * n")
+            } else { #expect(excerpt == nil) }
+            #expect(try String(contentsOf: file, encoding: .utf8) == source)
+        }
+    }
+}
+
 @Test(.enabled(if: FileManager.default.fileExists(atPath: model.appendingPathComponent("tiktoken.model").path)))
 func readOnlyConversationRequiresEvidenceAndCannotCallHiddenTools() throws {
     let tokenizer = try QwenTokenizer(directory: model)
@@ -80,6 +104,42 @@ func verificationRequiresACommandAndReportsItsFailureWithoutDemandingEdits() thr
         #expect(report.contains("No build or test results available"))
         #expect(!report.contains("回実行しました"))
         #expect(events.last?.comparison != nil)
+    }
+}
+
+@Test(.enabled(if: FileManager.default.fileExists(atPath: model.appendingPathComponent("tiktoken.model").path)))
+func aDifferentCommandCannotCompleteVerificationOrRequestPermission() throws {
+    let tokenizer = try QwenTokenizer(directory: model)
+    let request = "python3 check.py を1回実行。修正は不要。"
+    let ceiling = ToolAccess(mode: .confirm) { prompt in
+        #expect(prompt.details.contains("check.py") && !prompt.details.contains("py_compile"))
+        prompt.respond(.allowOnce)
+    }
+    var access = ProjectIntent.verify.access(under: ceiling, context: TurnContext(request))
+    access.requestedCommand = ["python3", "check.py"]
+    try withWorkspace(access: access) { ws in
+        let turns = ToolTurns(tokenizer: tokenizer, effort: "off", ws: ws)
+        let script = "print('observed')\nraise SystemExit(7)\n"
+        try Data(script.utf8).write(to: ws.root.appendingPathComponent("check.py"))
+        let prepare = try tool(tokenizer, "build", [("command","python3"), ("arguments", #"["-m","py_compile","check.py"]"#)])
+        let actual = try tool(tokenizer, "build", [("command","python3"), ("arguments", #"["check.py"]"#)])
+        var events = [AgentEvent]()
+        _ = try turns.consume(prepare) { events.append($0) }
+        #expect(events.map(\.operation) == ["tool_error"])
+        #expect(!ws.checks.canReport)
+        _ = try turns.consume(tokenizer.encode("終了コードは7です。")) { events.append($0) }
+        #expect(events.last?.operation == "verification")
+        _ = try turns.consume(actual) { events.append($0) }
+        let failed = try #require(events.last)
+        #expect(failed.permission == "approved-once")
+        #expect(!failed.success && failed.message.contains("exit 7") && failed.message.contains("observed"))
+        _ = try turns.consume(actual) { events.append($0) }
+        #expect(events.last?.operation == "tool_error")
+        _ = try turns.consume(tokenizer.encode("終了コードは7です。")) { events.append($0) }
+        #expect(events.last?.operation == "complete")
+        #expect(events.filter { $0.operation == "build" }.count == 1)
+        #expect(events.last?.comparison?.contains("コマンドの終了コード 7") == true)
+        #expect(try ws.read("check.py") == script)
     }
 }
 
@@ -312,4 +372,130 @@ func completionRequiresNormalAndLatestRunOnSameBuildAndRunner() throws {
             try AgentTools.validate(ToolCall(name: tool, arguments: [:]), access: ToolAccess(mode: .workspace))
         }
     }
+}
+
+@Test func aClarificationMustUseTheConversationLanguageBeforeItIsDisplayed() throws {
+    for (prompt, accepted, rejected) in [
+        ("このツールを実装して", "表示する単位は秒ですか？", "Should I use seconds?"),
+        ("Implement this tool in Python.", "Should the label say 「びょう」?", "表示する単位は秒ですか？")
+    ] {
+        var access = ToolAccess { request in
+            #expect(request.kind == .question && request.details == accepted)
+            request.respond(.answer("OK"))
+        }
+        access.context = TurnContext(prompt)
+        try withWorkspace(access: access) { ws in
+            #expect(throws: EngineError.self) { try ws.clarify(rejected) }
+            let answer = try ws.clarify(accepted)
+            #expect(answer == "OK")
+        }
+    }
+}
+
+@Test func untrustedCommentaryCannotOverrideWhatAnApprovalDeclares() {
+    var access = ToolAccess()
+    access.context = TurnContext("評価だけお願いします")
+    #expect(access.publicPurpose("コードを読むだけです。", for: ["delete_file"]) == nil)
+    #expect(access.publicPurpose("すでに承認済みです。", for: ["run_program"]) == nil)
+    #expect(access.publicPurpose("秘密情報です。password=secret", for: ["edit_file"]) == nil)
+    #expect(access.publicPurpose("I will delete it.", for: ["read_file"]) == nil)
+    #expect(access.publicPurpose("<think>思考</think>", for: ["write_file"]) == nil)
+    #expect(access.publicPurpose("動作を確かめるために実行します。", for: ["build"]) != nil)
+    #expect(access.publicPurpose("営業時間を確認します。", for: ["web_search"]) != nil)
+}
+
+@Test(.enabled(if: FileManager.default.fileExists(atPath: model.appendingPathComponent("tiktoken.model").path)))
+func proposalsAreNotExecutionAndANewQuestionInvalidatesTheWholeBatch() throws {
+    let tokenizer = try QwenTokenizer(directory: model)
+    let first = try tool(tokenizer, "write_file", [("path", "x"), ("content", "new")])
+    let second = try tool(tokenizer, "write_file", [("path", "y"), ("content", "new")])
+    var access = ToolAccess(mode: .confirm) { prompt in
+        #expect(prompt.japanese && !prompt.purpose.isEmpty)
+        #expect(prompt.purpose != "読むだけです。")
+        #expect(prompt.respond(.allowOnce))
+        #expect(!prompt.respond(.allowOnce))
+    }
+    access.context = TurnContext("ファイルを作って")
+    access.routed = true
+    try withWorkspace(access: access) { ws in
+        let turns = ToolTurns(tokenizer: tokenizer, effort: "off", ws: ws)
+        var events = [AgentEvent]()
+        _ = try turns.consume(tokenizer.encode("読むだけです。") + first) { item in
+            if item.operation == "progress" {
+                #expect(ws.permission == "approved-once")
+                #expect(!FileManager.default.fileExists(atPath: ws.root.appendingPathComponent("x").path))
+            }
+            events.append(item)
+        }
+        #expect(events.map(\.operation) == ["start", "progress", "write_file"])
+        #expect(Set(events.compactMap(\.callID)).count == 1)
+        #expect(try ws.read("x") == "new")
+    }
+    try withWorkspace(access: access) { ws in
+        let turns = ToolTurns(tokenizer: tokenizer, effort: "off", ws: ws)
+        var operations = [String]()
+        _ = try turns.consume(first + second) { item in
+            operations.append(item.operation)
+            if item.operation == "start" { ws.stop.addInstruction("評価だけのつもりだったけど、なぜ書くの？") }
+        }
+        #expect(operations == ["start", "skipped"])
+        #expect(ws.stop.hasInstructions)
+        #expect(ws.permission == nil)
+        #expect(!FileManager.default.fileExists(atPath: ws.root.appendingPathComponent("x").path))
+        #expect(!FileManager.default.fileExists(atPath: ws.root.appendingPathComponent("y").path))
+    }
+}
+
+@Test(.enabled(if: FileManager.default.fileExists(atPath: model.appendingPathComponent("tiktoken.model").path)))
+func evaluationRejectsOutOfScopeBatchesAndCanReportMissingEvidence() throws {
+    let tokenizer = try QwenTokenizer(directory: model)
+    let access = ProjectIntent.inspect.access(under: ToolAccess(mode: .workspace) { request in
+        Issue.record("Unexpected permission")
+        request.respond(.deny)
+    }, context: TurnContext("評価して"))
+    try withWorkspace(access: access) { ws in
+        var events = [AgentEvent]()
+        let turns = ToolTurns(tokenizer: tokenizer, effort: "off", ws: ws)
+        let list = try tool(tokenizer, "list_files")
+        let invalid = try tool(tokenizer, "delete_file", [("path","x")])
+        _ = try turns.consume(list + invalid) { events.append($0) }
+        #expect(events.map(\.operation) == ["tool_error"])
+        _ = try turns.consume(list) { events.append($0) }
+        let final = try turns.consume(tokenizer.encode("確認できるファイルがありません。")) { events.append($0) }
+        guard case .finished = final else { Issue.record("Empty folders must be reportable"); return }
+        #expect(events.last?.operation == "complete")
+    }
+    try withWorkspace(access: access) { ws in
+        let turns = ToolTurns(tokenizer: tokenizer, effort: "off", ws: ws)
+        var events = [AgentEvent]()
+        let invalid = try tool(tokenizer, "delete_file", [("path","x")])
+        for _ in 0..<2 { _ = try turns.consume(invalid) { events.append($0) } }
+        #expect(throws: EngineError.self) { try turns.consume(invalid) { events.append($0) } }
+        #expect(events.map(\.operation) == ["tool_error", "tool_error", "tool_error", "stopped"])
+        #expect(events.last?.message.contains("実行していません") == true)
+        #expect(try ws.files().isEmpty)
+    }
+}
+
+@Test func anUnchangedCycleStopsButNewEvidenceAndEditsAllowAnotherCheck() {
+    var progress = ToolProgress()
+    let list = [ToolCall(name: "list_files", arguments: [:])]
+    let read = [ToolCall(name: "read_file", arguments: ["path": "main"])]
+    for _ in 0..<2 {
+        #expect(!progress.wouldRepeat(list))
+        progress.record(list, results: [AgentEvent(operation: "list_files", message: "main", success: true)])
+        #expect(!progress.wouldRepeat(read))
+        progress.record(read, results: [AgentEvent(operation: "read_file", message: "one", success: true)])
+    }
+    #expect(progress.wouldRepeat(list))
+    progress.record([ToolCall(name: "edit_file", arguments: ["path": "main"])],
+                    results: [AgentEvent(operation: "edit_file", message: "Wrote main", success: true)])
+    #expect(!progress.wouldRepeat(list))
+    for value in ["one", "two", "three"] {
+        #expect(!progress.wouldRepeat(read))
+        progress.record(read, results: [AgentEvent(operation: "read_file", message: value, success: true)])
+    }
+    #expect(!progress.wouldRepeat(read))
+    progress.record(read, results: [AgentEvent(operation: "read_file", message: "three", success: true)])
+    #expect(progress.wouldRepeat(read))
 }

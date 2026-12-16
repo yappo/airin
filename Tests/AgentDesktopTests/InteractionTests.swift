@@ -227,6 +227,19 @@ private actor InteractionWorker: Worker {
         try preview(controller.rootView, name: mode.rawValue)
         #expect(measured.width <= size.width && measured.height <= size.height, "\(mode) \(measured)")
     }
+    session.newChat()
+    session.chat?.question = "今から京都で観光できる場所はありますか？"
+    let web = AgentInteraction(kind: .permission, workspace: root, tool: "web_search",
+        title: "Exaでウェブを検索しますか？",
+        details: "検索結果から最大4ページを読みます。送信前に個人情報や機密情報を取り除いてください。",
+        destination: "Exa · mcp.exa.ai", webQuery: "京都 夜間 拝観 最終入場", allowBackupChoice: true,
+        context: TurnContext("京都の夜間拝観を調べて"), purpose: "今から立ち寄れる場所を絞るため、営業時間と最終入場時刻を調べます。")
+    session.selection.present(web)
+    let live = WorkspaceView(session: session, review: .constant(nil))
+    let measured = NSHostingController(rootView: live).sizeThatFits(in: size)
+    #expect(measured.width <= size.width && measured.height <= size.height)
+    try preview(live, name: "japanese-approval")
+    try preview(live.environment(\.colorScheme, .dark), name: "dark-approval")
     let warning = VerificationNotice(text: "Output varied when only line endings changed. Outputs without verified expectations: 1." +
         "\n" + #"Standard output (No trailing newline → CRLF) "3\n" → "5\n""#)
     try preview(warning.padding(16), name: "verification")
@@ -247,4 +260,43 @@ private actor InteractionWorker: Worker {
         #expect(measured.width <= size.width && measured.height <= size.height)
         try preview(content, name: asking ? "question" : "permission")
     }
+}
+
+@Test @MainActor func aPermissionOnlyWorksInTheSessionThatRequestedIt() async throws {
+    let root = try testDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let worker = InteractionWorker()
+    let session = makeSession(worker)
+    await session.openWorkspace(root)
+    let first = session.selection
+    defer { session.stopActive() }
+    session.draft = "実装します"
+    session.send()
+    try await waitUntil { session.interaction != nil }
+    let request = try #require(session.interaction)
+    first.interactionDraft = "送信前の内容"
+    first.allowBackup = true
+    await session.newSession(in: root)
+    let second = session.selection
+    #expect(second !== first && session.interaction == nil && session.elsewhere)
+    #expect(first.status == "許可待ち")
+    session.draft = "こちらはまだ送らない"
+    #expect(!session.canSend)
+    session.respond(to: request, with: .allowOnce)
+    session.stop()
+    session.send()
+    #expect(first.interaction === request && !first.stopping)
+    session.showActive()
+    #expect(session.selection === first && session.interaction === request)
+    #expect(first.interactionDraft == "送信前の内容" && first.allowBackup)
+    session.respond(to: request, with: .allowOnce)
+    try await waitUntil { session.interaction?.kind == .question }
+    #expect(first.interactionDraft.isEmpty && !first.allowBackup)
+    session.respond(to: try #require(session.interaction), with: .answer("分"))
+    await session.openWorkspace(root, sessionID: second.sessionID)
+    try await waitUntil { !session.busy }
+    #expect(first.saved.completed && !second.saved.completed)
+    #expect(session.draft == "こちらはまだ送らない")
+    #expect(await worker.jobs.count == 1)
+    #expect(await worker.replies == [.allowOnce, .answer("分")])
 }

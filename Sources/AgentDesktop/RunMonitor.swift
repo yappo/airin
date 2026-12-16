@@ -42,7 +42,7 @@ struct SpeedHistory {
 /// model output and permission responses belong to the main window.
 struct ToolUsage {
     enum Outcome: String {
-        case running = "Running", done = "Success", difference = "Mismatch", failed = "Failed", denied = "Denied", stopped = "Interrupted"
+        case proposed = "Proposed", running = "Running", done = "Success", difference = "Mismatch", failed = "Failed", denied = "Denied", stopped = "Interrupted"
     }
 
     struct Entry: Identifiable {
@@ -50,7 +50,7 @@ struct ToolUsage {
         let title: String
         var count = 0
         var successes = 0
-        var outcome = Outcome.running
+        var outcome = Outcome.proposed
         var seconds = 0.0
     }
 
@@ -79,12 +79,16 @@ struct ToolUsage {
             let old = entries.firstIndex { $0.id == name }
             var entry = old.map { entries.remove(at: $0) } ?? Entry(id: name, title: activity.title)
             entry.count += 1
-            entry.outcome = .running
+            entry.outcome = .proposed
             entries.insert(entry, at: 0)
             activeID = id
             started = now
             startTime = event.timestamp
         } else if activeID == id {
+            if event.operation == "progress" {
+                entries[0].outcome = .running
+                return
+            }
             if current?.id.hasPrefix("web_") == true, let counts = event.arguments {
                 web.requests += Int(counts["requests"] ?? "") ?? 0
                 web.communicating += (Double(counts["milliseconds"] ?? "") ?? 0) / 1000
@@ -180,12 +184,12 @@ final class RunMonitor {
 
     func receive(_ event: AgentEvent, now: Double = ProcessInfo.processInfo.systemUptime) {
         guard event.callID != nil else { return }
-        let wasRunning = tools.current != nil
+        let previous = tools.current?.outcome
         tools.receive(event, now: now)
-        guard wasRunning != (tools.current != nil), let tool = tools.entries.first else { return }
+        guard previous != tools.current?.outcome, let tool = tools.entries.first else { return }
         // Replace the pending call with its name, then its outcome. A fast
         // operation remains visible even between two screen updates.
-        if wasRunning || recent.last == .phase(.toolCall) { _ = recent.popLast() }
+        if previous != nil || recent.last == .phase(.toolCall) { _ = recent.popLast() }
         append(.tool(tool.title, tool.outcome))
     }
 

@@ -9,27 +9,33 @@ struct ConnectorPlan {
     private var catalog: ConnectorCatalog
     private var repairs = 0
     private var searches = 0
-    // Host-authored frames only, including the local date and time zone. Any
-    // change to the reusable tokens invalidates the match in generateTurn.
+    private let context: TurnContext
+    // Only static instructions are safe to reuse between requests.
     let instructions: [Int]
     private(set) var pending: [Int]
     private(set) var source: ConnectorSource?
 
     init(tokenizer: QwenTokenizer, operations: [ConnectorOperation], request: String,
-         history: [ChatExchange], capacity: Int, now: Date = Date()) throws {
+         history: [ChatExchange], capacity: Int, now: Date = Date(), requestContext: TurnContext? = nil) throws {
         self.tokenizer = tokenizer
         var catalog = ConnectorCatalog(operations)
-        let question = try tokenizer.frame(role: "user", content: request)
+        let context = requestContext ?? TurnContext(request, previous: history.last.map { $0.language ?? TurnContext($0.request).language }, now: now)
+        self.context = context
+        // Discovery and its launch confirmation can outlast the original
+        // calendar day. Preserve the initial date and time zone for “tomorrow”.
+        // Personal chat guidance must not override the lookup contract. The
+        // earlier date is the reference even if discovery crossed midnight.
+        let question = try tokenizer.frame(role: "system", content: context.instruction + context.refresh(at: now))
+            + tokenizer.frame(role: "user", content: request)
         let budget = min(4096, (capacity - question.count - 2048) / 2)
         guard budget > 0 else { throw Self.noRoom }
         let page = try catalog.page(query: request, budget: budget, tokenizer: tokenizer)
         let schemas = [ConnectorCatalog.readSchema] + (catalog.hasMore ? [ConnectorCatalog.search.schema] : [])
-        let date = now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
         let lookup = catalog.hasMore
             ? "If a matching operation is missing, use connector_search with short relevant keywords to find more operations locally."
             : ""
         let system = """
-        You are a personal assistant. Today in \(TimeZone.current.identifier) is \(date).
+        You are a personal assistant.
         Answer the current user question from one real lookup with connector_read. \(lookup)
         If no operation matches or required information is missing, reply NO_LOOKUP. Never invent required arguments.
         Return one tool call only. Copy ref exactly and supply input as one JSON object, including {} for no arguments.
@@ -109,7 +115,10 @@ struct ConnectorPlan {
     }
 
     private func feedback(_ message: String) throws -> [Int] {
-        try [tokenizer.special("<|im_end|>")] + tokenizer.encode("\n")
-            + tokenizer.frame(role: "tool", content: message) + tokenizer.assistantPrefix(effort: "off")
+        var input = try [tokenizer.special("<|im_end|>")] + tokenizer.encode("\n")
+            + tokenizer.frame(role: "tool", content: message)
+        let clock = context.refresh()
+        if !clock.isEmpty { input += try tokenizer.frame(role: "system", content: clock) }
+        return try input + tokenizer.assistantPrefix(effort: "off")
     }
 }

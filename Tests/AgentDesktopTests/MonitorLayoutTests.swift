@@ -148,6 +148,8 @@ private let exampleMac = MachineSample(cpu: 34, gpu: 95, device: "Apple M4", the
     var captured = Set<String>()
     var common = 0
     for attempt in 1...2 {
+        // The timeline keeps earlier exchanges. The monitor belongs to this run only.
+        let previousCount = session.project.activities.count
         session.draft = "read_file で note.txt を読み、照合番号だけを答えてください。"
         session.send()
         let deadline = ContinuousClock.now + .seconds(90)
@@ -166,7 +168,10 @@ private let exampleMac = MachineSample(cpu: 34, gpu: 95, device: "Apple M4", the
         if session.running { session.stop() }
         try #require(run.status == .finished, "実機調査が完了しませんでした \(session.error ?? "")")
         let value = run.latest
-        let calls = session.project.activities.filter { $0.start != nil }
+        let current = session.project.activities.dropFirst(previousCount)
+        let calls = current.filter { $0.start != nil }
+        #expect(calls.contains { $0.operation == "read_file" && $0.result?.success == true })
+        #expect(current.last?.result?.message.contains("MIZU-427") == true)
         #expect(run.tools.count == calls.count && run.tools.successes > 0)
         #expect(run.tools.successes == calls.filter { $0.result?.success == true }.count)
         #expect(value.turn >= 2 && value.context.toolResults > 0)

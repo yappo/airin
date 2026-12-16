@@ -28,28 +28,30 @@ package struct ConnectorRequest: Sendable {
         let url = endpoint.kind == .http ? URL(string: endpoint.address) : URL(fileURLWithPath: endpoint.address)
         guard let url, try current() else { throw ConnectorError.changed }
         let details: String
+        let purpose: String
         if let read {
-            let hint = read.operation.readOnlyHint == true ? "" : "\nThis tool does not declare itself read-only. Review its behavior."
-            details = """
-            Destination: \(endpoint.display)
-            Tool: \(read.operation.name)\(hint)
-            Arguments to send
-            \(read.display)
-
-            Airin uses the results locally. If you see unexpected filters or data from another service, deny this request and edit your message.
-            """
+            let hint = read.operation.readOnlyHint == true ? "" : access.text(
+                "\nThis tool does not declare itself read-only. Review its behavior.",
+                "\nこのツールが読み取り専用かは確認できません。動作を確認してください。")
+            details = access.text("Destination: ", "送信先　") + endpoint.display +
+                access.text("\nTool: ", "\nツール　") + read.operation.name + hint +
+                access.text("\nArguments to send\n", "\n送信する引数\n") + read.display +
+                access.text("\n\nAirin uses the results locally. Deny unexpected filters or data from another service.",
+                            "\n\n取得結果はこのMacで処理します。意図しない絞り込みや他のサービスの情報があれば拒否してください。")
+            purpose = access.text("I’ll request the information needed for this answer from \(profile.label).",
+                                  "回答に必要な情報を取得するため、\(profile.label)に次の内容を送ります。")
         } else {
-            details = """
-            Launch command
-            \(endpoint.display)
-
-            This program runs on your Mac with your permissions. It does not inherit the project folder or parent environment. It has unrestricted file and network access. Only start programs you trust.
-            """
+            details = access.text("Launch command\n", "起動コマンド\n") + endpoint.display +
+                access.text("\n\nThis program runs on your Mac with your permissions. It does not inherit the project folder or parent environment. It has unrestricted file and network access. Only start programs you trust.",
+                            "\n\nこのプログラムはあなたの権限で起動します。プロジェクトのフォルダや親の環境は引き継ぎません。ファイルとネットワークに制限なくアクセスできるため、信頼できる場合のみ許可してください。")
+            purpose = access.text("I need to discover the tools offered by \(profile.label).",
+                                  "\(profile.label)で使える機能を確認するため、このMacでプログラムを起動します。")
         }
         let question = AgentInteraction(kind: .permission, workspace: url,
                                         tool: read == nil ? "MCP · Launch" : "MCP · Read",
-                                        title: read == nil ? "Start the program and list its tools?" : "Send this request to read data?",
-                                        details: details, destination: profile.label)
+                                        title: read == nil ? access.text("Start the program and list its tools?", "プログラムを起動して機能を確認しますか？")
+                                                           : access.text("Send this request to read data?", "この内容でデータを取得しますか？"),
+                                        details: details, destination: profile.label, context: access.context, purpose: purpose)
         present(question)
         guard try await question.approve(stop: stop) else { throw ConnectorError.denied }
         try stop.checkBeforeAction()
@@ -98,10 +100,14 @@ package struct ConnectorSource: Encodable, Sendable {
     package let partial: Bool
     package let links: [String]
 
-    package var display: String {
+    package var display: String { display(japanese: false) }
+    package func display(japanese: Bool) -> String {
         let stamp = received.formatted(date: .numeric, time: .standard)
-        var lines = ["Source: \(connector) / \(operation) (retrieved \(stamp))"]
-        if partial { lines.append("Results are partial. More data may be available or some content was omitted.") }
+        var lines = [japanese ? "出典　\(connector) / \(operation)（取得日時 \(stamp)）" : "Source: \(connector) / \(operation) (retrieved \(stamp))"]
+        if partial {
+            lines.append(japanese ? "結果の一部を表示しています。未取得または省略された情報があります。"
+                                  : "Results are partial. More data may be available or some content was omitted.")
+        }
         return (lines + links).joined(separator: "\n")
     }
 }
@@ -114,6 +120,8 @@ extension CodingAgent {
                                event: (AgentEvent) -> Void = { _ in },
                                measure: (ConnectorTiming) -> Void = { _ in },
                                isolation: isolated (any Actor)? = #isolation) async throws -> ChatReply {
+        var access = access
+        access.context = TurnContext(request, previous: history.last.map { $0.language ?? TurnContext($0.request).language })
         guard access.present != nil else { throw EngineError("Connectors require an interactive terminal or window.") }
         guard !request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw EngineError("Enter a question.") }
         try stop.checkBeforeAction()
@@ -123,12 +131,14 @@ extension CodingAgent {
         let id = UUID().uuidString
         event(AgentEvent(operation: "start", message: "connector_list", success: true, callID: id))
         var active: String? = id
+        var preparingRead = false
         do {
             if connection.profile.endpoint.kind == .stdio {
                 timing.begin(.waiting, measure: measure)
                 defer { timing.end(measure: measure) }
                 try await connection.confirm(read: nil, access: access, stop: stop)
             }
+            event(AgentEvent(operation: "progress", message: access.text("Checking connector tools", "接続先の機能を確認しています"), success: true, callID: id))
             timing.begin(.listing, measure: measure)
             let available = try await session.available(for: connection.profile)
             timing.end(measure: measure)
@@ -136,7 +146,7 @@ extension CodingAgent {
             active = nil
             try stop.checkBeforeAction()
             var plan = try ConnectorPlan(tokenizer: tokenizer, operations: available, request: request,
-                                         history: history, capacity: decoder.contextLength)
+                                         history: history, capacity: decoder.contextLength, requestContext: access.context)
             let mode = try AgentGeneration.selected(generation, expertWeights: decoder.expertWeightMode)
             let seed = try Self.samplingSeed(nil)
             var generator = SamplingGenerator(state: seed)
@@ -162,6 +172,7 @@ extension CodingAgent {
                 switch try plan.next(tokens, remaining: decoder.remainingTokens) {
                 case .retry: continue
                 case .read(let read):
+                    preparingRead = true
                     let callID = UUID().uuidString
                     active = callID
                     event(AgentEvent(operation: "start", message: "connector_read", success: true, callID: callID))
@@ -171,7 +182,7 @@ extension CodingAgent {
                         try await connection.confirm(read: read, access: access, stop: stop)
                     }
                     timing.begin(.reading, measure: measure)
-                    event(AgentEvent(operation: "progress", message: "Reading from connector", success: true))
+                    event(AgentEvent(operation: "progress", message: access.text("Reading from connector", "接続先から情報を取得しています"), success: true, callID: callID))
                     let evidence = try await session.read(read, for: connection.profile, current: connection.current)
                     timing.resultBytes = evidence.text.utf8.count
                     timing.end(measure: measure)
@@ -187,7 +198,8 @@ extension CodingAgent {
                     guard try connection.current() else { throw ConnectorError.changed }
                     metrics.sample(decoder)
                     metrics.swapAfterBytes = systemSwapUsedBytes()
-                    return ChatReply(text: text, seed: seed, metrics: metrics, source: source)
+                    let answer = try proofread(text, context: access.context ?? TurnContext(request), request: request, stop: stop)
+                    return ChatReply(text: answer, seed: seed, metrics: metrics, source: source, language: access.context?.language)
                 }
             }
             throw EngineError("Could not determine what to read. Specify a subject or date range.")
@@ -196,7 +208,10 @@ extension CodingAgent {
             await session.close()
             if let active {
                 let operation = error is CancellationError ? "skipped" : (error as? ConnectorError) == .denied ? "denied" : "tool_error"
-                event(AgentEvent(operation: operation, message: "", success: false, callID: active))
+                let notice = preparingRead
+                    ? access.text("Reading was denied. The request was not sent.", "データの取得を拒否したため、引数は送信せずに停止しました。")
+                    : access.text("Launch denied. The connector was not started.", "起動を拒否したため、プログラムは起動せずに停止しました。")
+                event(AgentEvent(operation: operation, message: operation == "denied" ? notice : "", success: false, callID: active))
             }
             throw error
         }
