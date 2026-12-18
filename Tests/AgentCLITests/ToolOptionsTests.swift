@@ -70,3 +70,18 @@ import QwenEngine
         #expect(throws: EngineError.self) { try ToolOptions(["--session", "../primary"], command: command) }
     }
 }
+
+@Test func toolTimingIsOptInForProjectCommandsOnly() throws {
+    for command in ["implement", "resume", "inspect", "verify"] {
+        #expect(try ToolOptions([], command: command).toolTiming == nil)
+        #expect(try ToolOptions(["--tool-timing=off"], command: command).toolTiming == nil)
+        #expect(try ToolOptions(["--tool-timing", "measured"], command: command).toolTiming != nil)
+        for args in [["--tool-timing=off", "--tool-timing=measured"], ["--tool-timing=unknown"], ["--tool-timing"]] {
+            #expect(throws: EngineError.self) { try ToolOptions(args, command: command) }
+        }
+    }
+    for command in ["skills", "instructions"] {
+        #expect(throws: EngineError.self) { try ToolOptions(["--tool-timing=measured"], command: command) }
+    }
+    #expect(throws: EngineError.self) { try ChatOptions(["--tool-timing=measured", "hello"]) }
+}

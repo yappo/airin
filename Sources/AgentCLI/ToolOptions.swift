@@ -34,6 +34,7 @@ struct ToolOptions {
     private(set) var sessionID: UUID?
     let mode: ToolMode
     let effort: String
+    private(set) var toolTiming: ToolTiming?
     let guidance: GuidanceOptions
     let web: WebAccess
 
@@ -46,6 +47,7 @@ struct ToolOptions {
             effort = first
             remaining = remaining.dropFirst()
         } else { effort = "high" }
+        var timing: String?
         var permission: ToolMode?
         var profile: GuidanceMode?
         var skills: [String] = []
@@ -62,6 +64,12 @@ struct ToolOptions {
             case "--session" where (command == "implement" || command == "resume") && sessionID == nil:
                 guard let id = UUID(uuidString: value) else { throw EngineError("Use --session with a session UUID.") }
                 sessionID = id
+            case "--tool-timing" where !listing && timing == nil:
+                guard value == "off" || value == "measured" else {
+                    throw EngineError("Use off or measured for --tool-timing.")
+                }
+                timing = value
+                if value == "measured" { toolTiming = ToolTiming(.measured) }
             case "--permissions" where permission == nil && !listing:
                 guard let selected = ToolMode(rawValue: value) else {
                     throw EngineError("Use standard, confirm, workspace, read-only or verify for --permissions.")

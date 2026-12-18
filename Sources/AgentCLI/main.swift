@@ -10,6 +10,7 @@ func main() throws {
     qwen-agent inspect MODEL WORKSPACE REQUEST [high|off|low|xhigh]
     qwen-agent verify MODEL WORKSPACE REQUEST [high|off|low|xhigh]
       Project commands also accept --guidance workspace|codex|off and repeatable --skill NAME_OR_ID.
+      --tool-timing off|measured optionally appends elapsed seconds to model-facing tool results (default off).
       Quote '$skill-name' in the request to prevent shell expansion.
       MODE: standard (default), confirm, workspace, read-only, verify
       --session UUID selects a separate project conversation (implement or resume).
@@ -131,6 +132,7 @@ func main() throws {
             }
             return
         }
+        agent.toolTiming = options.toolTiming
         let summary = try agent.implement(args[3], workspace: URL(fileURLWithPath: args[2], isDirectory: true), effort: options.effort,
                                           resume: args[0] == "resume", stop: stop, access: options.access(stop: stop), guidance: options.guidance, sessionID: options.sessionID) { event in
             if let data = try? JSONEncoder().encode(event) { FileHandle.standardError.write(data + [10]) }

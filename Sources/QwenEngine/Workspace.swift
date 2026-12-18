@@ -277,6 +277,7 @@ final class CodingWorkspace {
     let access: ToolAccess
     let guidance: GuidanceSession?
     var web: WebSession?
+    var toolTimer: ToolTimer?
     private(set) var skillOutputs = [String: WorkspaceFiles]()
     var currentPurpose: String?
     // Only installed for the synchronous lifetime of the matching proposal.

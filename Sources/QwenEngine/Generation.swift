@@ -30,7 +30,7 @@ extension CodingAgent {
     func generateTurn(_ pending: [Int], effort: String, stops: Set<Int>, verified: VerifiedGeneration?,
                       generator: inout SamplingGenerator, metrics: inout RunMetrics, stop: StopToken,
                       event: (AgentEvent) -> Void, prefixScope: ToolPrefix.Scope, toolInstructions: [Int],
-                      interruptForUpdates: Bool = true,
+                      toolTimer: ToolTimer? = nil, interruptForUpdates: Bool = true,
                       partial: ((String) -> Void)? = nil) throws -> ([Int], Bool)? {
         let graph = decoder.graph
         let cacheable = toolInstructions.count >= 16 && toolInstructions.count < pending.count
@@ -44,6 +44,7 @@ extension CodingAgent {
             restored = toolInstructions.count
             metrics.cachedInputTokens += restored
         }
+        toolTimer?.begin(pending, cached: restored)
         let recorder = inferenceRecorder
         recorder?.begin(previous: decoder.contextLength - decoder.remainingTokens - restored,
                         prompt: pending, restored: restored, thinking: effort != "off",
@@ -61,6 +62,7 @@ extension CodingAgent {
             let finish = ProcessInfo.processInfo.systemUptime
             metrics.prefillSeconds += finish - start
             metrics.inputTokens += end - offset
+            toolTimer?.read(end - offset, seconds: finish - start)
             recorder?.read(through: end, metrics: metrics, now: finish)
             if cacheable, end == toolInstructions.count, let verified {
                 let capture = ProcessInfo.processInfo.systemUptime
@@ -111,6 +113,7 @@ extension CodingAgent {
             }
             let finish = ProcessInfo.processInfo.systemUptime
             metrics.decodeSeconds += finish - start
+            toolTimer?.generated(answer.suffix(count), seconds: finish - start, proposed: proposed)
             if graph.measuresDecodeGPU {
                 let gpuSeconds = graph.missingGPUIntervals == previousMissing ? graph.commandGPUSeconds - previousGPU : nil
                 let draftTime = gpuSeconds == nil ? nil : previousDraft.flatMap { verified?.draft.gpuTime.since($0) }
@@ -149,6 +152,7 @@ extension CodingAgent {
                 offset = limit
             }
         }
+        toolTimer?.completed(answer)
         return (answer, ended)
     }
 }

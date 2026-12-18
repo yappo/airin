@@ -232,6 +232,14 @@ struct PermissionDenied: LocalizedError {
 /// The model proposes tool arguments. Only the host makes this decision,
 /// after resolving the paths, executable, actual stdin and replacement text.
 extension CodingWorkspace {
+    private func response(to prompt: AgentInteraction, via present: (AgentInteraction) -> Void) throws -> AgentInteraction.Response {
+        // Terminal presentation can itself block on user input.
+        let start = toolTimer.map { _ in ProcessInfo.processInfo.systemUptime }
+        defer { if let start { toolTimer?.waited(ProcessInfo.processInfo.systemUptime - start) } }
+        present(prompt)
+        return try prompt.wait(stop: stop)
+    }
+
     func authorize(_ effect: ToolEffect, tool: String, title: String,
                    details: @autoclosure () throws -> String) throws {
         try stop.checkBeforeAction()
@@ -263,8 +271,7 @@ extension CodingWorkspace {
                                       title: title, details: try details(), context: access.context,
                                       purpose: access.publicPurpose(currentPurpose, for: [tool]) ?? reason)
         permission = "pending"
-        present(prompt)
-        guard try prompt.wait(stop: stop) == .allowOnce else {
+        guard try response(to: prompt, via: present) == .allowOnce else {
             permission = "denied"
             throw PermissionDenied(access.text("This action was denied. Work stopped before it ran.", "この操作は拒否されたため実行せず、作業を停止しました。"))
         }
@@ -294,8 +301,7 @@ extension CodingWorkspace {
         try stop.checkBeforeAction()
         let prompt = AgentInteraction(kind: .question, workspace: root, tool: "ask_user",
                                       title: access.text("Question about your request", "ご依頼についての確認"), details: question, context: access.context, purpose: currentPurpose)
-        present(prompt)
-        guard case let .answer(text) = try prompt.wait(stop: stop) else {
+        guard case let .answer(text) = try response(to: prompt, via: present) else {
             throw EngineError("The user skipped this question. No permission was granted.")
         }
         return text

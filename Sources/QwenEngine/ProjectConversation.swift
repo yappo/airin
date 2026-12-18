@@ -44,7 +44,8 @@ extension CodingAgent {
             let latest = continuing ? history.task : current.text
             guard !latest.isEmpty else { throw EngineError("No task to resume.") }
             let selections = GuidanceOptions(mode: options.mode, skills: current.skills, expectedRevisions: current.expectedRevisions)
-            let context = TurnContext(current.text, previous: history.language)
+            var context = TurnContext(current.text, previous: history.language, now: projectClock())
+            context.clock = projectClock
             event(AgentEvent(operation: "progress", message: context.text("Reading your latest request", "今回の依頼内容を確認しています"), success: true))
             var goal: ProjectIntent
             var question = latest

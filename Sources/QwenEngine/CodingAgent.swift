@@ -48,6 +48,10 @@ extension QwenTokenizer {
 }
 
 public final class CodingAgent {
+    package var toolTiming: ToolTiming?
+    // Replay identical calendar context in paired benchmarks. Elapsed times
+    // always use systemUptime, independently of this clock.
+    package var projectClock: @Sendable () -> Date = { .now }
     var inferenceRecorder: InferenceRecorder?
     var webTransport: any WebTransport = PublicWebTransport()
     let tokenizer: QwenTokenizer
@@ -249,10 +253,14 @@ public final class CodingAgent {
                 event(AgentEvent(operation:"progress",message:"Reading the request, file list and recent results again",success:true))
             }
             guard pending.count + 128 < decoder.remainingTokens else { throw EngineError("The request and retained work history exceed the context window") }
+            ws.toolTimer = try toolTiming.map {
+                ToolTimer($0, endThinking: effort == "off" ? nil : try tokenizer.special("</think>"))
+            }
+            defer { ws.toolTimer?.publish() }
             guard let (answer, ended) = try generateTurn(
                 pending, effort:effort, stops:[end,stopText], verified:verified, generator:&generator,
                 metrics:&metrics, stop:stop, event:event, prefixScope:.project,
-                toolInstructions:turnsUsed == 0 ? cacheable : []
+                toolInstructions:turnsUsed == 0 ? cacheable : [], toolTimer: ws.toolTimer
             ) else { continue replyLoop }
             if !ended {
                 metrics.sample(decoder)

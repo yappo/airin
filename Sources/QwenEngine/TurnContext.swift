@@ -74,7 +74,10 @@ package struct TurnContext: Sendable {
         return rule + "\n" + clock
     }
 
-    func refresh(at date: Date = .now, zone: TimeZone = .current) -> String {
+    var clock: @Sendable () -> Date = { .now }
+
+    func refresh(at date: Date? = nil, zone: TimeZone = .current) -> String {
+        let date = date ?? clock()
         guard floor(date.timeIntervalSince1970 / 60) != floor(requested.timeIntervalSince1970 / 60)
                 || zone.identifier != timeZone.identifier else { return "" }
         let time = Self.stamp(date, in: zone)

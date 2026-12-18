@@ -186,11 +186,12 @@ struct ToolTurns {
             guard let web = ws.web else { throw WebFailure.unavailable }
             web.purpose = ws.currentPurpose
             do {
-                let reply = try web.perform(call, remaining: remainingTokens) { update in
+                let reply = try web.perform(call, remaining: remainingTokens, timer: ws.toolTimer) { update in
                     if update.operation != "progress" { try ws.record(update) }
                     event(update)
                 }
-                return .next(try tokenizer.webFeedback(reply + (ws.access.context?.refresh() ?? ""), effort: effort))
+                let content = reply + (ws.access.context?.refresh() ?? "") + (ws.toolTimer?.feedback() ?? "")
+                return .next(try tokenizer.webFeedback(content, effort: effort))
             } catch is SupersededTool { return .next([]) }
         }
         for var call in calls {
@@ -209,6 +210,8 @@ struct ToolTurns {
             try ws.record(intent); event(intent)
             var result: AgentEvent
             do {
+                ws.toolTimer?.startCall()
+                defer { ws.toolTimer?.result() }
                 result = try withoutActuallyEscaping(event) { publish in
                     defer { ws.executionBegan = nil }
                     if ws.access.routed {
@@ -328,7 +331,7 @@ struct ToolTurns {
             ws.guidance?.delivered(instructions: frame.count)
             pending += frame
         }
-        for result in results {
+        for (index, result) in results.enumerated() {
             let note = result.comparison.map { "\n" + $0 } ?? ""
             let content = result.callID.flatMap { privateReplies[$0] } ?? result.message
             let isSkill = result.operation == "load_skill" && result.arguments?["revision"] != nil
@@ -339,7 +342,8 @@ struct ToolTurns {
                     check += " Compilation or a syntax check alone does not demonstrate a program ran. If the user requested execution and this only prepared the build, use run_program on the isolated copy."
                 }
             }
-            let frame = try tokenizer.frame(role: "tool", content: (isSkill ? content : toolText(content)) + note + check)
+            let timing = index == results.count - 1 ? ws.toolTimer?.feedback() ?? "" : ""
+            let frame = try tokenizer.frame(role: "tool", content: (isSkill ? content : toolText(content)) + note + check + timing)
             if isSkill { ws.guidance?.delivered(body: frame.count) }
             pending += frame
         }

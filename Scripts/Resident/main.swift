@@ -19,10 +19,12 @@ struct Result: Encodable {
 
 func run() throws {
     let args = CommandLine.arguments
-    guard args.count == 3 else { throw EngineError("Usage: qwen-resident MODEL OUTPUT_DIRECTORY") }
+    let timing = args.count == 4 && args.last == "--tool-timing"
+    guard args.count == 3 || timing else { throw EngineError("Usage: qwen-resident MODEL OUTPUT_DIRECTORY [--tool-timing]") }
     let output = URL(fileURLWithPath:args[2],isDirectory:true)
     let model = try CodingAgent(modelDirectory:URL(fileURLWithPath:args[1],isDirectory:true),
-                                contextLength:32768,expertWeightMode:.mapped)
+                                contextLength:32768,expertWeightMode:.mapped,reuseToolPrefix: !timing)
+    if timing { return try TimingBenchmark.run(model: model, output: output) }
     let process = ProcessInfo.processInfo
     while let line = readLine() {
         let job = try JSONDecoder().decode(Job.self, from:Data(line.utf8))

@@ -557,3 +557,34 @@ func webExplicitScopeAndFailoverNeverExpandImplicitly() throws {
     #expect(wire.sent.isEmpty)
     #expect(throws: WebFailure.unavailable) { try session.perform(fetch,remaining:6400) { _ in } }
 }
+
+@Test(.enabled(if: vocabulary))
+func toolTimingKeepsWebApprovalSeparateAndFeedbackPrivate() throws {
+    let tokenizer = try QwenTokenizer(directory: model)
+    let wire = WebFixture()
+    var access = ToolAccess { prompt in
+        Thread.sleep(forTimeInterval: 0.01)
+        prompt.respond(.search(query: "approved words", allowParallel: false))
+    }
+    access.web = .ask
+    try withWorkspace(access: access) { ws in
+        let web = try #require(WebSession(request: "query", access: access, tokenizer: tokenizer,
+                                          context: 32768, stop: ws.stop, transport: wire))
+        ws.web = web
+        let turns = ToolTurns(tokenizer: tokenizer, effort: "off", ws: ws)
+        let timer = ToolTimer(ToolTiming(.measured), endThinking: nil)
+        ws.toolTimer = timer
+        var events = [AgentEvent]()
+        guard case let .next(ids) = try turns.consume(tokens(queryCall, tokenizer), event: { events.append($0) }) else {
+            Issue.record("Missing search result"); return
+        }
+        #expect(timer.sample.calls == 1)
+        let waited = try #require(events.last?.arguments?["waitMilliseconds"])
+        #expect(timer.sample.waitSeconds >= 0.009)
+        #expect(Int(timer.sample.waitSeconds * 1000) == Int(waited))
+        #expect(tokenizer.decode(ids).components(separatedBy: "reasoning ").count == 2)
+        #expect(events.allSatisfy { !$0.message.contains("reasoning ") })
+        #expect(!wire.bodies.contains("reasoning ") && !web.promptNote.contains("reasoning "))
+        #expect(try !ws.journal.text("events.jsonl").contains("reasoning "))
+    }
+}

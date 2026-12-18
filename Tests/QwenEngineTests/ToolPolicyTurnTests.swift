@@ -499,3 +499,46 @@ func evaluationRejectsOutOfScopeBatchesAndCanReportMissingEvidence() throws {
     progress.record(read, results: [AgentEvent(operation: "read_file", message: "three", success: true)])
     #expect(progress.wouldRepeat(read))
 }
+
+@Test(.enabled(if: FileManager.default.fileExists(atPath: model.appendingPathComponent("tiktoken.model").path)))
+func toolTimingChangesOnlyTheLastModelFrameOfAnExecutedBatch() throws {
+    let tokenizer = try QwenTokenizer(directory: model)
+    try withWorkspace { ws in
+        let turns = ToolTurns(tokenizer: tokenizer, effort: "off", ws: ws)
+        let a = try tool(tokenizer, "read_file", [("path", "a")])
+        let b = try tool(tokenizer, "read_file", [("path", "b")])
+        try Data("first".utf8).write(to: ws.root.appendingPathComponent("a"))
+        try Data("second".utf8).write(to: ws.root.appendingPathComponent("b"))
+        let head = try [tokenizer.special("<|im_end|>")] + tokenizer.encode("\n")
+            + tokenizer.frame(role: "tool", content: "first")
+        func expected(_ tail: String) throws -> [Int] {
+            try head + tokenizer.frame(role: "tool", content: "second" + tail)
+                + tokenizer.assistantPrefix(effort: "off")
+        }
+        for mode in [nil, ToolTiming.Feedback.silent, .measured, .masked] {
+            ws.toolTimer = mode.map { ToolTimer(ToolTiming($0), endThinking: nil) }
+            var events = [AgentEvent]()
+            let result = try turns.consume(a + b) { events.append($0) }
+            guard case let .next(input) = result else { Issue.record("Missing tool feedback"); return }
+            let tail = ws.toolTimer?.sample.feedback ?? ""
+            #expect(try input == expected(tail))
+            #expect(tail.isEmpty == (mode == nil || mode == .silent))
+            #expect(events.filter { $0.operation == "read_file" }.map(\.message) == ["first", "second"])
+            if mode != nil { #expect(ws.toolTimer?.sample.calls == 2) }
+        }
+        ws.toolTimer = ToolTimer(ToolTiming(.measured), endThinking: nil)
+        let missing = try tool(tokenizer, "read_file", [("path", "missing")])
+        let failed = try turns.consume(a + missing + b) { _ in }
+        guard case let .next(error) = failed else { Issue.record("Missing failure feedback"); return }
+        #expect(ws.toolTimer?.sample.calls == 2)
+        #expect(tokenizer.decode(error).components(separatedBy: "reasoning ").count == 2)
+        ws.toolTimer = ToolTimer(ToolTiming(.measured), endThinking: nil)
+        for answer in [a + b.dropLast(), tokenizer.encode("done")] {
+            let retry = try turns.consume(answer) { _ in }
+            guard case let .next(input) = retry else { Issue.record("Expected retry"); return }
+            #expect(!tokenizer.decode(input).contains("reasoning "))
+            #expect(ws.toolTimer?.sample.calls == 0)
+        }
+        #expect(try !ws.journal.text("events.jsonl").contains("reasoning "))
+    }
+}

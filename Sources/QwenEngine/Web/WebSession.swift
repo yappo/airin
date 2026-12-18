@@ -333,7 +333,7 @@ final class WebSession {
 
     /// Only safe summaries reach events and journals. The returned string is
     /// private to the model for the lifetime of this request.
-    func perform(_ call: ToolCall, explicit: Bool = false, remaining: Int,
+    func perform(_ call: ToolCall, explicit: Bool = false, remaining: Int, timer: ToolTimer? = nil,
                  publish: (AgentEvent) throws -> Void) throws -> String {
         try stop.checkBeforeAction()
         try Self.validate(call)
@@ -378,6 +378,11 @@ final class WebSession {
              "tokens": String(tokens)]
         }
         try publish(AgentEvent(operation: "start", message: call.name, success: true, callID: id))
+        timer?.startCall()
+        defer {
+            timer?.waited(waiting - waited)
+            timer?.result()
+        }
         do {
             func update(_ message: String) {
                 try? publish(AgentEvent(operation: "progress", message: message, success: true, callID: id))
