@@ -14,6 +14,7 @@ struct Result: Encodable {
     let start, end: Double
     let pid: Int32
     let replies: [ChatReply]
+    let projectAction: String?
 }
 
 func run() throws {
@@ -30,6 +31,7 @@ func run() throws {
         }
         let start = process.systemUptime
         var replies = [ChatReply]()
+        var action: String?
         if job.chat {
             for (i, prompt) in job.prompts.enumerated() {
                 replies.append(try model.chat(prompt, continuing:i > 0, generation:.verified))
@@ -37,10 +39,18 @@ func run() throws {
         } else {
             let workspace = output.appendingPathComponent(job.id,isDirectory:true)
             try FileManager.default.createDirectory(at:workspace,withIntermediateDirectories:false)
-            _ = try model.implement(job.prompts[0],workspace:workspace,generation:.verified)
+            _ = try model.implement(job.prompts[0],workspace:workspace,generation:.verified) { event in
+                // A reply or temporary inspection can finish without a project journal.
+                // Preserve the observed action without changing how the request is routed.
+                switch event.operation {
+                case "objective": action = event.arguments?["intent"] ?? "objective"
+                case "reply", "stopped": action = event.operation
+                default: break
+                }
+            }
         }
         let result = Result(id:job.id,start:start,end:process.systemUptime,
-                            pid:process.processIdentifier,replies:replies)
+                            pid:process.processIdentifier,replies:replies,projectAction:action)
         try FileHandle.standardOutput.write(contentsOf:JSONEncoder().encode(result) + [10])
     }
 }

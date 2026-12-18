@@ -10,7 +10,7 @@ import subprocess
 import time
 import unicodedata
 
-from evaluate import OFFLINE, default_m4_monitor
+from evaluate import M4_PEAK_GB_S, OFFLINE, decode_memory, default_m4_monitor, format_decode_memory
 
 ROOT = Path(__file__).resolve().parents[1]
 projects = runpy.run_path(str(ROOT / "Scripts/evaluate-projects.py"))
@@ -74,10 +74,10 @@ def run(engine, model, folder, tag, monitors, seed):
     samples = projects["json_lines"](folder / (tag + ".counters"))
     host = projects["json_lines"](folder / (tag + ".system"))
     windows = [w for m in metrics for w in m["decodeMeasurements"]]
-    stats = projects["BANDWIDTH"](samples, windows)
+    stats = projects["BANDWIDTH"](samples, windows, peak_gb_s=M4_PEAK_GB_S)
     result = dict(tag=tag, sampler_seed=str(seed), elapsed_including_monitor_startup=elapsed, checks=checks, answers=answers,
                   answer_sha256=hashlib.sha256(json.dumps(answers).encode()).hexdigest(),
-                  decode=projects["measure"](windows),
+                  decode=projects["measure"](windows), decode_memory=decode_memory(stats),
                   input_tokens=sum(m["inputTokens"] for m in metrics),
                   prefill_seconds=sum(m["prefillSeconds"] for m in metrics),
                   by_turn=[dict(input=m["inputTokens"], **projects["measure"](m["decodeMeasurements"])) for m in metrics],
@@ -91,6 +91,7 @@ def run(engine, model, folder, tag, monitors, seed):
     if "thermal" in stats:
         result["thermal"] = stats["thermal"]
     print(tag, checks, result["decode"], result["gpu_GB_token"], flush=True)
+    print(tag, "during decode,", format_decode_memory(stats), flush=True)
     return result
 
 

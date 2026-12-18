@@ -29,20 +29,23 @@ func layerMajorPrefillMatchesSequentialLogitsAndNextToken() throws {
         #expect(equal)
     }
     if model.prefillWidth == 64 {
-        // Compare every vocabulary score, including rows never sampled during plain
-        // prompt processing. The three pieces finish on different tails.
+        // The 64-token reference uses the four-position vocabulary kernel.
+        // Compare every score for partial prompt tiles and for each width
+        // that uses the eight-position vocabulary kernel during verification.
         model.reset()
         let full = try model.prefillChunk(tokens[1..<65],logits:true,allScores:true)
         #expect(full.count == 64 * 248320)
-        model.reset()
-        for part in [1..<18,18..<38,38..<65] {
-            let other = try model.prefillChunk(tokens[part],logits:true,allScores:true)
-            let start = (part.lowerBound - 1) * 248320
-            let same = full.withUnsafeBytes { a in other.withUnsafeBytes { b in
-                b.count == part.count * 248320 * 4 &&
-                    memcmp(a.baseAddress!.advanced(by:start * 4),b.baseAddress!,b.count) == 0
-            }}
-            #expect(same)
+        for parts in [[1..<18,18..<38,38..<65], [1..<6,6..<12,12..<19,19..<27,27..<65]] {
+            model.reset()
+            for part in parts {
+                let other = try model.prefillChunk(tokens[part],logits:true,allScores:true)
+                let start = (part.lowerBound - 1) * 248320
+                let same = full.withUnsafeBytes { a in other.withUnsafeBytes { b in
+                    b.count == part.count * 248320 * 4 &&
+                        memcmp(a.baseAddress!.advanced(by:start * 4),b.baseAddress!,b.count) == 0
+                }}
+                #expect(same, "Vocabulary mismatch in positions \(part)")
+            }
         }
     }
     let invalidTail = Array(repeating: 11, count: model.prefillWidth) + [-1]

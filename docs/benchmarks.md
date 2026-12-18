@@ -2,6 +2,14 @@
 
 # M4 MacBook Air benchmarks
 
+In a [single-reply CPU and GPU experiment](../Experiments/M4Joint/README.md), the GPU ran the first 24 layers and the CPU ran the last 16. With unstarted CPU partitions reassigned in the instrumented prototype, the first reply reached 110.12 GB/s (91.77% of 120 GB/s) and 39.57 tokens/s, with 108.91 GB/s attributed to CPU and GPU. Over six replies, this averaged 104.44 GB/s and 37.27 tokens/s. Build 8 with `--target split --profile overlap --work-stealing` omits the individual join timers. It reached 108.84 GB/s (107.65 GB/s for CPU and GPU) on the first reply and 102.17 GB/s at 36.49 tokens/s over six replies. All matched the same 611 IDs.
+
+In build 7, with CPU proposals and GPU verification of up to eight inputs together through all 40 layers, all 636 IDs matched the standard GPU reference. A single reply reached 60.76 tokens/s at 81.88 GB/s. Over eight successive replies this was 59.94 tokens/s at 81.33 GB/s, compared with 53.73 tokens/s at 85.20 GB/s for groups of four. System traffic for the same 5,072 confirmed tokens fell from 8.04 to 6.88 TB.
+
+For a longer run at up to eight, we launched successive 16-reply processes without cooling pauses. The 64 replies yielded 40,576 confirmed tokens at 57.16 tokens/s and 77.56 GB/s (64.63%) during decode. Counting 735.68 seconds from the first decode to the end of the last gives 55.15 tokens/s.
+
+In build 6, when GPU verified the first four inputs and CPU verified up to four more, waiting on uncertain predictions yielded 57.83 tokens/s at 91.03 GB/s across eight replies. Starting immediately gave 52.96 tokens/s at 95.38 GB/s. Both produced the same 503 IDs. CPU target calculations round some activations to eight bits, changing the text from the standard GPU output. The experiment used one short prompt. The regular app measurements follow.
+
 These [recorded results](m4-results.json) are from December 13, 2026, when the app still included the model. The current build loads the same weights from an external folder. The MacBook Air had an M4 with a 10-core GPU, 32 GB of unified memory and macOS 27.2. It was plugged in with Xcode open. The tester reported using an external fan. Its effect was not measured separately.
 
 ## How long did a project take?
@@ -47,5 +55,11 @@ python3 Scripts/evaluate-resident.py "$model" "$run/variety" --seconds 1800 \
   --seed 6843071693891076375 \
   --order cpp-waitlist perl-free-time chat go-timesheet ruby-inventory python-library c javascript swift python chat
 ```
+
+During generation the monitor measures system-wide memory reads and writes, including the GPU and other apps. The console shows their sum, the percentage of the [M4's rated 120 GB/s](https://support.apple.com/en-us/122209) and GB per confirmed token. At 90% the total is 108 GB/s. When speculation succeeds, several tokens can share a weight read, so output can get faster even as measured bandwidth falls.
+
+When the Mac reports both CPU clusters, the monitor shows reads plus writes for the performance cores (PCPU), efficiency cores (ECPU) and GPU during the same intervals. These system-wide counters include other processes. They are already included in the total and do not cover every source of DRAM traffic.
+
+A reply or inspection can finish without leaving a project measurement. The resident benchmark records the action (`project_action`), timestamps, grades and `measurement_error` in `jobs.jsonl` and continues with the next task. It excludes unmeasured jobs from decode rates, bandwidth and active work time, and skips their cycles in per-cycle comparisons. Wall time starts after the first 128 confirmed tokens of the first measured project and includes subsequent unmeasured tasks. Any missing measurement fails the run.
 
 A failed check can produce a nonzero exit code. See each task’s JSON file in `$run/desktop` and `summary.json` in the two sustained run folders. If the grader missed a program in a subfolder, `python3 Scripts/recheck-project-location.py "$run/variety"` reports supplementary checks separately.

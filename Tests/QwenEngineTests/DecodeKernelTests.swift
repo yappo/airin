@@ -3,12 +3,14 @@ import Metal
 import Testing
 @testable import QwenEngine
 
-@Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
-func tiledProjectionMatchesSingleRowsForUnalignedWeights() throws {
+@Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil), arguments: [256, 512])
+func tiledProjectionMatchesSingleRowsForUnalignedWeights(columns: Int) throws {
     try withSmallGraph { graph in
         if ProcessInfo.processInfo.environment["QWEN_REQUIRE_MATRIX_PROJECTION"] == "1" {
             try #require(graph.usesMatrixProjection)
             #expect(graph.promptWidth == 64)
+            #expect(graph.usesNarrowProjection)
+            #expect(graph.usesVocabularyMatrix)
         }
         // Full precision has no BF16 input panel. The fallback must not
         // dispatch a kernel that requires one, even on an M4.
@@ -18,8 +20,25 @@ func tiledProjectionMatchesSingleRowsForUnalignedWeights() throws {
         #expect(!fallback.parallelMix(4))
         try fallback.begin()
         #expect(throws: EngineError.self) { try fallback.dispatch("affine_q8_matrix",[],[],512) }
+        #expect(throws: EngineError.self) { try fallback.dispatch("affine_q8_narrow",[],[],256) }
+        #expect(throws: EngineError.self) { try fallback.dispatch("vocabulary_matrix",[],[],512) }
         fallback.discard()
-        let rows = 128, columns = 512, planes = 8
+        try graph.begin()
+        if graph.usesNarrowProjection {
+            #expect(throws: EngineError.self) {
+                try graph.dispatch("affine_q8_narrow",[],[32,256,8,16,8,0],256)
+            }
+            #expect(throws: EngineError.self) {
+                try graph.dispatch("affine_q8_narrow",[],[32,256,8,64,8,0],512)
+            }
+        }
+        if graph.usesVocabularyMatrix {
+            #expect(throws: EngineError.self) {
+                try graph.dispatch("vocabulary_matrix",[],[33,256,8,0],512)
+            }
+        }
+        graph.discard()
+        let rows = 128, planes = 8
         func bytes(_ size: Int, inset: Int, salt: Int) throws -> Slice {
             let b = try graph.allocateBytes(size + 32)
             let raw = b.pointer.assumingMemoryBound(to: UInt8.self)
@@ -88,6 +107,14 @@ func tiledProjectionMatchesSingleRowsForUnalignedWeights() throws {
                             memset(result.pointer,0xff,rows*4*tiles*4)
                             try graph.begin()
                             try graph.dispatch("affine_q8_matrix",[w,s,b,panel,result],params,rows/32 * ((n+7)/8) * 512)
+                            try graph.finish()
+                            #expect(memcmp(reference.pointer,result.pointer,rows*n*4) == 0)
+                            #expect(tail.allSatisfy { $0 == UInt32.max })
+                        }
+                        if n >= 6, group >= 32, graph.usesNarrowProjection {
+                            memset(result.pointer,0xff,rows*4*tiles*4)
+                            try graph.begin()
+                            try graph.dispatch("affine_q8_narrow",[w,s,b,panel,result],params,rows/32 * ((n+7)/8) * 256)
                             try graph.finish()
                             #expect(memcmp(reference.pointer,result.pointer,rows*n*4) == 0)
                             #expect(tail.allSatisfy { $0 == UInt32.max })
@@ -169,13 +196,20 @@ func routerAndStreamKernelsPreserveReductionOrder() throws {
                 ptr[0] = UInt8(truncatingIfNeeded:v.bitPattern >> 16)
                 ptr[1] = UInt8(truncatingIfNeeded:v.bitPattern >> 24)
             }
-            for n in 1...4 {
+            for n in [1,2,3,4,5,6,7,8,13,15,16,17,63,64] {
                 let params = [width,ProjectionOutput.unrounded.rawValue,rows]
+                memset(actual.pointer.advanced(by:rows*n*4),0xff,rows*4)
                 try graph.begin()
                 try graph.dispatch("dense_bf_mv",[w,x,expected],params,rows*n*32)
-                try graph.dispatch("router_\(n)",[w,x,actual],params,rows*32)
+                if n <= 4 {
+                    try graph.dispatch("router_\(n)",[w,x,actual],params,rows*32)
+                } else {
+                    try graph.dispatch("router_tiles",[w,x,actual],params+[n],rows*32*((n+3)/4))
+                }
                 try graph.finish()
                 #expect(memcmp(expected.pointer,actual.pointer,rows*n*4) == 0)
+                let end = actual.pointer.assumingMemoryBound(to:UInt32.self) + rows*n
+                #expect(UnsafeBufferPointer(start:end,count:rows).allSatisfy { $0 == UInt32.max })
             }
             for (groups, distinct, fold) in [(4,1,1), (1,0,1), (4,0,0)] {
                 for n in [1,2,3,4,8,16] {
@@ -348,10 +382,10 @@ func specializedProjectionsMatchCanonicalRows() throws {
     }
 }
 
-@Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
-func packedVocabularyPreservesFullScoresAndDraftRows() throws {
+@Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil), arguments: [18, 64])
+func packedVocabularyPreservesFullScoresAndDraftRows(rows: Int) throws {
     try withSmallGraph { graph in
-        let rows = 18, columns = 512, width = 8
+        let columns = 512, width = 16
         let inputs = try graph.allocate(width * columns)
         let ids = try graph.allocate(5)
         let candidates: [UInt32] = [17, 2, 0, 15, 2]
@@ -403,8 +437,16 @@ func packedVocabularyPreservesFullScoresAndDraftRows() throws {
                 try graph.dispatch("vocabulary_panel",[tiles,panel,result],params,rows/2*groups*32)
                 try graph.finish()
                 #expect(memcmp(baseline.pointer,result.pointer,n*rows*4) == 0)
-                for i in n*rows..<width*rows {
-                    #expect(result.pointer.assumingMemoryBound(to:UInt32.self)[i] == UInt32.max)
+                let tail = UnsafeBufferPointer(start:result.pointer.assumingMemoryBound(to:UInt32.self) + n*rows,
+                                               count:(width-n)*rows)
+                #expect(tail.allSatisfy { $0 == UInt32.max })
+                if n >= 5, rows.isMultiple(of:32), graph.usesVocabularyMatrix {
+                    memset(result.pointer,0xff,rows*width*4)
+                    try graph.begin()
+                    try graph.dispatch("vocabulary_matrix",[tiles,panel,result],params,rows/32*((n+7)/8)*512)
+                    try graph.finish()
+                    #expect(memcmp(baseline.pointer,result.pointer,n*rows*4) == 0)
+                    #expect(tail.allSatisfy { $0 == UInt32.max })
                 }
             }
             try graph.begin()

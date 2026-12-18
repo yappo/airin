@@ -374,49 +374,76 @@ kernel void check_matrix_layout(device bfloat *input, device float *output,
     if (lane == 0) output[64] = ordered ? 1.f : 0.f;
 }
 
-// 16 SIMD groups compute 32 rows by 8 positions. Each handles two adjacent
-// octets with a common scale and bias, keeping their FP32 partials distinct.
-// Reduce adjacent stripes before the transpose, matching short_q8's
-// FP32 addition order while halving threadgroup storage to 16 KiB.
-kernel void affine_q8_matrix(device const uchar *w, device const uchar *s, device const uchar *b,
-                             device const float *panel, device float *out, constant uint *p,
-                             uint group [[threadgroup_position_in_grid]],
-                             uint simd [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
-    threadgroup float stripes[4096];
-    uint rows = p[0], cols = p[1], tiles = (p[4] + 7) / 8, first = group % tiles * 8;
-    uint rowBase = group / tiles * 32;
+// Compute 32 rows by eight positions. Each SIMD group owns adjacent
+// eight-column stripes with the same scale and bias. Retain the scalar
+// kernel's FP32 partials and reduction order, even in a partial tile.
+template<uint span, bool vocabulary>
+inline void matrix_projection(device const uchar *w, device const uchar *s, device const uchar *b,
+                              device const float *panel, device float *out, constant uint *p,
+                              uint group, uint simd, uint lane, threadgroup float *stripes) {
+    constexpr uint groups = 32 / span;
+    uint rows = p[0], cols = p[1], tokens = p[vocabulary ? 2 : 4], mode = p[vocabulary ? 3 : 5];
+    uint tiles = (tokens + 7) / 8, first = group % tiles * 8, rowBase = group / tiles * 32;
     uint2 rc = matrix_coordinates(lane);
-    uint row = rowBase + rc.x;
-    uint shift = ctz(p[3]), scales = cols >> shift;
-    w += p[6] + row * cols;
-    s += p[7] + 2 * row * scales;
-    b += p[8] + 2 * row * scales;
-    uint even = simd * 2;
-    // prepare_bf_panel packs four positions, 256 columns per block.
-    // A final group with only 1–4 tokens has no second panel.
-    // Replay the last valid panel for its discarded columns.
-    panel += min((first + rc.y) / 4, (p[4] - 1) / 4) * (cols / 8) * 20;
+    uint row = rowBase + rc.x, start = simd * span;
+    uint shift = 0, scales = 0;
+    if constexpr (!vocabulary) {
+        shift = ctz(p[3]);
+        scales = cols >> shift;
+        w += p[6] + row * cols;
+        s += p[7] + 2 * row * scales;
+        b += p[8] + 2 * row * scales;
+    }
+    // A partial last tile may have only one four-position input panel.
+    panel += min((first + rc.y) / 4, (tokens - 1) / 4) * (cols / 8) * 20;
     using Matrix = simdgroup_matrix<bfloat,8,8>;
-    float2 sums[4][2] = {};
-    for (uint col = even * 8; col < cols; col += 256) {
-        Matrix inputs[2];
-        float2 total[2];
+    float2 sums[4][span] = {};
+    for (uint col = start * 8; col < cols; col += 256) {
+        Matrix inputs[span];
+        float2 total[span];
         device const float *block = panel + (col / 256) * 640;
-        for (uint i = 0; i < 2; ++i) {
-            uint stripe = even + i;
+        for (uint i = 0; i < span; ++i) {
+            uint stripe = start + i;
             uint offset = (rc.x * 32 + stripe) * 2 + (rc.y % 4) / 2;
             bfloat2 x = reinterpret_cast<device const bfloat2 *>(block)[offset];
             for (uint j = 0; j < 2; ++j) inputs[i].thread_elements()[j] = x[j];
             total[i] = *reinterpret_cast<device const float2 *>(block + 512 + stripe * 4 + rc.y % 4);
         }
         for (uint r = 0; r < 4; ++r) {
-            uint index = 8 * scales * r + (col >> shift);
-            float scale = packed_bf(s,index), bias = packed_bf(b,index);
-            device const uchar *codes = w + r * 8 * cols + col + rc.y;
-            for (uint i = 0; i < 2; ++i) {
-                uchar2 q = uchar2(*reinterpret_cast<device const packed_uchar2 *>(codes + i * 8));
+            float scale, bias;
+            uint2 lo, hi;
+            if constexpr (vocabulary) {
+                // The two 48-bit octets in a packed vocabulary lane share
+                // one word. Load the two planes that cover this row.
+                uint index = ((row / 2 + r * 4) * (cols / 256) + col / 256) * 104;
+                device const uint *tile = reinterpret_cast<device const uint *>(w) + index;
+                uint meta = tile[96 + (simd / 4) * 2 + (row & 1)];
+                scale = as_type<float>(meta << 16);
+                bias = as_type<float>(meta & 0xffff0000u);
+                device const uint2 *plane = reinterpret_cast<device const uint2 *>(tile + (row & 1) * 32);
+                lo = plane[simd];
+                hi = plane[16 + simd];
+            } else {
+                uint index = 8 * scales * r + (col >> shift);
+                scale = packed_bf(s,index);
+                bias = packed_bf(b,index);
+            }
+            for (uint i = 0; i < span; ++i) {
                 Matrix weights;
-                for (uint j = 0; j < 2; ++j) weights.thread_elements()[j] = bfloat(q[j]);
+                if constexpr (vocabulary) {
+                    uint bit = (row & 1) * 16 + 6 * rc.y;
+                    uint pair = bit == 0 ? lo[i] : bit >= 32 ? hi[i] >> (bit - 32)
+                                : (lo[i] >> bit) | (hi[i] << (32 - bit));
+                    for (uint j = 0; j < 2; ++j) {
+                        // BF16 stores all integers in [128, 191] exactly.
+                        ushort code = ushort((pair >> (6 * j)) & 63u);
+                        weights.thread_elements()[j] = as_type<bfloat>(ushort(0x4300u | code)) - bfloat(128.f);
+                    }
+                } else {
+                    device const uchar *codes = w + r * 8 * cols + col + rc.y + i * 8;
+                    uchar2 q = uchar2(*reinterpret_cast<device const packed_uchar2 *>(codes));
+                    for (uint j = 0; j < 2; ++j) weights.thread_elements()[j] = bfloat(q[j]);
+                }
                 simdgroup_float8x8 dot(0.f);
                 simdgroup_multiply_accumulate(dot,weights,inputs[i],dot);
                 float2 values = float2(dot.thread_elements()[0],dot.thread_elements()[1]);
@@ -424,27 +451,51 @@ kernel void affine_q8_matrix(device const uchar *w, device const uchar *s, devic
             }
         }
     }
-    // For one 8x8 tile, lane L has two values at adjacent columns.
-    // XOR the stripe number into the pair index to spread out the reads.
+    // Spread the transpose reads by XORing the stripe and pair numbers.
     for (uint r = 0; r < 4; ++r) {
         uint pair = (rc.x * 4 + rc.y / 2) ^ simd;
-        uint offset = (r * 16 + simd) * 64 + 2 * pair;
-        *reinterpret_cast<threadgroup float2 *>(stripes + offset) = sums[r][0] + sums[r][1];
+        uint offset = (r * groups + simd) * 64 + 2 * pair;
+        float2 sum = sums[r][0] + sums[r][1];
+        if constexpr (span == 4) sum += sums[r][2] + sums[r][3];
+        *reinterpret_cast<threadgroup float2 *>(stripes + offset) = sum;
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    // Each half of the SIMD group reduces 16 pairs for one output.
-    uint stripe = lane % 16;
-    for (uint idx = simd * 2 + lane / 16; idx < 256; idx += 32) {
+    uint stripe = lane % groups;
+    for (uint idx = simd * span + lane / groups; idx < 256; idx += 32) {
         uint r = idx / 64, y = idx % 64;
-        float result = stripes[(r * 16 + stripe) * 64 + (y ^ (stripe * 2))];
-        for (uint step = 1; step < 16; step *= 2) result += simd_shuffle_xor(result,ushort(step));
+        float result = stripes[(r * groups + stripe) * 64 + (y ^ (stripe * 2))];
+        for (uint step = 1; step < groups; step *= 2) result += simd_shuffle_xor(result,ushort(step));
         uint token = first + y % 8;
-        if (stripe == 0 && token < p[4]) {
-            out[token * rows + rowBase + r * 8 + y / 8] = projection_output(result,p[5]);
+        if (stripe == 0 && token < tokens) {
+            out[token * rows + rowBase + r * 8 + y / 8] = projection_output(result,mode);
         }
     }
 }
 
+kernel void affine_q8_matrix(device const uchar *w, device const uchar *s, device const uchar *b,
+                             device const float *panel, device float *out, constant uint *p,
+                             uint group [[threadgroup_position_in_grid]],
+                             uint simd [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float stripes[4096];
+    matrix_projection<2,false>(w,s,b,panel,out,p,group,simd,lane,stripes);
+}
+
+// The stream mixer projects just 256 input columns. Four stripes per
+// SIMD group halve the number of groups and the scratch space per tile.
+kernel void affine_q8_narrow(device const uchar *w, device const uchar *s, device const uchar *b,
+                             device const float *panel, device float *out, constant uint *p,
+                             uint group [[threadgroup_position_in_grid]],
+                             uint simd [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float stripes[2048];
+    matrix_projection<4,false>(w,s,b,panel,out,p,group,simd,lane,stripes);
+}
+
+kernel void vocabulary_matrix(device const uchar *tiles, device const float *panel, device float *out,
+                              constant uint *p, uint group [[threadgroup_position_in_grid]],
+                              uint simd [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float stripes[4096];
+    matrix_projection<2,true>(tiles,nullptr,nullptr,panel,out,p,group,simd,lane,stripes);
+}
 
 #endif
 
@@ -509,19 +560,31 @@ kernel void dense_bf_mv(device const uchar *w, device const float *x, device flo
 
 // The router has one unquantized BF16 row per expert. Read each weight
 // once for the current tile, keeping each position's original reduction.
-template<uint positions>
+template<uint positions, bool tiled = false>
 inline void router_rows(device const uchar *w, device const float *x, device float *out,
                         constant uint *p, uint tid) {
     uint row = tid / 32, lane = tid % 32;
+    uint live = positions;
+    if constexpr (tiled) {
+        // Keep successive tiles of the same row together. The last tile
+        // reuses its last live input for lanes whose output is discarded.
+        uint tiles = (p[3] + positions - 1) / positions;
+        uint first = row % tiles * positions;
+        row /= tiles;
+        live = min(positions, p[3] - first);
+        x += first * 2048;
+        out += first * p[2];
+    }
+    w += p[tiled ? 4 : 3];
     vec<float,positions> sums = 0;
     #pragma clang loop unroll_count(8)
     for (uint i = lane; i < 2048; i += 32) {
-        float weight = packed_bf(w + p[3], row * 2048 + i);
-        for (uint t = 0; t < positions; ++t) sums[t] += x[t * 2048 + i] * weight;
+        float weight = packed_bf(w, row * 2048 + i);
+        for (uint t = 0; t < positions; ++t) sums[t] += x[min(t, live - 1) * 2048 + i] * weight;
     }
     for (uint t = 0; t < positions; ++t) {
         float score = simd_sum(sums[t]);
-        if (!lane) out[t * p[2] + row] = projection_output(score, p[1]);
+        if (!lane && t < live) out[t * p[2] + row] = projection_output(score, p[1]);
     }
 }
 
@@ -533,6 +596,11 @@ ROUTER_KERNEL(2)
 ROUTER_KERNEL(3)
 ROUTER_KERNEL(4)
 #undef ROUTER_KERNEL
+
+kernel void router_tiles(device const uchar *w, device const float *x, device float *out,
+                         constant uint *p, uint tid [[thread_position_in_grid]]) {
+    router_rows<4,true>(w,x,out,p,tid);
+}
 
 // Group normalization for hyper-connections, attention heads and gated delta heads.
 kernel void norm(device const float *x, device const uchar *w, device float *y,
@@ -1355,10 +1423,10 @@ inline void expert_slot_group(device const uchar *weights, device const uchar *s
             float bias = packed_bf(up ? upBiases : biases, meta);
             float dots[slots] = {};
             for (uint j = 0; j < 8; ++j) {
-                // Binary16 represents each integer from 1024 through 1039
-                // exactly. Only the four-bit code passes through this format.
-                ushort bits = ushort(0x6400u | ((word >> (4 * j)) & 15u));
-                float code = float(as_type<half>(bits)) - 1024.f;
+                // Extract from 16-bit halves. Binary16 represents 1024...1039
+                // and the result of the subtraction exactly. Accumulate in FP32.
+                ushort bits = (as_type<ushort2>(word)[j / 4] >> ushort(4 * (j % 4))) & ushort(15);
+                float code = float(as_type<half>(ushort(0x6400u | bits)) - 1024.h);
                 for (uint t = 0; t < slots; ++t) dots[t] = fma(code, inputs[j][t], dots[t]);
             }
             for (uint t = 0; t < slots; ++t) sums[z][t] += fma(dots[t], scale, inputSums[t] * bias);

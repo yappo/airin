@@ -8,7 +8,7 @@ import runpy
 import subprocess
 import sys
 
-from evaluate import OFFLINE, default_m4_monitor
+from evaluate import M4_PEAK_GB_S, OFFLINE, default_m4_monitor, format_decode_memory
 
 ROOT = Path(__file__).resolve().parents[1]
 chat = runpy.run_path(str(ROOT / "Scripts/evaluate-chat.py"))
@@ -43,6 +43,13 @@ def warmup_end(metrics):
     raise ValueError("Missing decode boundary at the first 128 confirmed tokens")
 
 
+def read_project_metrics(folder):
+    files = list((folder / ".qwen-agent").glob("metrics-*.json"))
+    if len(files) > 1:
+        raise ValueError(f"Multiple metrics files for one project in {folder}")
+    return [json.loads(p.read_bytes()) for p in files]
+
+
 def work(model, output, seconds, cycles, executable, order=ORDER):
     command = ["/usr/bin/sandbox-exec", "-p", OFFLINE, executable, model, output]
     active = 0
@@ -71,32 +78,42 @@ def work(model, output, seconds, cycles, executable, order=ORDER):
                 else:
                     score = projects["collect"](output / job_id, name, result["end"] - result["start"], 0, None, job_id)
                     checks = [score["completed"], score.get("hidden_passes") == 25]
-                    metrics = [json.loads(next((output / job_id / ".qwen-agent").glob("metrics-*.json")).read_bytes())]
-                if ready is None:
+                    metrics = read_project_metrics(output / job_id)
+                if ready is None and metrics and not is_chat:
                     ready = warmup_end(metrics[0])
                     if not result["start"] <= ready < result["end"]:
-                        raise ValueError("Warmup timestamp is outside the first job")
-                active += result["end"] - max(ready, result["start"])
-                tokens = sum(m["generatedTokens"] for m in metrics)
-                elapsed = sum(m["decodeSeconds"] for m in metrics)
+                        raise ValueError("Warmup timestamp is outside the first measured project")
+                if ready is not None and metrics:
+                    active += result["end"] - max(ready, result["start"])
                 row = dict(id=job_id, task=name, pid=result["pid"], start=result["start"], end=result["end"],
-                           ready=ready, active=active, checks=checks, output_tokens=tokens,
-                           decode_seconds=elapsed, decode_tps=tokens/elapsed,
-                           input_tokens=sum(m["inputTokens"] for m in metrics),
-                           cached_tokens=sum(m.get("cachedInputTokens", 0) for m in metrics),
-                           restore_seconds=sum(m.get("prefixRestoreSeconds", 0) for m in metrics),
-                           prefill_seconds=sum(m["prefillSeconds"] for m in metrics),
-                           metal_bytes=max(m["metalAllocatedBytes"] for m in metrics))
+                           ready=ready, active=active, checks=checks)
+                if metrics:
+                    tokens = sum(m["generatedTokens"] for m in metrics)
+                    elapsed = sum(m["decodeSeconds"] for m in metrics)
+                    row.update(output_tokens=tokens, decode_seconds=elapsed, decode_tps=tokens/elapsed,
+                               input_tokens=sum(m["inputTokens"] for m in metrics),
+                               cached_tokens=sum(m.get("cachedInputTokens", 0) for m in metrics),
+                               restore_seconds=sum(m.get("prefixRestoreSeconds", 0) for m in metrics),
+                               prefill_seconds=sum(m["prefillSeconds"] for m in metrics),
+                               metal_bytes=max(m["metalAllocatedBytes"] for m in metrics))
+                else:
+                    # A response without a persistent project can leave no measurements.
+                    # Keep the failure in the sequence, with no invented token count.
+                    row["measurement_error"] = "No decode metrics"
                 if not is_chat:
+                    row["project_action"] = result.get("projectAction")
                     row.update(hidden_passes=score.get("hidden_passes"), source_sha256=score["source_sha256"])
                     for field in ("failed_case_numbers", "grade_error"):
                         if field in score:
                             row[field] = score[field]
                 with (output / "jobs.jsonl").open("a") as log:
                     print(json.dumps(row), file=log)
-                print(job_id, name, checks, round(row["decode_tps"], 2), round(active, 1), flush=True)
+                rate = round(row["decode_tps"], 2) if metrics else row["measurement_error"]
+                print(job_id, name, checks, rate, round(active, 1), flush=True)
                 if not cycles and active >= seconds:
                     break
+                if not cycles and i + 1 == len(order) and ready is None:
+                    raise RuntimeError("No measured project in the first cycle")
             if not cycles and active < seconds:
                 raise RuntimeError("Insufficient resident work time")
         finally:
@@ -121,6 +138,8 @@ def summarize(output, rows, order=ORDER, seed=DEFAULT_SEED):
     host = projects["json_lines"](output / "host.system")
     windows = []
     for r in rows:
+        if "measurement_error" in r:
+            continue
         if r["task"] == "chat":
             data = json.loads((output / (r["id"] + ".json")).read_bytes())
             metrics = [reply["metrics"] for reply in data["replies"]]
@@ -131,10 +150,13 @@ def summarize(output, rows, order=ORDER, seed=DEFAULT_SEED):
             if m["generatedTokens"] != sum(w["confirmedTokens"] for w in m["decodeMeasurements"]):
                 raise ValueError("Decode measurements are incomplete")
             windows.extend(dict(w, task=r["task"], job=r["id"]) for w in m["decodeMeasurements"])
-    start, end = rows[0]["ready"], rows[-1]["end"]
+    start = next((r["ready"] for r in rows if r["ready"] is not None), None)
+    if start is None:
+        raise ValueError("No measured project reached the warmup boundary")
+    end = rows[-1]["end"]
     bandwidth = runpy.run_path(str(ROOT / "Scripts/summarize-bandwidth.py"))
     resident = [w for w in windows if start <= w["startUptime"] and w["endUptime"] <= end]
-    options = dict(peak_gb_s=120, target_tok_s=50)
+    options = dict(peak_gb_s=M4_PEAK_GB_S, target_tok_s=50)
     result = dict(jobs=rows, sampler_seed=str(seed), active_seconds=rows[-1]["active"],
                   project_output=project_output(resident),
                   all=projects["BANDWIDTH"](samples, resident, **options),
@@ -148,7 +170,8 @@ def summarize(output, rows, order=ORDER, seed=DEFAULT_SEED):
     # Wall time includes input, tool execution, and the external grader between jobs.
     confirmed = result["all"]["confirmed_tokens"]
     result["confirmed_per_wall_second"] = confirmed / (end - start)
-    result["warmup_tokens_excluded"] = sum(r["output_tokens"] for r in rows) - confirmed
+    result["warmup_tokens_excluded"] = sum(r["output_tokens"] for r in rows
+                                            if r["ready"] is not None and "measurement_error" not in r) - confirmed
     if result["warmup_tokens_excluded"] != 128:
         raise ValueError("Sustained measurement must exclude exactly 128 confirmed tokens")
     for name, selected in [("projects", [w for w in resident if w["task"] != "chat"]),
@@ -162,6 +185,8 @@ def summarize(output, rows, order=ORDER, seed=DEFAULT_SEED):
         cycle = rows[i:i + len(order)]
         if tuple(r["task"] for r in cycle) != order:
             raise ValueError("Unexpected task order")
+        if any("measurement_error" in r for r in cycle):
+            continue
         ids = {r["id"] for r in cycle}
         subset = [w for w in windows if w["job"] in ids]
         result["cycles"].append(dict(
@@ -218,17 +243,24 @@ def main():
     rows = projects["json_lines"](output / "jobs.jsonl")
     if not rows:
         raise SystemExit(f"No job records, see {output}/worker.log")
+    missing = [r["id"] for r in rows if "measurement_error" in r]
+    if missing:
+        print(f'Jobs without measurements: {", ".join(missing)}. Rates cover measured jobs only.')
+    if all(r["ready"] is None for r in rows):
+        raise SystemExit(f"No measured project reached warmup, see {output}/jobs.jsonl")
     result = summarize(output, rows, order, args.seed)
     finished = len(rows) == args.cycles * len(order) if args.cycles else rows and rows[-1]["active"] >= args.seconds
-    if status or not finished or not all(all(r["checks"]) for r in rows):
-        raise SystemExit(f"Check job results in {output}")
-    print(f'{len(rows)} jobs passed, {rows[-1]["active"]:.1f} seconds of resident work')
+    passed = not status and finished and not missing and all(all(r["checks"]) for r in rows)
+    print(f'{len(rows)} jobs {"passed" if passed else "recorded"}, {rows[-1]["active"]:.1f} seconds of resident work')
     for name, record in [("All", result["all"]), ("Projects", result.get("projects")),
                          ("Chat", result.get("chat")), ("Second half", result["timeline"]["after_half_wall_time"]),
                          ("Last five minutes", result["timeline"]["last_five_wall_minutes"])]:
         if record and record.get("confirmed_tokens"):
-            print(f'{name}  {record["confirmed_tokens_per_second"]:.2f} confirmed tok/s during decode')
+            print(f'{name}  {record["confirmed_tokens_per_second"]:.2f} confirmed tok/s during decode, '
+                  f'{format_decode_memory(record)}')
     print(f'Including input, tools and grading  {result["confirmed_per_wall_second"]:.2f} confirmed tok/s')
+    if not passed:
+        raise SystemExit(f"Check job results in {output}")
 
 
 if __name__ == "__main__":

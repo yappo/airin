@@ -221,9 +221,10 @@ final class NativeDraft {
         result += extra.prefix { !stops.contains($0) }
         break
       }
-      // Going beyond the first four positions requires a second tile.
-      // Extend that far only when the truncated distribution has one choice.
-      if result.count == 1 && probability < 0.95 { break }
+      // A second proposal still fits in the target's first four-position tile.
+      // Require more confidence as the chain grows, and a single remaining
+      // choice before starting a second tile.
+      if result.count == 1 && probability < 0.65 { break }
       if result.count == 2 && probability < 0.80 { break }
       if result.count >= 3 && probability < 1 { break }
     }

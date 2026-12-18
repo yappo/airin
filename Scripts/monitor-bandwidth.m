@@ -52,17 +52,27 @@ static NSDictionary *residency(CFTypeRef sub, CFMutableDictionaryRef selected, N
 static NSDictionary *readCounters(CFTypeRef subscription, CFMutableDictionaryRef channels) {
     NSDictionary *samples = CFBridgingRelease(IOReportCreateSamples(subscription, channels, NULL));
     NSArray *names = @[@"GFX DCS RD", @"GFX DCS WR", @"DCS RD", @"DCS WR"];
+    // These system-wide counters are only available on some machines.
+    NSArray *cpu = @[@"PCPU DCS RD", @"PCPU DCS WR", @"ECPU DCS RD", @"ECPU DCS WR"];
+    BOOL validCPU = YES;
     NSMutableDictionary *values = [NSMutableDictionary dictionary];
     for (NSDictionary *channel in samples[@"IOReportChannels"]) {
         CFDictionaryRef entry = (__bridge CFDictionaryRef)channel;
         NSString *name = (__bridge NSString *)IOReportChannelGetChannelName(entry);
-        if (![names containsObject:name]) continue;
+        BOOL optional = [cpu containsObject:name];
+        if (!optional && ![names containsObject:name]) continue;
         NSString *unit = (__bridge NSString *)IOReportChannelGetUnitLabel(entry);
         int64_t counter = IOReportSimpleGetIntegerValue(entry, 0);
-        if (![unit isEqualToString:@"B"] || values[name] || counter < 0) return nil;
+        if (![unit isEqualToString:@"B"] || values[name] || counter < 0) {
+            if (!optional) return nil;
+            validCPU = NO;
+            continue;
+        }
         values[name] = @(counter);
     }
-    return values.count == names.count ? values : nil;
+    for (NSString *name in names) if (!values[name]) return nil;
+    if (!validCPU || values.count != names.count + cpu.count) [values removeObjectsForKeys:cpu];
+    return values;
 }
 
 static long positiveInteger(const char *text) {

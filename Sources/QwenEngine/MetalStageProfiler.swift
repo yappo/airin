@@ -35,7 +35,7 @@ final class MetalStageProfiler {
                      encoder: inout MTLComputeCommandEncoder?) throws {
         let label: String
         switch kernel {
-        case "affine_prompt", "affine_q8_2", "affine_q8_3", "affine_q8_4", "affine_q8_tiles", "affine_q8_matrix",
+        case "affine_prompt", "affine_q8_2", "affine_q8_3", "affine_q8_4", "affine_q8_tiles", "affine_q8_matrix", "affine_q8_narrow",
              "affine_mv_four", "affine_mv", "grouped_expert_gate", "grouped_expert_down":
             label = kernel + " " + parameters.prefix(4).map(String.init).joined(separator: "x")
         default:

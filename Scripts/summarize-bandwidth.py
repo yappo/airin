@@ -9,6 +9,7 @@ from pathlib import Path
 from statistics import mean, median
 
 COUNTERS = ("GFX DCS RD", "GFX DCS WR", "DCS RD", "DCS WR")
+CPU_COUNTERS = tuple(f"{cluster} DCS {op}" for cluster in ("PCPU", "ECPU") for op in ("RD", "WR"))
 
 
 def _gpu_residency(a, b, key, dt):
@@ -186,7 +187,9 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
         {k for k in row if k.startswith("GPUPH ")} != state_names for row in samples[1:]
     ):
         raise ValueError("GPU performance states changed during sampling")
-    channels = COUNTERS + states
+    # Old recordings and some devices have only the GPU and system counters.
+    cpu = CPU_COUNTERS if all(all(k in row for k in CPU_COUNTERS) for row in samples) else ()
+    channels = COUNTERS + states + cpu
     for name in channels:
         values = [row[name] for row in samples]
         if any(b < a for a, b in zip(values, values[1:])):
@@ -285,6 +288,7 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
         "gpu_dram_GB_per_confirmed_token": gpu_bytes / 1e9 / tokens,
         "gpu_dram_GB_per_second": gpu_bytes / 1e9 / seconds,
         "system_dram_GB_per_second": system_bytes / 1e9 / seconds,
+        "system_dram_GB_per_confirmed_token": system_bytes / 1e9 / tokens,
     }
     if proposal_rounds == rounds:
         result["evaluated_target_positions"] = target_positions
@@ -321,6 +325,11 @@ def summarize(samples, windows, *, peak_gb_s=None, target_tok_s=None):
     thermal = thermal_during_decode(samples, windows)
     if thermal:
         result["thermal"] = thermal
+    if cpu:
+        result["cpu_cluster_dram_GB_per_second"] = {
+            cluster: (total[f"{cluster} DCS RD"] + total[f"{cluster} DCS WR"]) / 1e9 / seconds
+            for cluster in ("PCPU", "ECPU")
+        }
     if states:
         ticks = sum(total[s] for s in states)
         if ticks <= 0:
@@ -474,9 +483,12 @@ def resident_timeline(samples, windows, start, end, **options):
         right = bisect_right(times, selected[-1]["endUptime"] + 2) + 1
         report = summarize(samples[left:right], selected, **options)
         for key in ("confirmed_tokens", "decode_seconds", "confirmed_tokens_per_second",
-                    "gpu_dram_GB_per_second", "system_dram_GB_per_second",
+                    "dram_GB_per_second", "gpu_dram_GB_per_second", "system_dram_GB_per_second",
+                    "system_dram_GB_per_confirmed_token", "rated_shared_memory_GB_per_second",
+                    "system_dram_fraction_of_rated_bandwidth",
                     "gpu_dram_GB_per_confirmed_token", "gpu_command_time_fraction",
-                    "system_gpu_device_utilization_percent", "gpu_reported_state_fraction", "target_budget", "thermal"):
+                    "cpu_cluster_dram_GB_per_second", "system_gpu_device_utilization_percent",
+                    "gpu_reported_state_fraction", "target_budget", "thermal"):
             if key in report:
                 row[key] = report[key]
         return row

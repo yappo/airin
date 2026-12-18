@@ -15,7 +15,8 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-from evaluate import OFFLINE, default_m4_monitor, record_m4_counters, tool_metrics
+from evaluate import (M4_PEAK_GB_S, OFFLINE, decode_memory, default_m4_monitor,
+                      format_decode_memory, record_m4_counters, tool_metrics)
 BANDWIDTH = runpy.run_path(str(ROOT / "Scripts/summarize-bandwidth.py"))["summarize"]
 CLI_PROJECTS = {
     "python": ("Python 3", "main.py"),
@@ -384,7 +385,8 @@ def collect(folder, language, elapsed, exit_code, host_logs, tag, launched_at=No
         record["decode"] = {kind: measure(rows) for kind, rows in bins.items()}
         record["metal_GiB"] = m["metalAllocatedBytes"] / 2**30
         if host_logs and windows:
-            stats = BANDWIDTH(json_lines(host_logs / (tag + ".counters")), windows)
+            stats = BANDWIDTH(json_lines(host_logs / (tag + ".counters")), windows, peak_gb_s=M4_PEAK_GB_S)
+            record["decode_memory"] = decode_memory(stats)
             if "thermal" in stats:
                 record["thermal"] = stats["thermal"]
             record["GPU_GB_per_second"] = stats["gpu_dram_GB_per_second"]
@@ -512,6 +514,8 @@ def main():
         success = exit_code == 0 and result["completed"] and result.get("hidden_passes") == 25
         failed |= not success
         print(language, "passed" if success else "failed", result.get("decode", {}).get("all"), flush=True)
+        if "decode_memory" in result:
+            print(language, "during decode,", format_decode_memory(result["decode_memory"]), flush=True)
     return int(failed)
 
 

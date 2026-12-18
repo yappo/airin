@@ -212,6 +212,33 @@ def tool_metrics(workspace, started_at):
     return {"tool_calls":len(starts), "first_tool_seconds":round(min(starts.values())-started_at, 3),
             "tool_durations":durations}
 
+# Decimal GB/s on the base M4 accepted by default_m4_monitor.
+M4_PEAK_GB_S = 120
+
+
+def decode_memory(stats):
+    """Keep system totals distinct from the CPU and GPU subsets in small reports."""
+    return {key: stats[key] for key in (
+        "dram_GB_per_second", "system_dram_GB_per_second", "system_dram_GB_per_confirmed_token",
+        "rated_shared_memory_GB_per_second", "system_dram_fraction_of_rated_bandwidth",
+        "cpu_cluster_dram_GB_per_second",
+    ) if key in stats}
+
+
+def format_decode_memory(stats):
+    rates = stats["dram_GB_per_second"]
+    total = stats["system_dram_GB_per_second"]
+    fraction = stats.get("system_dram_fraction_of_rated_bandwidth")
+    rated = (f' ({fraction:.1%} of {stats["rated_shared_memory_GB_per_second"]:g} GB/s)'
+             if fraction is not None else "")
+    cpu = stats.get("cpu_cluster_dram_GB_per_second")
+    details = (f', PCPU {cpu["PCPU"]:.2f} GB/s, ECPU {cpu["ECPU"]:.2f} GB/s, '
+               f'GPU {rates["GFX DCS RD"] + rates["GFX DCS WR"]:.2f} GB/s' if cpu else "")
+    return (f'system DRAM {total:.2f} GB/s{rated}, '
+            f'{rates["DCS RD"]:.2f} GB/s read, {rates["DCS WR"]:.2f} GB/s written, '
+            f'{stats["system_dram_GB_per_confirmed_token"]:.3f} GB/confirmed token{details}')
+
+
 def pooled_decode(trials, interval):
     measurements = [r["m4_gpu"][interval] for r in trials if r.get("m4_gpu", {}).get(interval)]
     if not measurements:
@@ -226,10 +253,17 @@ def pooled_decode(trials, interval):
         "measured_trials": len(measurements), "confirmed_tokens": tokens, "decode_seconds": seconds,
         "confirmed_tokens_per_second": tokens / seconds, "gpu_dram_GB_per_confirmed_token": gpu_gb / tokens,
         "gpu_dram_GB_per_second": gpu_gb / seconds, "system_dram_GB_per_second": system_gb / seconds,
+        "system_dram_GB_per_confirmed_token": system_gb / tokens,
     }
     peaks = {m.get("rated_shared_memory_GB_per_second") for m in measurements}
+    if all("cpu_cluster_dram_GB_per_second" in m for m in measurements):
+        result["cpu_cluster_dram_GB_per_second"] = {
+            k: sum(m["cpu_cluster_dram_GB_per_second"][k] * m["decode_seconds"] for m in measurements) / seconds
+            for k in ("PCPU", "ECPU")
+        }
     peak = next(iter(peaks)) if len(peaks) == 1 else None
     if peak and peak > 0:
+        result["rated_shared_memory_GB_per_second"] = peak
         result["gpu_dram_fraction_of_rated_bandwidth"] = gpu_gb / (seconds * peak)
         result["system_dram_fraction_of_rated_bandwidth"] = system_gb / (seconds * peak)
     if all(m.get("gpu_command_time_fraction") is not None for m in measurements):
@@ -420,7 +454,7 @@ def main():
             metrics_files = sorted((ws/".qwen-agent").glob("metrics-*.json"))
             if metrics_files and counters.is_file():
                 reader = Path(__file__).with_name("summarize-bandwidth.py")
-                profile = subprocess.run([sys.executable, reader, "--include-late", "--peak-gb-s", "120",
+                profile = subprocess.run([sys.executable, reader, "--include-late", "--peak-gb-s", str(M4_PEAK_GB_S),
                                           "--target-tok-s", "50", counters, *metrics_files],
                                          capture_output=True, text=True)
                 if profile.returncode == 0:

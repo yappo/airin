@@ -14,6 +14,26 @@ eval_spec.loader.exec_module(evaluate)
 
 
 class SampledBandwidthTests(unittest.TestCase):
+    def test_decode_report_counts_system_reads_and_writes_once(self):
+        # A three-second gap with heavy unrelated traffic must be excluded.
+        samples = [
+            {"uptime": t, "DCS RD": rd * 10**9, "DCS WR": wr * 10**9,
+             "GFX DCS RD": t * 40 * 10**9, "GFX DCS WR": t * 2 * 10**9}
+            for t, rd, wr in [(0, 0, 0), (1, 100, 8), (4, 400, 68), (5, 500, 76)]
+        ]
+        windows = [dict(startUptime=t, endUptime=t + 1, confirmedTokens=60) for t in (0, 4)]
+        opts = dict(peak_gb_s=evaluate.M4_PEAK_GB_S)
+        full = bandwidth.summarize(samples, windows, **opts)
+        self.assertEqual(full["gpu_dram_GB_per_second"], 42)
+        timeline = bandwidth.resident_timeline(samples, windows, 0, 5, **opts)
+        for group in (full, timeline["after_half_wall_time"], timeline["last_five_wall_minutes"],
+                      timeline["five_minute_bins"][0]):
+            message = evaluate.format_decode_memory(evaluate.decode_memory(group))
+            self.assertEqual(message, "system DRAM 108.00 GB/s (90.0% of 120 GB/s), "
+                             "100.00 GB/s read, 8.00 GB/s written, 1.800 GB/confirmed token")
+        unknown = bandwidth.summarize(samples, windows)
+        self.assertNotIn("%", evaluate.format_decode_memory(unknown))
+
     def test_thermal_uses_only_generation_and_keeps_physical_and_limit_states_separate(self):
         samples = []
         for t in (0, 1, 2):
@@ -114,10 +134,17 @@ class SampledBandwidthTests(unittest.TestCase):
         self.assertEqual(result["confirmed_tokens_per_second"], 11.5)
         self.assertEqual(result["gpu_dram_GB_per_second"], 70)
         self.assertEqual(result["system_dram_GB_per_second"], 78)
+        self.assertAlmostEqual(result["system_dram_GB_per_confirmed_token"], 312/46)
+        self.assertEqual(result["rated_shared_memory_GB_per_second"], 120)
+        self.assertAlmostEqual(result["system_dram_fraction_of_rated_bandwidth"], 78/120)
         self.assertAlmostEqual(result["gpu_dram_fraction_of_rated_bandwidth"], 70/120)
         self.assertAlmostEqual(result["gpu_command_time_fraction"], 0.75)
         self.assertEqual(evaluate.pooled_decode(trials, "after_half_decode_time")["measured_trials"], 1)
         self.assertIsNone(evaluate.pooled_decode(trials[-1:], "full_decode"))
+        second["rated_shared_memory_GB_per_second"] = 273
+        mixed = evaluate.pooled_decode(trials, "full_decode")
+        self.assertNotIn("rated_shared_memory_GB_per_second", mixed)
+        self.assertNotIn("system_dram_fraction_of_rated_bandwidth", mixed)
 
     def test_stage_times_follow_each_actual_batch_width(self):
         samples = [{"uptime": t, **{k: t for k in bandwidth.COUNTERS}} for t in (0, 1, 2)]
@@ -219,3 +246,30 @@ class SampledBandwidthTests(unittest.TestCase):
         self.assertEqual(groups["OFF"]["gpu_GB_s"], 5)
         self.assertEqual(groups["unreported"]["decode_seconds"], 1)
         self.assertAlmostEqual(sum(g["fraction_of_decode_time"] for g in groups.values()), 1)
+
+    def test_optional_cpu_counters_use_decode_intervals_and_do_not_inflate_system_total(self):
+        key = "cpu_cluster_dram_GB_per_second"
+        samples = [
+            {"uptime": t, "DCS RD": 100*t*10**9, "DCS WR": 9*t*10**9,
+             "GFX DCS RD": 40*t*10**9, "GFX DCS WR": t*10**9,
+             "PCPU DCS RD": 2**60 + p*10**9, "PCPU DCS WR": 2*t*10**9,
+             "ECPU DCS RD": e*10**9, "ECPU DCS WR": t*10**9}
+            for t, p, e in [(0, 0, 0), (1, 30, 16), (3, 32, 18), (6, 152, 30)]
+        ]
+        windows = [dict(startUptime=a, endUptime=b, confirmedTokens=1) for a, b in [(0, 1), (3, 6)]]
+        first, second = [bandwidth.summarize(samples, [w]) for w in windows]
+        trials = [{"m4_gpu": {"full_decode": m}} for m in (first, second)]
+        full = bandwidth.summarize(samples, windows)
+        timeline = bandwidth.resident_timeline(samples, windows, 0, 6)
+        for report in (full, evaluate.pooled_decode(trials, "full_decode"), timeline["five_minute_bins"][0]):
+            self.assertEqual(report[key], {"PCPU": 39.5, "ECPU": 8})
+            self.assertEqual(report["system_dram_GB_per_second"], 109)
+        self.assertIn("PCPU 39.50 GB/s, ECPU 8.00 GB/s, GPU 41.00 GB/s",
+                      evaluate.format_decode_memory(evaluate.decode_memory(full)))
+        del first[key]
+        self.assertNotIn(key, evaluate.pooled_decode(trials, "full_decode"))
+        samples[-1]["PCPU DCS RD"] = 0
+        with self.assertRaisesRegex(ValueError, "PCPU DCS RD"):
+            bandwidth.summarize(samples, windows)
+        del samples[-1]["PCPU DCS RD"]
+        self.assertNotIn(key, bandwidth.summarize(samples, windows))

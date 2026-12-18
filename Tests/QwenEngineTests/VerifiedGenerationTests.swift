@@ -82,6 +82,53 @@ import Testing
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"] != nil))
+func verifiedProposalsPreserveTargetDrawsAndContinuation() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"])
+    let agent = try CodingAgent(modelDirectory: URL(fileURLWithPath: path), contextLength: 8192, expertWeightMode: .mapped)
+    let decoder = agent.decoder
+    let prompt = try agent.tokenizer.chatPrompt("Write a Python function that lists all primes up to n.")
+    let seed = SamplingGenerator(state: 207196387)
+
+    // Use the target's sampler in both paths. Only the second path can look ahead.
+    var reference = seed
+    var expectedScores = try decoder.prefill(prompt[...])
+    var expected = [Int]()
+    for _ in 0..<64 {
+        let id = try agent.sample(expectedScores[...], using: &reference, verified: true)
+        expected.append(id)
+        expectedScores = try decoder.step(id)
+    }
+
+    decoder.reset()
+    let verifier = try VerifiedGeneration(decoder: decoder, stopIDs: [])
+    var scores = [Float]()
+    for start in stride(from: 0, to: prompt.count, by: decoder.prefillWidth) {
+        let end = min(prompt.count, start + decoder.prefillWidth)
+        let chunk = prompt[start..<end]
+        scores = try decoder.prefill(chunk, logits: end == prompt.count)
+        try verifier.observe(chunk)
+    }
+    var generator = seed
+    var output = [Int]()
+    var multipleProposals = false
+    while output.count < expected.count {
+        let anchor = try agent.sample(scores[...], using: &generator, verified: true, remember: verifier.draft)
+        let remaining = expected.count - output.count
+        let round = try verifier.advance(anchor: anchor, limit: remaining, generator: &generator) {
+            try agent.sample($0, using: &$1, verified: true, remember: verifier.draft)
+        }
+        try #require((1...remaining).contains(round.tokens.count))
+        multipleProposals = multipleProposals || round.proposed >= 2
+        output += round.tokens
+        scores = round.scores
+    }
+    #expect(multipleProposals)
+    #expect(output == expected)
+    #expect(generator.state == reference.state)
+    #expect(scores.withUnsafeBytes { a in expectedScores.withUnsafeBytes { a.elementsEqual($0) } })
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"] != nil))
 func discardedDraftLeavesTheNextTargetDistributionIntact() throws {
     let path = try #require(ProcessInfo.processInfo.environment["QWEN_PREFILL_PARITY_MODEL"])
     let model = try QwenDecoder(directory:URL(fileURLWithPath:path),contextLength:8192,expertWeightMode:.mapped)

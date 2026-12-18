@@ -3,13 +3,13 @@ import Metal
 import Testing
 @testable import QwenEngine
 
-func withSmallGraph(_ run: (MetalGraph) throws -> Void) throws {
+func withSmallGraph(expertWeightMode: ExpertWeightMode? = nil, _ run: (MetalGraph) throws -> Void) throws {
     let fm = FileManager.default, root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try fm.createDirectory(at:root,withIntermediateDirectories:false)
     defer { try? fm.removeItem(at:root) }
     try Data(#"{"weight_map":{}}"#.utf8).write(to:root.appendingPathComponent("model.safetensors.index.json"))
     try Data(#"{"model_type":"qwen4_moe","text_config":{"hidden_size":2048,"num_hidden_layers":40},"quantization":{}}"#.utf8).write(to:root.appendingPathComponent("config.json"))
-    try run(MetalGraph(Checkpoint(root)))
+    try run(MetalGraph(Checkpoint(root), expertWeightMode: expertWeightMode))
 }
 
 @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) func sparseAttentionCutoffUsesMLXTieOrder() throws {
@@ -178,5 +178,53 @@ func packedSelectionKeepsTiedBlocksInTimeOrderAndUsesEachQueryLength() throws {
             #expect(throws:EngineError.self) { try g.dispatch("index_select_packed",[one,one],args,256) }
             g.discard()
         }
+    }
+}
+
+@Test(.enabled(if: MTLCreateSystemDefaultDevice()?.name == "Apple M4"))
+func verificationOrdersIndependentWritesAcrossScratchReuseAndPrefixSubmission() throws {
+    try withSmallGraph(expertWeightMode: .mapped) { g in
+        try #require(g.parallelMix(2))
+        let count = 32768
+        let input = try g.allocate(count), one = try g.allocate(count), two = try g.allocate(count)
+        let state = try g.allocate(count)
+        let x = input.pointer.assumingMemoryBound(to: Float.self)
+        for i in 0..<count {
+            x[i] = Float(i % 4)
+            one.pointer.assumingMemoryBound(to: Float.self)[i] = 1
+            two.pointer.assumingMemoryBound(to: Float.self)[i] = 2
+        }
+        for verification in [false, true, true, false] {
+            try g.begin(verification: verification)
+            try g.dispatch("copy_floats", [input,state], [], count)
+            for i in 0..<5 {
+                if i == 2 { try g.submitPrefix() }
+                g.resetScratch()
+                let (left, right) = try g.independentProjections(enabled: true) {
+                    (try g.element(3,state,one,count:count), try g.element(3,state,two,count:count))
+                }
+                _ = try g.element(3,left,right,count:count,into:state)
+            }
+            try g.finish()
+            // Five applications of (x + 1) + (x + 2), all exact in BF16.
+            let result = state.pointer.assumingMemoryBound(to: Float.self)
+            #expect((0..<count).allSatisfy { result[$0] == 32 * x[$0] + 93 })
+        }
+
+        // A failed group must not leave an unordered encoder for the next request.
+        try g.begin(verification: true)
+        try g.dispatch("copy_floats", [one,state], [], count)
+        try g.submitPrefix()
+        #expect(throws: EngineError.self) {
+            try g.independentProjections(enabled: true) { () throws -> Void in
+                try g.dispatch("copy_floats", [two,state], [], count)
+                throw EngineError("Interrupted verification")
+            }
+        }
+        #expect(memcmp(one.pointer,state.pointer,count * MemoryLayout<Float>.stride) == 0)
+        try g.begin(verification: true)
+        try g.dispatch("copy_floats", [input,state], [], count)
+        try g.finish()
+        #expect(memcmp(input.pointer,state.pointer,count * MemoryLayout<Float>.stride) == 0)
     }
 }

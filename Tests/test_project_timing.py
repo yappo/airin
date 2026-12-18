@@ -66,6 +66,55 @@ class ProjectTimingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 resident["warmup_end"](dict(decodeMeasurements=invalid))
 
+    def test_resident_preserves_unmeasured_replies_and_grades_later_work(self):
+        order = ("javascript", "c", "javascript")
+        jobs = [(1, 5, "reply"), (10, 15, "D"), (19, 23, "reply")]
+        worker = Mock(pid=123)
+        worker.wait.return_value = 0
+        worker.stdout.readline.side_effect = [
+            json.dumps(dict(id=f"{i:03}", pid=worker.pid, start=a, end=b, projectAction=action)).encode()
+            for i, (a, b, action) in enumerate(jobs)]
+        scores = [dict(completed=i == 1, hidden_passes=25 if i == 1 else 0, source_sha256=None)
+                  for i in range(3)]
+        with tempfile.TemporaryDirectory() as name:
+            output = Path(name)
+            state = output / "001/.qwen-agent"
+            state.mkdir(parents=True)
+            windows = [dict(startUptime=11, endUptime=12, confirmedTokens=128),
+                       dict(startUptime=13, endUptime=14, confirmedTokens=4)]
+            metrics = dict(decodeMeasurements=windows, generatedTokens=132, decodeSeconds=2,
+                           inputTokens=10, prefillSeconds=1, metalAllocatedBytes=4096)
+            (state / "metrics-one.json").write_text(json.dumps(metrics))
+            with patch("subprocess.Popen") as launch, patch("sys.stdout"), \
+                    patch.dict(resident["projects"], collect=Mock(side_effect=scores)):
+                launch.return_value.__enter__.return_value = worker
+                resident["work"]("model", output, 0, 1, "worker", order)
+            rows = resident["projects"]["json_lines"](output / "jobs.jsonl")
+            self.assertEqual([row["ready"] for row in rows], [None, 12, 12])
+            self.assertEqual([row["active"] for row in rows], [0, 3, 3])
+            for row in (rows[0], rows[2]):
+                self.assertEqual(row["project_action"], "reply")
+                self.assertEqual(row["checks"], [False, False])
+                self.assertIn("measurement_error", row)
+                self.assertNotIn("output_tokens", row)
+                self.assertNotIn("decode_tps", row)
+            self.assertEqual(rows[1]["decode_tps"], 66)
+            system = dict(system_memory_free_percent=30, system_memory_pressure_level=1, thermal_state=0,
+                          xcode_instances=1, system_swapout_pages_total=0, system_swap_bytes=0)
+            (output / "host.system").write_text(json.dumps(system) + "\n")
+            counters = [{"uptime": t, "DCS RD": t*100*10**9, "DCS WR": t*8*10**9,
+                         "GFX DCS RD": 0, "GFX DCS WR": 0} for t in range(25)]
+            (output / "host.counters").write_text("".join(json.dumps(c) + "\n" for c in counters))
+            summary = resident["summarize"](output, rows, order)
+            self.assertEqual(summary["warmup_tokens_excluded"], 128)
+            self.assertEqual(summary["all"]["confirmed_tokens"], 4)
+            rates = summary["all"]["dram_GB_per_second"]
+            self.assertEqual(rates["DCS RD"] + rates["DCS WR"], 108)
+            self.assertEqual(summary["cycles"], [])
+            (state / "metrics-two.json").write_text(json.dumps(metrics))
+            with self.assertRaisesRegex(ValueError, "Multiple metrics files"):
+                resident["read_project_metrics"](state.parent)
+
     def test_resident_groups_confirmed_output_without_chat_or_rejected_guesses(self):
         def window(kind, accepted, seconds, task="python"):
             return dict(task=task, outputKind=kind, proposedDraftTokens=7,

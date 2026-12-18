@@ -276,7 +276,7 @@ public final class QwenDecoder {
         targetStageProfiler?.beginBatch(width: tokens)
         graph.activeStageProfiler = targetStageProfiler
         defer { graph.activeStageProfiler = nil }
-        try graph.begin()
+        try graph.begin(verification: recording)
         invalid = true
         defer { if invalid { graph.discard() } }
         for (i,state) in layers.enumerated() {
