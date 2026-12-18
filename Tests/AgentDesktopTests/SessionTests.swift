@@ -57,6 +57,44 @@ private func waitForCompletion(_ session: Session) async throws {
     try #require(!session.busy)
 }
 
+@Test @MainActor func composerShowsReadingAndGenerationRates() async throws {
+    let session = sessionWithModel(worker: TestWorker())
+    let page = session.selection
+    page.language = "ja"
+    page.started = Date()
+    var sample = InferenceSnapshot()
+    sample.promptLength = 1284
+    sample.promptPosition = 64
+    sample.generatedTokens = 127
+    page.updateProgress(sample)
+    #expect(session.progress.contains("64 / 1284") && !session.progress.contains("tok/s"))
+    sample.promptPosition = 128
+    sample.inputTokens = 64
+    sample.prefillSeconds = 0.5
+    page.updateProgress(sample)
+    #expect(session.progress == "読み込み中　128 / 1284 トークン (128.0 tok/s)")
+    try await preview(WorkspaceView(session: session, review: .constant(nil)), "reading-speed",
+                      size: .init(width: 410, height: 525))
+    sample.phase = .answer
+    sample.generatedTokens = 128
+    sample.decodeSeconds = 4
+    page.updateProgress(sample)
+    #expect(session.progress == "出力中　1 トークン (32.0 tok/s)")
+    page.updateProgress("Generating 256 tokens (32.3 tok/s)")
+    #expect(session.progress == "出力中　256 トークン (32.3 tok/s)")
+    try await preview(WorkspaceView(session: session, review: .constant(nil)), "generation-speed",
+                      size: .init(width: 720, height: 525))
+    page.updateProgress("Reading 192 / 1284 tokens (127.6 tok/s)")
+    #expect(session.progress == "読み込み中　192 / 1284 トークン (127.6 tok/s)")
+    page.updateProgress("公開ページを読んでいます")
+    #expect(session.progress == "公開ページを読んでいます")
+    page.language = "en"
+    page.updateProgress("Reading 0 / 512 tokens")
+    #expect(session.progress == "Reading 0 / 512 tokens")
+    page.updateProgress(sample)
+    #expect(session.progress == "Generating 1 token (32.0 tok/s)")
+}
+
 @Test @MainActor func draftFollowsFolderAndDiscussion() async throws {
     let first = try testDirectory(), second = try testDirectory()
     defer {

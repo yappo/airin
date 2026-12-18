@@ -569,6 +569,7 @@ final class Session {
             switch update {
             case let .inference(value):
                 monitor.receive(value)
+                owner.updateProgress(value)
             case let .connector(timing):
                 monitor.receive(timing)
             case let .interaction(request):
@@ -577,7 +578,6 @@ final class Session {
                 owner.progress = owner.status ?? ""
             case let .fragment(text):
                 chat?.partial += text
-                owner.progress = owner.text("Writing answer", "回答を作成しています")
             case let .answer(answer, speed, source, web):
                 var exchange = ChatExchange(request: job.request, answer: answer)
                 exchange.language = owner.language
@@ -627,7 +627,6 @@ final class Session {
                 }
                 if event.operation == "reply_fragment" {
                     owner.partialReply += event.message
-                    owner.progress = owner.text("Writing answer", "質問に回答しています")
                     continue
                 }
                 if event.operation == "reply" || event.operation == "stopped" {

@@ -115,12 +115,22 @@ private final class TestProjectWindow {
     let page = session.selection
     let view = TestProjectWindow(session)
     defer { view.window.close() }
+    var rates = Set<String>()
     func waitForCompletion() async throws {
         let deadline = ContinuousClock.now.advanced(by: .seconds(240))
         while session.busy && ContinuousClock.now < deadline {
             if let prompt = page.interaction {
                 Issue.record("Unexpected permission: \(prompt.tool)")
                 session.stopActive()
+            }
+            if page.progress.contains("tok/s") {
+                let phase = session.monitor.latest.phase == .prefill ? "reading" : "generating"
+                if session.elsewhere {
+                    #expect(!session.progress.contains("tok/s"))
+                } else if rates.insert(phase).inserted {
+                    print("Composer", phase, session.progress)
+                    try await view.preview("desktop-\(phase)-speed")
+                }
             }
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -148,6 +158,7 @@ private final class TestProjectWindow {
     draft.insertText("評価をしろって言ったけど評価の意味わかる？", replacementRange: draft.selectedRange())
     session.send()
     try await waitForCompletion()
+    #expect(rates == ["reading", "generating"])
     let latest = session.project.activities.dropFirst(old.count)
     #expect(latest.map(\.operation) == ["instruction", "reply"])
     let reply = try #require(latest.last?.result?.message)

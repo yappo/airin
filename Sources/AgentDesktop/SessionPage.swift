@@ -33,6 +33,7 @@ final class SessionPage: Identifiable {
     var started: Date?
     var stopping = false
     var progress = ""
+    private var generatedBeforeTurn = 0
     var notice: String?
     var error: String?
     var unread = false
@@ -65,13 +66,29 @@ final class SessionPage: Identifiable {
     }
     func text(_ en: String, _ ja: String) -> String { language == "ja" ? ja : en }
 
+    // The counters in the monitor cover the whole request. Show the position
+    // in this turn, but keep the same average over active model time.
+    func updateProgress(_ sample: InferenceSnapshot) {
+        let reading = sample.phase == .prefill
+        if reading { generatedBeforeTurn = sample.generatedTokens }
+        let count = reading ? sample.inputTokens : sample.generatedTokens
+        let seconds = reading ? sample.prefillSeconds : sample.decodeSeconds
+        let position = reading ? "\(sample.promptPosition) / \(sample.promptLength)"
+                               : String(sample.generatedTokens - generatedBeforeTurn)
+        let speed = count > 0 && seconds > 0 ? String(format: " (%.1f tok/s)", Double(count) / seconds) : ""
+        progress = tokenProgress(reading: reading, position: position, speed: speed)
+    }
+
+    private func tokenProgress(reading: Bool, position: String, speed: String) -> String {
+        let phase = reading ? text("Reading ", "読み込み中　") : text("Generating ", "出力中　")
+        return phase + position + text(position == "1" ? " token" : " tokens", " トークン") + speed
+    }
+
     func updateProgress(_ message: String) {
         if message.hasPrefix("Reading the request, file list") {
             progress = text(message, "依頼と直近の結果を再確認しています")
-        } else if message.hasPrefix("Reading ") && message.contains(" tokens") {
-            progress = text("Reading the request and context", "依頼と関連する情報を読んでいます")
-        } else if message.hasPrefix("Generating ") {
-            progress = text("Preparing a response", "回答を準備しています")
+        } else if let match = message.wholeMatch(of: /(Reading|Generating) ([0-9]+(?: \/ [0-9]+)?) tokens(.*)/) {
+            progress = tokenProgress(reading: match.1 == "Reading", position: String(match.2), speed: String(match.3))
         } else {
             progress = message
         }
